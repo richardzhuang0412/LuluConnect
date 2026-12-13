@@ -4649,6 +4649,39 @@ do {
     let attrs = try FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent("history.jsonl").path)
     check((attrs[.posixPermissions] as? Int) == 0o600, "prune: rewritten file stays 0600")
 
+    // Final review I1: 「删掉聊天记录」 (解除配对) empties the history but keeps recording what comes after it.
+    let wdir = tmp.appendingPathComponent("wipe-\(UUID().uuidString)")
+    let w = HistoryStore(directory: wdir), w2 = HistoryStore(directory: wdir)
+    let wNow = nowMs()
+    w.merge([Message(id: "-w1", from: .lumei, kind: .text, text: "旧", ts: wNow - 60_000),
+             Message(id: "-w2", from: .lulu, kind: .text, text: "旧", ts: wNow - 1_000)])
+    check(w.wipe(nowMs: wNow) == 2 && w.all().isEmpty && w2.all().isEmpty, "wipe: every message is gone (both stores)")
+    check(w.prunedBefore == wNow, "wipe: the cut-off is the moment of the wipe, not the end of time")
+    check(w.merge([Message(id: "-w1", from: .lumei, kind: .text, text: "旧", ts: wNow - 60_000)]) == 0, "wipe: a backfill never brings a wiped message back")
+    check(w.append(Message(id: "-w3", from: .lulu, kind: .text, text: "新", ts: wNow + 1)) && w2.contains(id: "-w3"),
+          "wipe: a message after the wipe is recorded")
+    check(w2.merge([Message(id: "-w4", from: .lumei, kind: .text, text: "新", ts: wNow + 5)]) == 1
+          && HistoryStore(directory: wdir).all().map(\.id) == ["-w3", "-w4"], "wipe: later merges are stored and survive a reload")
+    check(w.wipe(nowMs: wNow - 10) == 2 && w.prunedBefore == wNow, "wipe: the cut-off never moves back")
+
+    // ... and a directory poisoned by the old wipe (cut-off Int64.max) heals: it records again.
+    let pdir = tmp.appendingPathComponent("poisoned-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: pdir, withIntermediateDirectories: true)
+    let marker = pdir.appendingPathComponent("history.pruned.json")
+    try JSONSerialization.data(withJSONObject: ["before": Int64.max]).write(to: marker)
+    let wipedAt = Date(timeIntervalSinceNow: -3_600)   // the old wipe ran an hour ago
+    try FileManager.default.setAttributes([.modificationDate: wipedAt], ofItemAtPath: marker.path)
+    let p = HistoryStore(directory: pdir)
+    let healed = p.prunedBefore
+    check(healed > 0 && abs(healed - Int64(wipedAt.timeIntervalSince1970 * 1000)) < 2_000,
+          "wipe heal: an Int64.max cut-off reads as the time it was written (\(healed))")
+    check(p.append(Message(id: "-p1", from: .lumei, kind: .text, text: "新", ts: nowMs())) && p.all().map(\.id) == ["-p1"],
+          "wipe heal: an Int64.max cut-off no longer blocks appends")
+    check(p.merge([Message(id: "-p0", from: .lumei, kind: .text, text: "旧", ts: Int64(wipedAt.timeIntervalSince1970 * 1000) - 60_000)]) == 0,
+          "wipe heal: messages from before the old wipe still stay out")
+    let stored = (try? JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String: Any])?["before"] as? NSNumber
+    check(stored.map { $0.int64Value < nowMs() + 1 } == true, "wipe heal: the healed cut-off is written back")
+
     // Receipt selection (FirebaseClient.receiptKeysToPrune).
     let day: Int64 = 86_400_000, cutoff: Int64 = 100 * day
     func m(_ kind: String, ts: Int64, ackOf: Any? = nil, extra: [String: Any] = [:]) -> [String: Any] {

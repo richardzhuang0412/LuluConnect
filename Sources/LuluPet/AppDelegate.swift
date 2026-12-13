@@ -1540,7 +1540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             guard let self else { return }
             NSLog("[lulu] hosted: deleted our data on the relay; local history %@", wipe ? "wiped" : "kept")
-            if wipe { _ = self.history.prune(olderThan: Int64.max) }
+            if wipe { _ = self.history.wipe() }
             self.channel = nil
             self.config = nil
             self.store.defaults.removeObject(forKey: "config")

@@ -5,9 +5,9 @@ import Foundation
 ///
 /// Crash safety: each append is one `write` on an `O_APPEND` descriptor under `flock`, followed by fsync.
 /// A torn last line (crash mid-write) is ignored when reading and sealed with a newline before the next
-/// append. The file is never rewritten, truncated or deleted — see docs/upgrade-compat.md — with one exception the
-/// user asks for and confirms: `prune(olderThan:)` (设置 → 存储), which also records a cut-off in
-/// `history.pruned.json` so cloud backfill never brings the pruned messages back.
+/// append. The file is never rewritten, truncated or deleted — see docs/upgrade-compat.md — except when the user asks
+/// for and confirms it: `prune(olderThan:)` (设置 → 存储) and `wipe` (解除配对 「删掉聊天记录」), which also record a
+/// cut-off in `history.pruned.json` so cloud backfill never brings those messages back.
 /// Several stores (or processes) may share one directory; each read picks up what others appended.
 public final class HistoryStore: @unchecked Sendable {
     public let fileURL: URL
@@ -38,12 +38,27 @@ public final class HistoryStore: @unchecked Sendable {
 
     /// Messages older than this (Unix ms) were pruned by the user and are never added again (0 = none).
     /// File `history.pruned.json` = `{"before": ms}`; missing / bad = 0.
+    /// An older build (before v0.30.2) wiped with a cut-off of `Int64.max`, after which nothing was ever recorded in
+    /// that directory again. A cut-off more than a day in the future is read as the time the file was written (the
+    /// moment of that wipe, else now) and written back, so such a directory records again.
     public var prunedBefore: Int64 {
         guard let data = try? Data(contentsOf: prunedURL),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let n = obj["before"] as? NSNumber else { return 0 }
-        return max(0, n.int64Value)
+        let before = max(0, n.int64Value), now = LuluCore.nowMs()
+        guard before > now + Self.cutoffFutureSlackMs else { return before }
+        let written = (try? FileManager.default.attributesOfItem(atPath: prunedURL.path)[.modificationDate] as? Date)
+            .map { Int64($0.timeIntervalSince1970 * 1000) }
+        let healed = min(written ?? now, now)
+        if let json = try? JSONSerialization.data(withJSONObject: ["before": healed]), (try? json.write(to: prunedURL, options: .atomic)) != nil {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: prunedURL.path)
+            NSLog("[lulu] history: a cut-off in the far future was reset to the time it was written")
+        }
+        return healed
     }
+
+    /// A cut-off this far ahead of the clock cannot be a real prune / wipe (see `prunedBefore`).
+    private static let cutoffFutureSlackMs: Int64 = 86_400_000
 
     /// Opens `history.jsonl` for appending and takes the cross-process `flock`. If the path was swapped by a prune
     /// while we waited for the lock, the descriptor points at the old (unlinked) file: open again. nil = cannot open.
@@ -161,18 +176,38 @@ public final class HistoryStore: @unchecked Sendable {
         let before = sorted()
         let kept = before.filter { $0.ts >= cutoffMs }
         let removed = before.count - kept.count
-        let mark = max(prunedBefore, cutoffMs)
+        guard recordCutoff(max(prunedBefore, cutoffMs)) else { return 0 }
+        guard removed > 0, rewrite(kept) else { return 0 }
+        NSLog("[lulu] history: pruned %ld messages older than %lld (%ld kept)", removed, cutoffMs, kept.count)
+        return removed
+    }
+
+    /// 解除配对 with 「同时删掉…聊天记录」: empties `history.jsonl` and records the cut-off `nowMs` (never moved back), so
+    /// a cloud backfill skips the wiped messages while everything after the wipe is recorded again (a re-added pair or
+    /// the next pair on the same directory). Same locking and atomic rewrite as `prune`. Returns how many were removed.
+    @discardableResult
+    public func wipe(nowMs: Int64 = LuluCore.nowMs()) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        guard let handle = openLocked() else { return 0 }
+        defer { flock(handle.fileDescriptor, LOCK_UN); try? handle.close() }
+        refresh()
+        let removed = byId.count
+        guard recordCutoff(max(prunedBefore, nowMs)), rewrite([]) else { return 0 }
+        NSLog("[lulu] history: wiped %ld messages", removed)
+        return removed
+    }
+
+    /// Caller holds `lock` and the file lock: writes `history.pruned.json` (0600). false = could not, change nothing.
+    private func recordCutoff(_ mark: Int64) -> Bool {
         do {
             let json = try JSONSerialization.data(withJSONObject: ["before": mark])
             try json.write(to: prunedURL, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: prunedURL.path)
+            return true
         } catch {
-            NSLog("[lulu] history: cannot record the prune cut-off, not pruning: %@", String(describing: error))
-            return 0
+            NSLog("[lulu] history: cannot record the cut-off, history left as it is: %@", String(describing: error))
+            return false
         }
-        guard removed > 0, rewrite(kept) else { return 0 }
-        NSLog("[lulu] history: pruned %ld messages older than %lld (%ld kept)", removed, cutoffMs, kept.count)
-        return removed
     }
 
     /// v0.26 「重发」 of a message that did not go out: the old copy leaves the record (the resend is a new message).

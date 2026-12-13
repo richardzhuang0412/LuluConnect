@@ -5,6 +5,10 @@
 
 <!-- 由 tools/gen_changelog.py 从 assets/changelog.json 生成，请不要手改。 -->
 
+## v0.30.2（2026-12-14）
+
+- 修好一个 Mac 上的问题：删除中转数据时勾了「也删聊天记录」，之后再配对就记不下新的聊天记录了；已经遇到的升级后会自己恢复
+
 ## v0.30.1（2026-12-12）
 
 - Linux 新增 .rpm 安装包，Fedora / openSUSE 等用 dnf 就能装
