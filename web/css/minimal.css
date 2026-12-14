@@ -186,6 +186,11 @@ body.minimal .mi-tools .step-value { min-width: 58px; font-weight: 600; }
 
 /* ---- conversation --------------------------------------------------------------------------------------------- */
 .mi-chat { flex: 1; min-height: 64px; display: flex; flex-direction: column; }
+/* 2+ pairs: whose conversation the chat shows (ui/history-switcher.js; names only) */
+.mi-switcher { flex: none; gap: 5px; padding: 8px 14px 0; }
+.mi-switcher .hs-pair { padding: 2px 10px; font-size: 12px; font-weight: 600; border-color: var(--m-line-2); color: var(--m-ink-2); }
+.mi-switcher .hs-pair[aria-pressed="true"] { color: var(--m-accent-ink); }
+.mi-switcher .hs-unread { background: var(--m-ta); }
 .mini .history { gap: 0; }
 .mini .history-list { padding: 10px 14px; gap: 6px; background: transparent; border-radius: 0; }
 .mini .older { align-self: center; margin-top: 6px; }

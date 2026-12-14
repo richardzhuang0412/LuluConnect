@@ -36,6 +36,8 @@ export { isSolo, tabsFor, tabFor, pairFeatures, saveSolo, SoloChannel } from "..
 export { isWebDevice } from "../core/seat.js";
 /** 发给谁？ (multi-pair phase 2): core/recipients.js. */
 export { needsPicker, pickerTitle, recipientRows, sendsDirect } from "../core/recipients.js";
+/** 记录 person switcher (multi-pair phase 3): core/history-view.js. */
+export { switcherRows, viewedAfter, initialViewed, historyOnScreen, readOnView } from "../core/history-view.js";
 
 const params = new URLSearchParams(location.search);
 /** Dev only: "fake" / "pip" run the scripted fake channel (js/ui/dev, not deployed). */

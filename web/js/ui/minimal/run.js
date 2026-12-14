@@ -5,7 +5,7 @@
 // TA's messages land in the conversation list; reminders become inline cards; system notifications carry the rest.
 
 import { settleBacklog } from "./backlog.js";
-import { v2, build, msgKey, allowsIntimate, prefersFriendActions, decodeReply, isReplyable, dndActive, focusActive, createScheduler, createToolsSync, loadNet, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, DEV } from "../deps.js";
+import { v2, build, msgKey, allowsIntimate, prefersFriendActions, decodeReply, isReplyable, dndActive, focusActive, createScheduler, createToolsSync, loadNet, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, switcherRows, viewedAfter, initialViewed, DEV } from "../deps.js";
 import { h, $, setChildren, toast, nameOf } from "../dom.js";
 import { store, deviceId } from "../store.js";
 import { stickerById, outfitOf } from "../assets.js";
@@ -19,6 +19,7 @@ import { createPomodoro } from "../pomodoro.js";
 import { createDnd } from "../dnd.js";
 import { createOutfits } from "../outfits.js";
 import { createHistoryTab } from "../history-tab.js";
+import { createHistorySwitcher } from "../history-switcher.js";
 import { createToolsTab } from "../tools-tab.js";
 import { createSettingsTab, versionLine } from "../settings-tab.js";
 import { createSetup, noteHostedPartner, watchBlindSeat, deleteRelayData } from "../setup.js";
@@ -31,7 +32,7 @@ import { pickRecipient } from "../recipient-picker.js";
 import { openSheet, closeSheet, openTodos, openChangelog, setupTodos, whatsNew, isStandalone } from "../sheets.js";
 import * as notify from "../notify.js";
 import { minimalPrefs, switchMode, setFavicon, notifyIcon } from "./mode.js";
-import { titleText, shownName, partnerNotice, stickerText, readable, notifyPartner } from "./logic.js";
+import { titleText, shownName, partnerNotice, stickerText, readable, notifyPartner, wantsOtherPairCard, miPlaceholder } from "./logic.js";
 import { createNotices } from "./notices.js";
 import { createMiniTools } from "./tools.js";
 import { createMiniCompose } from "./compose.js";
@@ -45,7 +46,8 @@ const WIDE = "(min-width: 720px)";
  * version() → web version string or null; pairs = the pairs this device holds (app.js pairsFor: bootPairs, or the one
  * legacy config). Pairs, as on the full page (js/app.js): one channel per pair, all heard; the header, 记录, sends and
  * the replies follow the current pair, the seat / outfit / tools the primary; a message from another pair gets a card
- * 「名字：…  去看看」 and a system notification with its name.
+ * 「名字：…  去看看」 and a system notification with its name. With 2+ pairs the chat can show another pair's
+ * conversation (the person switcher / 去看看) without changing who I play with.
  */
 export async function runMinimal(config, { version, pairs }) {
   const me = config.seat;   // my seat in the primary pair (each pair has its own: pair.config.seat)
@@ -166,27 +168,54 @@ export async function runMinimal(config, { version, pairs }) {
   const banner = h("div.mi-banner", { hidden: true, role: "status" });
 
   const unsentSlot = createHelperSlot();   // v0.26 「没发出去 · 重发」 + the helper once (ui/unsent.js)
-  // 记录 is the current pair's (rebuilt when the current pair changes)
-  const makeHistory = () => {
-    const el = createHistoryTab({ config: cur().config, me: cur().config.seat, partnerName: taName, stickerThumbs: () => prefs().thumbs, thumbPx: 22,
-      unsent: () => new Set((cur().channel.unsent ?? []).map((m) => m.id)), onResend: (id) => resendUnsent(id), helperFor: (id) => unsentSlot.forId(id),
-      dbName: cur().dbName, archiveDb: cur().archiveDb });
+  // The chat shows the viewed pair's conversation (multi-pair phase 3): the current pair's unless the person switcher
+  // or 去看看 picked another one (memory only; with one pair it is always the current one). Rebuilt when it changes.
+  let viewed = cur();
+  const makeHistory = (pair) => {
+    const el = createHistoryTab({ config: pair.config, me: pair.config.seat, partnerName: () => nameFor(pair), stickerThumbs: () => prefs().thumbs, thumbPx: 22,
+      unsent: () => new Set((pair.channel.unsent ?? []).map((m) => m.id)), onResend: (id) => resendUnsent(id, pair), helperFor: (id) => unsentSlot.forId(id),
+      dbName: pair.dbName, archiveDb: pair.archiveDb });
     el.el.classList.add("mi-history");
     return el;
   };
-  let history = makeHistory();
-  const chat = h("div.mi-chat", history.el);
-  /** 记录 follows the current pair: the old one lets go of its database first. */
-  function reopenHistory() {
-    history.close();
-    history = makeHistory();
-    chat.replaceChildren(history.el);
-    history.open();
+  let history = makeHistory(viewed);
+  const switcher = createHistorySwitcher({ onPick: (id) => viewPair(id) });
+  switcher.el.classList.add("mi-switcher");
+  const chat = h("div.mi-chat", switcher.el, history.el);
+  /** The person switcher's pills above the chat (hidden with fewer than 2 pairs): names, unread, the viewed one pressed. */
+  function renderSwitcher() {
+    switcher.render(switcherRows(rt.list().map((p) => ({ id: p.id, name: nameFor(p), unread: p.st.unread.size })), { viewed: viewed?.id, current: cur()?.id }));
   }
-  /** A pair's messages into its 记录: the open one for the current pair, else straight into its database. */
+  /** The text box: with 2+ pairs it names the person shown (TA's name as before with one). */
+  function renderPlaceholder() {
+    if (rt.count() >= 2) compose.setPlaceholder(miPlaceholder(rt.count(), nameFor(viewed)));
+    else compose.setPartner(taName());
+  }
+  /** The chat shows another pair's conversation: the old one lets go of its database first. */
+  function reopenHistory() {
+    const was = history.el;
+    history.close();
+    history = makeHistory(viewed);
+    was.replaceWith(history.el);   // the switcher stays put: a pill picked with the keyboard keeps the focus
+    history.open();
+    renderSwitcher();
+  }
+  /** The chat shows pair `id` (none / gone → the current pair); the current pair does not change. */
+  function viewPair(id) {
+    const next = rt.get(initialViewed({ requested: id, current: cur()?.id, ids: rt.list().map((p) => p.id) }));
+    if (next) notices.close("from-" + next.id);   // its 「名字：…」 card: what it said is in front of me now
+    if (next && next !== viewed) {
+      viewed = next;
+      reopenHistory();
+      renderPlaceholder();
+    }
+    readSeen();
+    renderSwitcher();
+  }
+  /** A pair's messages into its 记录: the open one for the viewed pair, else straight into its database. */
   function record(pair, msgs, opts) {
     if (!msgs.length) return;
-    return pair === cur() ? history.add(msgs, opts) : rt.history(pair).then((hist) => hist.put(msgs)).catch(console.error);
+    return pair === viewed ? history.add(msgs, opts) : rt.history(pair).then((hist) => hist.put(msgs)).catch(console.error);
   }
   const compose = createMiniCompose({ send: sendExplicit, act });
   const fullTools = createToolsTab({ pomodoro, reminders, eyedrops, onSettingsChange: () => refresh() });
@@ -219,8 +248,8 @@ export async function runMinimal(config, { version, pairs }) {
   };
   // removing the pair 记录 shows: its tab lets go of the database first, so deleting / moving it is not blocked
   const historyHooks = {
-    onRemoving: (pair) => { if (pair === cur()) history.close(); },
-    onRemoveFailed: (pair) => { if (pair === cur()) reopenHistory(); },
+    onRemoving: (pair) => { if (pair === viewed) history.close(); },
+    onRemoveFailed: (pair) => { if (pair === viewed) reopenHistory(); },
   };
   const settings = createSettingsTab({
     config, me, minimal: true, groupSection: (rerender) => lounge.settingsSection(rerender),
@@ -323,7 +352,8 @@ export async function runMinimal(config, { version, pairs }) {
     if (!needsPicker(rt.count())) { send(partial); return true; }
     const item = { kind: partial.kind };
     const rows = () => recipientRows(rt.list().map(candidateOf), { current: cur().id, item });
-    const live = pickRecipient({ title: pickerTitle(item), rows: rows(), pictures: false });
+    // the person the chat shows is preselected (the current pair unless another one is viewed)
+    const live = pickRecipient({ title: pickerTitle(item), rows: rows(), pictures: false, initial: viewed.id });
     const refresh = () => live.update(rows());
     pickers.add(refresh);
     let id;
@@ -389,23 +419,26 @@ export async function runMinimal(config, { version, pairs }) {
     try { pair.channel.markRead(msg); } catch (e) { console.error(e); }
     pair.st.unread.delete(msgKey(msg));
   }
-  /** Everything the current pair's TA sent is read once the panel is really in front of me (reminder cards stay until
-   * answered). Another pair's stays unread — counted in the title — until it is chosen (去看看). */
+  /** Everything the viewed pair's TA sent is read once the panel is really in front of me (reminder cards stay until
+   * answered). Another pair's stays unread — counted in the title — until it is shown (去看看 / the switcher). */
   function readSeen() {
-    const mine = [...unreadMsgs].filter(([, m]) => pairOf(m) === cur()).map(([k]) => k);
+    const mine = [...unreadMsgs].filter(([, m]) => pairOf(m) === viewed).map(([k]) => k);
     for (const k of readable(mine, looking())) markRead(unreadMsgs.get(k));
     renderTitle();
   }
 
   // ---- TA's reminders → a card with 马上 / 等会儿 ----
+  /** → true when the reminder's card is up (just added, or already there), false when it gets none. */
   function remindCard(msg, pair) {
     const key = msgKey(msg);
-    if (answeredOf(pair).has(key) || notices.has(key) || !isReplyable(msg, Date.now())) return;
+    if (notices.has(key)) return true;
+    if (answeredOf(pair).has(key) || !isReplyable(msg, Date.now())) return false;
     const who = nameFor(pair);
     const at = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(msg.ts || Date.now()));
     notices.add({ tag: key, tone: "ta", title: `${who}叫你${msg.remind === "stand" ? "起来动动 🧍" : "喝水啦 💧"}`, line: `${at} · 回 TA 一声`,
       buttons: [{ title: "马上", primary: true }, { title: "等会儿" }] })
       .then((i) => { if (i === 0) reply(msg, "now"); else if (i === 1) reply(msg, "later"); });
+    return true;
   }
 
   // ---- my reminders ----
@@ -464,7 +497,7 @@ export async function runMinimal(config, { version, pairs }) {
     dot.dataset.tone = b.dot === "🟢" ? "ok" : b.dot === "⚪️" || b.dot === "⏳" ? "off" : "busy";
     nameEl.textContent = taName();
     statusEl.textContent = b.text;
-    compose.setPartner(taName());
+    renderPlaceholder();
     compose.setPolicy(intimate(), friendFirst());
     const note = partnerNote(state.partner, state.online, Date.now());
     statusEl.title = note || b.text;
@@ -475,6 +508,7 @@ export async function runMinimal(config, { version, pairs }) {
     document.title = titleText({ unread: rt.totalUnread(), eye: eyedrops.titleBit(), discreet: p.discreet });
     setFavicon(p.discreet);
     notify.setBadge(rt.totalUnread());
+    renderSwitcher();   // its unread counts
   }
   function renderBanner() {
     const perm = notify.permission();
@@ -601,34 +635,40 @@ export async function runMinimal(config, { version, pairs }) {
     record(pair, all);
     const answered = answeredOf(pair);
     const fresh = settleBacklog(all, pair.config.seat, answered, msgKey);
+    const carded = new Set();   // keys whose reminder card is up
     for (const m of all.filter((x) => x.from !== pair.config.seat)) {
-      if (m.kind === "remind" && !m.ackOf) { pair.st.pendingReminds.set(msgKey(m), m); remindCard(m, pair); }
+      if (m.kind === "remind" && !m.ackOf) { pair.st.pendingReminds.set(msgKey(m), m); if (remindCard(m, pair)) carded.add(msgKey(m)); }
       pair.st.unread.add(msgKey(m));
       unreadMsgs.set(msgKey(m), m);
     }
     if (fresh.length) {
       partnerNotify(fresh, pair);
-      if (pair !== cur()) otherPairNotice(pair, fresh[fresh.length - 1]);
+      const last = fresh[fresh.length - 1];
+      // after a reconnect too: a reminder that has its card gets no second 「名字：…」 one; the chat on screen needs none
+      if (wantsOtherPairCard({ current: pair === viewed, remindCard: carded.has(msgKey(last)) })) otherPairNotice(pair, last);
     }
     readSeen();
   });
   onPair("folded", ({ count }, pair) => { if (count > 0 && pair === cur()) compose.showNote(`还有 ${count} 条更早的消息，已经算看过了`, 6000); });
   // v0.26: a message that did not go out: 「没发出去 · 重发」 in the log (+ the helper the first time), never sent later.
-  // 记录 shows the current pair's; another pair's says so in a toast.
+  // The chat marks the viewed pair's; another pair than the current one says so in a toast.
   onPair("sendFailed", ({ msg, trouble }, pair) => {
     if (!msg) return;
     unsentSlot.note(msg.id, trouble ?? null, !!pair.channel.isHosted);
-    if (pair !== cur()) return toast(`没发出去（${pair.name()}）`);
-    history.refresh();
+    if (pair === viewed) history.refresh();
+    if (pair !== cur()) toast(`没发出去（${pair.name()}）`);
   });
-  onPair("sendOk", ({ id }, pair) => { unsentSlot.drop(id); if (pair === cur()) history.refresh(); });
+  onPair("sendOk", ({ id }, pair) => { unsentSlot.drop(id); if (pair === viewed) history.refresh(); });
   onPair("unsent", ({ id }, pair) => {
     unsentSlot.drop(id);
-    if (pair === cur()) history.remove([id]);
+    // the old line leaves that pair's record: the open one for the viewed pair, else its database (as record())
+    if (pair === viewed) history.remove([id]);
+    else rt.history(pair).then((hist) => hist.remove([id])).catch(console.error);
   });
-  function resendUnsent(id) {
-    const sent = cur().channel.resend?.(id);
-    if (sent) history.add([sent], { toBottom: true });
+  /** 「重发」 in the chat (the viewed pair's): a new copy goes out now (the old line leaves the record). */
+  function resendUnsent(id, pair) {
+    const sent = pair.channel.resend?.(id);
+    if (sent) record(pair, [sent], { toBottom: true });
   }
   onPair("own", ({ msg }, pair) => {
     if (!msg) return;
@@ -647,26 +687,31 @@ export async function runMinimal(config, { version, pairs }) {
     msg.via = viaFor(pair);
     record(pair, [msg]);
     const key = msgKey(msg);
-    if (msg.kind === "remind" && !msg.ackOf) { pair.st.pendingReminds.set(key, msg); remindCard(msg, pair); }
+    let carded = false;   // its reminder card is up: no second 「名字：…」 card
+    if (msg.kind === "remind" && !msg.ackOf) { pair.st.pendingReminds.set(key, msg); carded = remindCard(msg, pair); }
     pair.st.unread.add(key);
     unreadMsgs.set(key, msg);
     partnerNotify([msg], pair);
-    if (pair !== cur()) otherPairNotice(pair, msg);
+    // the pair whose chat is on screen shows it there (no 去看看 card), as the current pair's did before
+    if (wantsOtherPairCard({ current: pair === viewed, remindCard: carded })) otherPairNotice(pair, msg);
     readSeen();
   });
-  onPair("added", (_, pair) => { deviceActivity(pair); publishLook(); renderTitle(); refreshPickers(); });
+  onPair("added", (_, pair) => { deviceActivity(pair); publishLook(); renderTitle(); renderPlaceholder(); refreshPickers(); });
   // A removed pair: its device-activity writer stops (no write recreates its room's devices node), its seat check goes.
   onPair("removed", (_, pair) => {
     deviceWriters.get(pair.id)?.then((w) => w?.stop());
     deviceWriters.delete(pair.id);
     blindSeats.delete(pair);
     refreshPickers();   // an open 发给谁？ closes (the set of pairs changed)
+    if (!rt.count()) return;   // the last pair: the page reloads to the welcome page (nothing left to view)
+    // the chat showed it: back to the current pair (never a gone pair's view); else just the pills
+    viewPair(viewedAfter({ viewed: viewed?.id, current: cur()?.id, ids: rt.list().map((p) => p.id) }));
+    renderPlaceholder();
   });
-  onPair("renamed", () => { renderPartner(); history.refresh(); refreshPickers(); });   // 改备注: the header and the 和谁玩 list show the new name
-  // Another pair is chosen (⋯ → 和谁玩, 去看看, 设置 → 配对): the header, 记录 and sends follow it; nothing reloads.
+  onPair("renamed", () => { renderPartner(); renderSwitcher(); history.refresh(); refreshPickers(); });   // 改备注: the header and the 和谁玩 list show the new name
+  // Another pair is chosen (⋯ → 和谁玩, 设置 → 配对, a notification): the header, the chat and sends follow it; nothing reloads.
   rt.onCurrentChange((pair) => {
-    notices.close("from-" + pair.id);
-    reopenHistory();
+    viewPair(pair.id);   // the chat follows the new current pair (also closes its 「名字：…」 card)
     renderConn();
     renderPartner();
     readSeen();
@@ -675,14 +720,15 @@ export async function runMinimal(config, { version, pairs }) {
     toast(`现在和${nameFor(pair)}玩`);
   });
 
-  /** A message from a pair that is not the current one: 「名字：…」 with 去看看, which switches to that pair. One card per pair. */
+  /** A message from a pair whose chat is not on screen: 「名字：…」 with 去看看, which shows that pair's chat (the current
+   * pair stays). One card per pair. */
   function otherPairNotice(pair, msg) {
     const d = describe(msg);
     const line = msg.kind === "sticker" ? stickerText(stickerById(msg.stickerId)?.label ?? "") : d.line;
     const name = nameFor(pair);
     notices.add({ tag: "from-" + pair.id, tone: "ta", title: name, line: `${name}：${prefs().hideContent ? "发来一条消息" : line}`,
       buttons: [{ title: "去看看", primary: true }], closable: true })
-      .then((i) => { if (i === 0) rt.setCurrent(pair.id).catch(console.error); });
+      .then((i) => { if (i === 0) viewPair(pair.id); });
   }
 
   /** TA's messages → system notifications, unless I'm looking at the panel or in 勿扰 / 专注 (then just the list). */

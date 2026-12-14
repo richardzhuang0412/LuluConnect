@@ -373,8 +373,8 @@ export function createPairsRuntime({ pairs, createChannel, createStore, deviceId
         if (pairs.items.length === 1) {
           await retire(pair);
           byId.delete(id);
+          pairs = removePair(pairs, id).pairs;   // before "removed": its handlers see an empty list, never a gone pair
           emit("removed", { pair }, pair);
-          pairs = removePair(pairs, id).pairs;
           savePairs(pairs, storage);
           removeKey(storage, PREFIX + "config");
           spent = true;

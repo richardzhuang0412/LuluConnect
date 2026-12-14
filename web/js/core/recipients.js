@@ -19,9 +19,9 @@ export function recipientRows(cands, { current }) {
   }));
 }
 
-/** The current row, else the first; null with no rows. */
-export function initialPick(rows) {
-  return (rows.find((r) => r.current) ?? rows[0])?.id ?? null;
+/** The preferred row if present, else the current row, else the first; null with no rows. */
+export function initialPick(rows, preferred = null) {
+  return (rows.find((r) => r.id === preferred) ?? rows.find((r) => r.current) ?? rows[0])?.id ?? null;
 }
 
 /** Moves the selection by delta, clamped (no wrap). */

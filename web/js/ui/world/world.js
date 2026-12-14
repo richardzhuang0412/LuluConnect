@@ -31,6 +31,7 @@ import {
 } from "./rules.js";
 import { decodeReply, replyLine } from "../../core/remind.js";
 import { summarize, summaryParts } from "../../core/away.js";
+import { cardPair } from "../../core/history-view.js";
 
 export const SCALE = { min: 0.6, max: 1.6, standard: 1 };
 /** PetScale.rubberBand: beyond the limits the size resists (at most 0.04 past them). */
@@ -86,6 +87,7 @@ export function createWorld(opts = {}) {
     myCharacter: "lulu", mySeat: "lulu", outfit: null,
     mood: { dnd: null, focus: false, pomodoroLabel: null, hidden: false },
     suspended: false, visitorMaxStayMs: opts.visitorMaxStayMs ?? VISITS.visitorMaxStayMs,
+    visitorMaxWaitMs: opts.visitorMaxWaitMs,   // another pair's wait behind the visitor (undefined = 120 s, visitor-queue.js)
     emit,
     policy() {
       const p = (typeof policy === "function" ? policy() : policy) || {};
@@ -437,7 +439,7 @@ export function createWorld(opts = {}) {
     // still replay as bubbles after it, but a reload no longer counts them again in 「你不在的时候」.
     const item = {
       header: cardTitle(kind, list.length), atHome: kind === "trip",
-      card: { lines: [parts.join(" · ")], preview: collapse ? s.latestText : null, button: "看看", onClick: () => onCompose?.("history") },
+      card: { lines: [parts.join(" · ")], preview: collapse ? s.latestText : null, button: "看看", onClick: () => onCompose?.("history", { pair: cardPair(list, null) }) },
       alsoRead: list,
       onShown: () => { if (!w.suspended && !w.doc.hidden) list.forEach((m) => onRead?.(m)); },
     };
@@ -603,12 +605,14 @@ export function createWorld(opts = {}) {
     visitorHere: () => visits.state !== "absent",
     /** The pair whose visitor is on my desk; null when there is none (or its message had no via). */
     visitorPairId: () => visits.visitorPair ?? null,
+    /** A removed pair: its messages waiting behind the visitor are dropped. */
+    dropWaiting: (pairId) => visits.dropWaiting(pairId),
     think,
     /** The 想 TA cloud goes (the page switched to another pair). */
     closeThink: () => thinker.close(),
     peek,
     bubble,
-    closeBubble: (tag) => bubbles.close(tag),
+    closeBubble: (tag) => { visits.forgetWaiting(tag); return bubbles.close(tag); },   // (also a message still waiting for its visitor)
     /** The top-right box (px) the page keeps for its own buttons; bubbles stay out of it ({top: 0, right: 0} = none). */
     setInsets({ top = 0, right = 0 } = {}) { w.insets = { top, right }; bubbles.layout(); },
     /** 桌宠模式: fn({phase: "start" | "move" | "end", dx, dy}) gets my pet's drags (screen px) to move the window; null = drag on the stage. */
@@ -619,6 +623,6 @@ export function createWorld(opts = {}) {
       return () => listeners.get(name)?.delete(fn);
     },
     /** Dev / tests: a peek at the internals. */
-    debug: { w, visits, bubbles, thinker, me, get state() { return { dozing, restQuiet, pose: lastPose, visitor: visits.state, home: visits.homeState }; } },
+    debug: { w, visits, bubbles, thinker, me, get state() { return { dozing, restQuiet, pose: lastPose, visitor: visits.state, home: visits.homeState, waiting: visits.waiting.pairs }; } },
   };
 }

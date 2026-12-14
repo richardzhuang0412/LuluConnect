@@ -323,6 +323,15 @@ final class PairsController {
         env.changed()
     }
 
+    /// The 记录 showing `id` is being looked at: every unread message of that pair is read, as if each bubble had been
+    /// acknowledged (its channel's cursor moves the same way, no other pair is touched). Returns how many were unread.
+    @discardableResult
+    func readAll(pair id: String) -> Int {
+        let ids = Set(runtimes[id]?.channel.markAllRead() ?? []).union(unread.readAll(pair: id))
+        if !ids.isEmpty { env.changed() }
+        return ids.count
+    }
+
     func noteDelivered(_ m: Message, pair id: String) {
         unread.delivered(m.id, pair: id)
         env.changed()

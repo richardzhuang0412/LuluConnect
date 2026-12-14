@@ -544,6 +544,34 @@ test("remove fires \"removed\" (detail.pair) once the pair's channel is stopped:
   assert.deepEqual(got, [one.ids[0]], "the last pair: fired too");
 });
 
+test("during \"removed\" rt.list() holds only live pairs (never undefined): extra, promoted primary, last pair", async () => {
+  const { viewedAfter } = await import("../js/core/history-view.js");
+  const errors = mock.method(console, "error", () => {});
+  try {
+    const { rt, ids } = await setup({ n: 3 });
+    const lists = [];
+    // what the app's / 极简's "removed" handlers do with the list (viewedAfter over every listed pair's id)
+    const handler = () => {
+      lists.push(rt.list().map((p) => p?.id ?? "UNDEFINED"));
+      viewedAfter({ viewed: null, current: rt.current()?.id, ids: rt.list().map((p) => p.id) });
+    };
+    rt.on("removed", handler);
+    await rt.remove(ids[2]);
+    assert.deepEqual(lists.at(-1), [ids[0], ids[1]], "an extra: the others");
+    await rt.remove(ids[0]);
+    assert.deepEqual(lists.at(-1), [ids[1]], "the primary (promotion): the promoted one");
+    const one = await setup({ n: 1 });
+    one.rt.on("removed", () => {
+      lists.push(one.rt.list().map((p) => p?.id ?? "UNDEFINED"));
+      viewedAfter({ viewed: one.ids[0], current: one.rt.current()?.id, ids: one.rt.list().map((p) => p.id) });
+    });
+    assert.deepEqual(await one.rt.remove(one.ids[0]), { reload: true });
+    assert.deepEqual(lists.at(-1), [], "the last pair: an empty list");
+    assert.equal(one.rt.count(), 0);
+    assert.equal(errors.mock.callCount(), 0, "no handler threw (no console line)");
+  } finally { errors.mock.restore(); }
+});
+
 test("the other pairs' channels run only while this tab owns the primary's channel (no lock held or waited for elsewhere)", async () => {
   const { rt, channels } = await setup({ n: 3 });
   channels[0].elsewhere = true;   // another tab has the primary: 「在别的标签页打开」

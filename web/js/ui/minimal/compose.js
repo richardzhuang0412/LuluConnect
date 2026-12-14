@@ -139,5 +139,7 @@ export function createMiniCompose({ send, act }) {
     showNote,
     setPolicy(v, friend = false) { intimate = v; friendFirst = !!friend; if (pickerOpen) renderPicker(); },
     setPartner(name) { text.placeholder = `对${name}说点什么… Enter 发送`; },
+    /** With 2+ pairs the box names the person 极简 shows (logic.js miPlaceholder). */
+    setPlaceholder(t) { text.placeholder = t; },
   };
 }

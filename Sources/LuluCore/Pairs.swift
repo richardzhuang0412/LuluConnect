@@ -413,6 +413,13 @@ public struct PairUnread: Equatable, Sendable {
 
     public mutating func clear(pair: String) { ids[pair] = nil }
 
+    /// Every unread id of `pair` read at once (its 记录 is being looked at); returns them.
+    @discardableResult
+    public mutating func readAll(pair: String) -> Set<String> {
+        defer { ids[pair] = nil }
+        return ids[pair] ?? []
+    }
+
     public func count(_ pair: String) -> Int { ids[pair]?.count ?? 0 }
 
     public var total: Int { ids.values.reduce(0) { $0 + $1.count } }

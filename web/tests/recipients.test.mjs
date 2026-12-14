@@ -116,3 +116,10 @@ test("picker: update", () => {
   assert.equal(ctl.update(recipientRows([B], { current: "b", item: text })), false);
   assert.deepEqual(a.got, [null]);
 });
+
+test("recipients: a preferred pair is preselected over the current one", () => {
+  const rows = recipientRows([{ id: "b", name: "B", couple: true }, { id: "c", name: "C", couple: false }], { current: "c" });
+  assert.equal(initialPick(rows, "b"), "b");
+  assert.equal(initialPick(rows, "gone"), "c");
+  assert.equal(initialPick(rows), "c");
+});

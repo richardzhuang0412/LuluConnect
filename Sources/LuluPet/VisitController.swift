@@ -50,7 +50,11 @@ final class VisitController {
     enum VisitorState: String { case absent, entering, meeting, staying, leaving }
 
     private(set) var visitorState = VisitorState.absent {
-        didSet { if visitorState == .absent { visitorSender = nil } }
+        didSet {
+            guard visitorState == .absent else { return }
+            visitorSender = nil
+            if oldValue != .absent { scheduleAdmit() }
+        }
     }
     /// Multi-pair: the sender of the visit in progress (set when its visitor is prepared, cleared when it is gone).
     private var visitorSender: Sender?
@@ -68,6 +72,9 @@ final class VisitController {
     var outfitFor: ((Role) -> String?)?
     /// No visitor can be shown (no sprites for the partner): the caller shows the event on the home pet.
     var onNoVisitor: ((Event) -> Void)?
+    /// Multi-pair phase 3: messages that waited too long for the visitor on screen (stale), or found the queue full
+    /// (overflow): their bubbles go to the home pet, unread.
+    var onLateVisit: (([Event]) -> Void)?
     /// v0.5: play the first of these sounds.json keys that has a sound. v0.9 `visitor` = the character
     /// the sound is about (files restricted to a character in sounds.json only play for it).
     var onSound: (([String], Role?) -> Void)?
@@ -133,6 +140,17 @@ final class VisitController {
     }
     /// Partner events held until our pet is home again (then shown as a visitor).
     private var queuedWhileAway: [Event] = []
+    /// Multi-pair phase 3: another pair's messages waiting for the visitor on screen to leave (LuluCore `VisitorQueue`).
+    private var waiting = VisitorQueue<Event>()
+    /// The pairs waiting, in order.
+    var waitingPairs: [String] { waiting.pairs }
+    /// Longest wait before a waiting pair's messages go to the home pet instead (hook `visits maxwait`; tests).
+    var visitorMaxWait: TimeInterval {
+        get { waiting.maxWait }
+        set { waiting.maxWait = newValue; armWaitTimer() }
+    }
+    /// Fires at the oldest waiting group's deadline: the visitor on screen may stay as long as its pair chats.
+    private var waitTimer: Timer?
     private var homeOrigin: NSPoint = .zero
     private var awayTimer: Timer?
     /// prelaunch-B17: the partner-offline bounce's 「look around off-screen」 wait; cancellable by `reset()`.
@@ -231,7 +249,7 @@ final class VisitController {
     /// v0.4 (the pet is being hidden): ends any visit like `reset()`, but hands back the bubbles that
     /// were waiting to be shown so nothing unread is lost.
     func resetKeepingBubbles() -> [BubbleItem] {
-        var items = pending + queuedWhileAway.compactMap(\.bubble)
+        var items = pending + queuedWhileAway.compactMap(\.bubble) + waiting.removeAll().compactMap(\.bubble)
         // A collision dance can't go on: the partner's message it was keeping back is handed back too (B8: whoever won;
         // only the loser's one was kept back under the 「TA 留下的话」 header).
         if location.collision != nil, var b = danceEvent?.bubble {
@@ -270,6 +288,57 @@ final class VisitController {
         pending = []
         nextMeeting = nil
         queuedWhileAway = []
+        _ = waiting.removeAll()
+        armWaitTimer()
+    }
+
+    // MARK: Multi-pair phase 3: one visitor at a time, the others wait
+
+    /// A removed pair: its waiting messages are discarded (they stay unread in its history).
+    func dropWaiting(pair: String) {
+        let dropped = waiting.drop(pair: pair)
+        if !dropped.isEmpty { Self.log("\(dropped.count) waiting message(s) of a removed pair dropped") }
+        armWaitTimer()
+    }
+
+    /// (Re)arms `waitTimer` for the oldest waiting group's deadline (none when nobody waits). Stale is strictly past it.
+    private func armWaitTimer() {
+        waitTimer?.invalidate(); waitTimer = nil
+        guard let deadline = waiting.nextDeadline else { return }
+        let fire = current { [weak self] in self?.lateWaiting() }
+        waitTimer = Timer.scheduledTimer(withTimeInterval: max(0, deadline - now) + 0.05, repeats: false) { _ in fire() }
+    }
+
+    /// The 2-minute promise: a pair that waited too long shows on the home pet even while the visitor on screen stays.
+    private func lateWaiting() {
+        let late = waiting.takeStale(now: now)
+        if !late.isEmpty {
+            Self.log("\(late.count) waiting message(s) waited over \(Int(waiting.maxWait)) s: shown on the home pet")
+            onLateVisit?(late)
+        }
+        armWaitTimer()
+    }
+
+    /// The visitor has gone, or our pet is home: let the next waiting pair in (deferred, so the leave / arrival that
+    /// triggered it finishes first; a reset in between cancels it).
+    private func scheduleAdmit() {
+        guard !waiting.isEmpty else { return }
+        let admit = current { [weak self] in self?.admitWaiting() }
+        DispatchQueue.main.async { admit() }
+    }
+
+    private func admitWaiting() {
+        guard visitorState == .absent, homeState == .home, location.collision == nil, !waiting.isEmpty else { return }
+        let (admit, late) = waiting.next(now: now)
+        if !late.isEmpty {
+            Self.log("\(late.count) waiting message(s) waited over \(Int(waiting.maxWait)) s: shown on the home pet")
+            onLateVisit?(late)
+        }
+        armWaitTimer()
+        guard let admit else { return }
+        Self.log("next waiting visitor walks in (\(admit.items.count) message(s), \(waiting.pairs.count) pair(s) still waiting)")
+        admit.items.forEach { partner($0) }
+        if visitorState == .absent { scheduleAdmit() }   // it could not walk in (no sprites): the next one may
     }
 
     // MARK: Partner visits us
@@ -281,8 +350,19 @@ final class VisitController {
             Self.log("\(e.kind.rawValue) queued: home pet is out (\(homeState.rawValue))")
             return
         }
-        // Multi-pair: one visitor at a time; another pair's message shows on the home pet (phase 3 queues it).
+        // Multi-pair: one visitor at a time; another pair's message waits for it to leave (phase 3).
         if !e.local, visitorState != .absent, e.sender?.pairId != visitorPair {
+            if Visits.queuesBehindVisitor(local: e.local, visitorPresent: true, incoming: e.sender?.pairId, visitor: visitorPair),
+               let pair = e.sender?.pairId {
+                if waiting.offer(e, pair: pair, now: now) == .overflow {
+                    Self.log("\(e.kind.rawValue): \(waiting.pairs.count) pairs already waiting: showing on the home pet")
+                    onLateVisit?([e])
+                } else {
+                    Self.log("\(e.kind.rawValue) waits for the visitor (\(waiting.pairs.count) pair(s) waiting)")
+                    armWaitTimer()
+                }
+                return
+            }
             Self.log("\(e.kind.rawValue): visitor busy with another pair: showing on the home pet")
             onNoVisitor?(e)
             return
@@ -916,6 +996,7 @@ final class VisitController {
             let queued = self.queuedWhileAway
             self.queuedWhileAway = []
             queued.forEach { self.partner($0) }
+            self.scheduleAdmit()
         }
     }
 
@@ -1092,5 +1173,6 @@ final class VisitController {
         let queued = queuedWhileAway
         queuedWhileAway = []
         queued.forEach { partner($0) }
+        scheduleAdmit()
     }
 }

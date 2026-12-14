@@ -29,12 +29,40 @@ import LuluCore
 ///                                                         picker was on screen: neither sends
 ///     compose                                             the ⌃⌥M shortcut (an open picker is cancelled first; a 传话
 ///                                                         picker's text moves into the new compose)
+///     panel <compose|history|tools|settings> [page]       selects that tab of the panel (opened like ⌃⌥M if closed), as
+///                                                         a click on its pill; `settings` on page (default general)
+///     panel close                                         closes the panel (its 设置 session too)
+///     panel snapshot <png>                                renders the open panel on whatever tab it shows
+///     panel edit | panel save                             an edit of the 设置 通用 draft (unsaved: settingsDirty) / 保存
+///     panel outside | panel send <text>                   a click outside the panel / 传话's send (both close it unless
+///                                                         the 设置 draft has unsaved edits)
 ///     reply <i|last> <text>                               the inline reply to the newest bubble from pair i (`last`:
 ///                                                         the newest bubble from any pair, even one removed since)
 ///     ack                                                 every bubble 收到 (marked read)
+///     history <i|current>                                 the panel on 「记录」 for pair i (as a card's 「看看」 for it;
+///                                                         `current`: as ⌃⌥M then 记录)
+///     history pick <i>                                    pair i picked on the open 记录's person switcher
+///     chat text <t>                                       the open 记录's chat bar sends t (to the pair being viewed)
+///     historycard <i>[,<j>…]                              a card's 「看看」 for messages from those pairs
 ///     welcome solo <lulu|lumei>                           the welcome window's finish with 一个人
 ///     eyedrop                                             滴了 for today's 08:00 slot (a local check-in)
-///     state | settings pairs | snapshot <png> | menu <png>   (menu: the 和谁玩 submenu, popped up for a moment)
+///     settings [general|pairs|tools|stickers|storage|group]   Settings on that page as 🍊 设置… / an "open Settings" entry
+///                                                         does: the panel's 「设置」 tab (in place when the panel is
+///                                                         open), or the window while the pet is not on screen
+///     settings close                                      closes Settings (the window; the panel holding 设置), as 解除
+///     settings tools-entry                                the 小工具 tab's 「调时长…」 (Settings on 小工具)
+///     settings character <lulu|lumei>                     我的角色 picked on the open Settings' 通用 page
+///     settings record                                     Settings on 通用, its 传话 shortcut box clicked (recording:
+///                                                         the hotkeys are released until it ends)
+///     seatconfirm <accept|cancel>                         the 换角色 confirmation's answer from now on (no dialog)
+///     hide | show                                         隐藏 (until reopened) / 显示: a hidden pet moves 设置 to the
+///                                                         window
+///     fullscreen on | off                                 another app's fullscreen starts / ends (the auto-hide path,
+///                                                         whatever 全屏时自动隐藏 says): unsaved 设置 edits are parked
+///     visits maxwait <s>                                  how long another pair's messages wait for the visitor on
+///                                                         screen before they go to the home pet (default 120)
+///     state | snapshot <png> | menu <png>                 snapshot: the panel on 设置, else the Settings window; menu:
+///                                                         the 和谁玩 submenu, popped up for a moment
 extension DemoHooks {
     nonisolated static let pairControl: String? = enabled ? flagValue("--pair-control") : nil
 }
@@ -62,15 +90,52 @@ protocol PairHooksHost: AnyObject {
     var hookPicker: RecipientPickerWindow? { get }
     /// ⌃⌥M (also the pet double-click and Dock click path): opens compose.
     func hookComposeShortcut()
+    /// Selects `tab` in the panel (opened first if closed); 设置 on `page`. False = the panel is not on that tab.
+    func hookPanelTab(_ tab: ComposeWindow.Tab, page: SettingsPage?) -> Bool
+    func hookPanelClose()
+    /// The panel while it is open (any tab).
+    var hookComposePanel: NSWindow? { get }
+    /// `edit`, `save`, `outside` or `send` (with `text`) on the open panel; false = no panel (or no 设置 session to edit).
+    func hookPanelAction(_ action: String, text: String) -> Bool
     /// The newest bubble item from `pair` (nil = from any pair): the inline reply is sent for it.
     func hookReply(pair: String?, text: String) -> Bool
     func hookAck() -> Int
+    /// The panel on 「记录」 for `pair` (nil = the current pair); false = not on that pair's 记录.
+    func hookOpenHistory(pair: String?) -> Bool
+    /// `pair` picked on the open 记录's switcher; false = no panel, or 记录 does not show it.
+    func hookPickHistory(pair: String) -> Bool
+    /// The open 记录's chat bar sends `text`; false = no panel on 记录.
+    func hookChatText(_ text: String) -> Bool
+    /// A card's 「看看」 for messages from `pairs`; false = no panel on 记录.
+    func hookHistoryCard(pairs: [String]) -> Bool
     func hookWelcomeSolo(_ cfg: AppConfig) -> Bool
     func hookEyedropDone()
     /// launch, character, menuRows, configMatchesPrimary, eyedropsTarget, home, visitor, tripPair, bubbles, outfit,
-    /// visitorPair, compose ({open, draft}).
+    /// visitorPair, compose ({open, serial, draft, tab, settingsPage, settingsDirty, titleWhole, titleWidths, size, fits, viewed, switcher,
+    /// chatTo}), settingsWindow,
+    /// settingsWindowDirty, settingsParked, hotkeysRegistered, seatConfirmAsks, waitingVisitors ([index], in waiting order).
     func hookStateExtras(index: (String?) -> Int?) -> [String: Any]
-    func hookOpenSettingsPairs() -> NSWindow?
+    /// Opens Settings on `page` as 🍊 设置… / an entry does (the panel's 设置, or the window without a pet on screen);
+    /// false = Settings is not on that page.
+    func hookOpenSettings(page: SettingsPage) -> Bool
+    /// Closes Settings (the window, the panel holding 设置), as 解除 does.
+    func hookCloseSettings()
+    /// The 小工具 tab's 「调时长…」 path (`tools.onOpenSettings`); false = Settings is not on 小工具.
+    func hookToolsSettingsEntry() -> Bool
+    /// 我的角色 picked on the open Settings' 通用 page; false = no Settings open.
+    func hookSettingsCharacter(_ c: PetCharacter) -> Bool
+    /// Settings on 通用, its 传话 shortcut box clicked (recording); false = no Settings open.
+    func hookSettingsRecord() -> Bool
+    /// The 换角色 confirmation's answer from now on (nil = ask / `--seat-confirm`).
+    func hookSeatConfirm(_ answer: Bool?)
+    /// 隐藏 (until reopened) / 显示.
+    func hookHide(_ hidden: Bool)
+    /// Fullscreen auto-hide starts / ends.
+    func hookFullscreen(_ on: Bool)
+    /// Phase 3: how long a waiting visitor waits (`VisitController.visitorMaxWait`).
+    func hookVisitorMaxWait(_ s: TimeInterval)
+    /// What `snapshot` renders: the panel on 设置, else the Settings window.
+    var hookSettingsHost: NSWindow? { get }
     var hookPairsSubmenu: NSMenu? { get }
     var hookMenuAnchor: NSPoint { get }
 }
@@ -80,7 +145,6 @@ enum PairHooks {
     private static var offset = 0
     private static var timer: Timer?
     private static weak var host: (any PairHooksHost)?
-    private static var settingsWindow: NSWindow?
     /// Every partner message `receive` saw: (pair id, kind, the header its bubble has / would have).
     private static var received: [(pair: String?, kind: String, header: String)] = []
 
@@ -261,6 +325,22 @@ enum PairHooks {
             }
             done(h.hookReply(pair: target, text: rest(2)))
         case "ack": done(true, ["dismissed": h.hookAck()])
+        case "history":
+            if arg(1) == "pick" {
+                guard let id = pair(arg(2)) else { done(false, ["error": "no such pair"]); return }
+                done(h.hookPickHistory(pair: id))
+                return
+            }
+            if arg(1) == "current" { done(h.hookOpenHistory(pair: nil)); return }
+            guard let id = pair(arg(1)) else { done(false, ["error": "no such pair"]); return }
+            done(h.hookOpenHistory(pair: id))
+        case "chat":
+            guard arg(1) == "text", !rest(2).isEmpty else { done(false, ["error": "chat text <t>"]); return }
+            done(h.hookChatText(rest(2)))
+        case "historycard":
+            let ids = arg(1).split(separator: ",").map { pair(String($0)) }
+            guard !ids.isEmpty, ids.allSatisfy({ $0 != nil }) else { done(false, ["error": "no such pair"]); return }
+            done(h.hookHistoryCard(pairs: ids.compactMap { $0 }))
         case "welcome":
             let c = PetCharacter(rawValue: arg(2)) ?? .lulu
             let draft = PairingDraft(initial: nil, defaultRole: Role(rawValue: c.rawValue) ?? .lulu)
@@ -269,6 +349,18 @@ enum PairHooks {
             done(arg(1) == "solo" && h.hookWelcomeSolo(draft.config))
         case "eyedrop": h.hookEyedropDone(); done(true)
         case "compose": h.hookComposeShortcut(); done(true)
+        case "panel":
+            if arg(1) == "close" { h.hookPanelClose(); done(true); return }
+            if arg(1) == "snapshot" {
+                guard let w = h.hookComposePanel, let view = w.contentView, let img = DebugSnapshot.render(view, over: NSColor(white: 0.93, alpha: 1)),
+                      let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) else { done(false); return }
+                try? png.write(to: URL(fileURLWithPath: arg(2)))
+                done(true); return
+            }
+            if ["edit", "save", "outside", "send"].contains(arg(1)) { done(h.hookPanelAction(arg(1), text: rest(2))); return }
+            let tabs: [String: ComposeWindow.Tab] = ["compose": .compose, "history": .history, "tools": .tools, "settings": .settings]
+            guard let tab = tabs[arg(1)] else { done(false, ["error": "unknown tab"]); return }
+            done(h.hookPanelTab(tab, page: SettingsPage(logName: arg(2))))
         case "state":
             let cur = pairs.current?.id
             let list: [[String: Any]] = pairs.all.enumerated().map { i, rt in
@@ -284,10 +376,35 @@ enum PairHooks {
             s["received"] = received.map { ["pair": index($0.pair) ?? NSNull(), "kind": $0.kind, "header": $0.header] as [String: Any] }
             done(true, ["state": s])
         case "settings":
-            settingsWindow = h.hookOpenSettingsPairs()
-            done(settingsWindow != nil)
+            switch arg(1) {
+            case "close": h.hookCloseSettings(); done(true)
+            case "tools-entry": done(h.hookToolsSettingsEntry())
+            case "record": done(h.hookSettingsRecord())
+            case "character":
+                guard let c = PetCharacter(rawValue: arg(2)) else { done(false, ["error": "no such character"]); return }
+                done(h.hookSettingsCharacter(c))
+            case "": done(h.hookOpenSettings(page: .general))
+            default:
+                guard let page = SettingsPage(logName: arg(1)) else { done(false, ["error": "no such page"]); return }
+                done(h.hookOpenSettings(page: page))
+            }
+        case "seatconfirm":
+            guard ["accept", "cancel"].contains(arg(1)) else { done(false, ["error": "accept or cancel"]); return }
+            h.hookSeatConfirm(arg(1) == "accept")
+            done(true)
+        case "hide", "show":
+            h.hookHide(cmd == "hide")
+            done(true)
+        case "fullscreen":
+            guard arg(1) == "on" || arg(1) == "off" else { done(false, ["error": "fullscreen on|off"]); return }
+            h.hookFullscreen(arg(1) == "on")
+            done(true)
+        case "visits":
+            guard arg(1) == "maxwait", let s = TimeInterval(arg(2)), s >= 0 else { done(false, ["error": "visits maxwait <s>"]); return }
+            h.hookVisitorMaxWait(s)
+            done(true)
         case "snapshot":
-            guard let w = settingsWindow, let view = w.contentView, let img = DebugSnapshot.render(view, over: NSColor(white: 0.93, alpha: 1)),
+            guard let w = h.hookSettingsHost, let view = w.contentView, let img = DebugSnapshot.render(view, over: NSColor(white: 0.93, alpha: 1)),
                   let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) else { done(false); return }
             try? png.write(to: URL(fileURLWithPath: arg(1)))
             done(true)

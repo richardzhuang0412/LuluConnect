@@ -7,14 +7,9 @@ import SwiftUI
 /// Onboarding / settings: who am I, shared pair code, Firebase database URL.
 /// v0.4: global shortcuts and "全屏时自动隐藏" (these apply immediately, without「保存」).
 /// v0.5: 声音 on / off, volume,「试听」and 背景音乐 (also immediate).
+/// Phase 3: a thin host for a `SettingsSession` (states without an on-screen pet, and the hidden self-tests).
 final class SettingsWindow: NSWindow {
-    var onSave: ((AppConfig) -> Void)?
-    private var prefsModel: ShortcutPrefsModel?
-    private var draft: PairingDraft?
-    /// Hidden test hook: what 复制 next to the pair code does.
-    func demoCopyCode() { draft?.copyCode() }
-    /// `--demo-settings-edit-code S`: 「改配对码…」 (the full code field with 生成 / 粘贴 / 复制).
-    func demoEditCode() { draft?.editingCode = true }
+    let session: SettingsSession
 
     /// v0.4 preferences and how to apply them.
     struct Prefs {
@@ -99,68 +94,28 @@ final class SettingsWindow: NSWindow {
     /// Hidden `--demo-settings-pairs`: open on the 配对 page (snapshots).
     nonisolated(unsafe) static var demoPairsPage = false
 
-    /// The page shown (kept when the window is rebuilt for another current pair).
-    private var page: SettingsPage = SettingsWindow.demoStickersPage ? .stickers : SettingsWindow.demoToolsPage ? .tools
-        : SettingsWindow.demoStoragePage ? .storage : SettingsWindow.demoPairsPage ? .pairs : .general
-    private let defaultRole: Role
-
-    /// `warning` (e.g. why the connection failed) is shown as a soft banner at the top.
-    init(initial: AppConfig?, defaultRole: Role, warning: String? = nil, prefs: Prefs) {
-        self.defaultRole = defaultRole
+    init(session: SettingsSession) {
+        self.session = session
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 380),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // our panels are drawn light (cream / orange); keep them light in Dark Mode
         title = "噜噜桌宠 · 设置"
         isReleasedWhenClosed = false
         setLuluLevel(.normal)   // --offscreen: below the desktop picture, no mouse
-        install(initial: initial, warning: warning, prefs: prefs)
+        // Wired before the first install: a height report from the first layout must reach `fitToContent`.
+        session.onFit = { [weak self] in self?.fitToContent() }
+        session.onRootChanged = { [weak self] in
+            guard let self else { return }
+            let top = self.frame.maxY, left = self.frame.minX
+            self.install()
+            self.setFrameTopLeftPoint(NSPoint(x: left, y: top))
+        }
+        install()
         center()
     }
 
-    /// Multi-pair: the current pair (or the number of pairs) changed while the window is open. The 通用 page edits
-    /// the current pair, so it starts again from that pair's config (an edit of the old one is dropped, never saved
-    /// onto another pair); the page shown stays.
-    func reload(initial: AppConfig?, warning: String?, prefs: Prefs) {
-        prefsModel?.cancelRecording()
-        let top = frame.maxY, left = frame.minX
-        install(initial: initial, warning: warning, prefs: prefs)
-        setFrameTopLeftPoint(NSPoint(x: left, y: top))
-    }
-
-    private func install(initial: AppConfig?, warning: String?, prefs: Prefs) {
-        let model = ShortcutPrefsModel(prefs)
-        prefsModel = model
-        let draft = PairingDraft(initial: initial, defaultRole: defaultRole)
-        self.draft = draft
-        let view = SettingsView(
-            draft: draft,
-            warning: warning,
-            firstLaunch: initial?.isComplete != true,
-            initialPage: page,
-            prefs: model,
-            tools: prefs.tools.map { ToolsPrefsModel($0) },
-            stickers: prefs.stickers,
-            storage: prefs.storage,
-            group: prefs.group,
-            pairs: prefs.pairs,
-            soloAllowed: prefs.soloAllowed,
-            setCharacter: prefs.setCharacter,
-            applyMode: prefs.applyMode,
-            confirmSeatMove: prefs.confirmSeatMove,
-            city: prefs.city,
-            deleteHostedData: prefs.deleteHostedData,
-            openFeedback: prefs.openFeedback,
-            openWardrobe: prefs.openWardrobe,
-            onPageChange: { [weak self] page in
-                if let page { self?.page = page }
-                self?.fitToContent()
-            },
-            onSave: { [weak self] config in
-                self?.onSave?(config)
-                self?.close()
-            }
-        )
-        let host = NSHostingView(rootView: view)
+    private func install() {
+        let host = NSHostingView(rootView: session.rootView)
         contentView = host
         setContentSize(host.fittingSize)
     }
@@ -175,16 +130,21 @@ final class SettingsWindow: NSWindow {
         }
     }
 
-    /// Hidden `--demo-settings-character`: pick 我的角色 as a click on the segmented control would.
-    func demoPickCharacter(_ c: PetCharacter) { draft?.character = c }
+    /// Set by `handOff()`: the session lives on in another host.
+    private var handedOff = false
 
-    /// The 声音 menu changed a setting while this window is open.
-    func refreshSound(enabled: Bool, volume: Float, bgm: Bool) {
-        prefsModel?.refreshSound(enabled: enabled, volume: volume, bgm: bgm)
+    /// Gives the session to another host (the panel's 「设置」): the window closes, the session (and its draft) is kept.
+    func handOff() -> SettingsSession {
+        session.onFit = nil
+        session.onRootChanged = nil
+        handedOff = true
+        contentView = NSView()   // the session's view is shown by one host only
+        close()
+        return session
     }
 
     override func close() {
-        prefsModel?.cancelRecording()
+        if !handedOff { session.close() }
         super.close()
         DockPresence.shared.release("settings")
     }
@@ -197,7 +157,7 @@ final class SettingsWindow: NSWindow {
     }
 }
 
-private struct SettingsView: View {
+struct SettingsView: View {
     @StateObject var draft: PairingDraft
     let warning: String?
     let firstLaunch: Bool
@@ -228,19 +188,23 @@ private struct SettingsView: View {
     let openFeedback: (() -> Void)?
     /// v0.30 「👗 打开造型衣橱…」; nil = no row.
     let openWardrobe: (() -> Void)?
-    /// The page changed (nil: only its height): the window fits itself to the new page.
-    var onPageChange: (SettingsPage?) -> Void = { _ in }
+    /// The page changed, or only its height: the host fits itself to the new page.
+    var onPageChange: () -> Void = {}
     let onSave: (AppConfig) -> Void
+    /// The page shown (owned by the session, kept across a reload).
+    @ObservedObject var nav: SettingsNav
+    /// The 通用 page's scroll height cap; nil = the screen's height minus room for the window chrome.
+    let maxGeneralHeight: CGFloat?
 
     @State private var revertingCharacter = false
-    @State private var page: SettingsPage
 
-    init(draft: PairingDraft, warning: String?, firstLaunch: Bool, initialPage: SettingsPage, prefs: ShortcutPrefsModel,
+    init(draft: PairingDraft, warning: String?, firstLaunch: Bool, nav: SettingsNav, maxGeneralHeight: CGFloat?,
+         prefs: ShortcutPrefsModel,
          tools: ToolsPrefsModel?, stickers: StickerSettingsAccess?, storage: SettingsWindow.StorageAccess?,
          group: GroupSettingsModel?, pairs: PairsSettingsModel?, soloAllowed: Bool, setCharacter: ((PetCharacter) -> Bool)?,
          applyMode: @escaping (AppConfig) -> Void, confirmSeatMove: @escaping (PetCharacter) -> Bool, city: CityAccess?,
          deleteHostedData: (() -> Void)?, openFeedback: (() -> Void)?, openWardrobe: (() -> Void)?,
-         onPageChange: @escaping (SettingsPage?) -> Void, onSave: @escaping (AppConfig) -> Void) {
+         onPageChange: @escaping () -> Void, onSave: @escaping (AppConfig) -> Void) {
         _draft = StateObject(wrappedValue: draft)
         self.warning = warning
         self.firstLaunch = firstLaunch
@@ -260,7 +224,8 @@ private struct SettingsView: View {
         self.openWardrobe = openWardrobe
         self.onPageChange = onPageChange
         self.onSave = onSave
-        _page = State(initialValue: initialPage)
+        self.nav = nav
+        self.maxGeneralHeight = maxGeneralHeight
     }
 
     private static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
@@ -272,7 +237,7 @@ private struct SettingsView: View {
     var body: some View {
         if tools != nil || stickers != nil || storage != nil || group != nil || pairs != nil {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("", selection: $page) {
+                Picker("", selection: $nav.page) {
                     Text("通用").tag(SettingsPage.general)
                     if pairs != nil { Text("配对").tag(SettingsPage.pairs) }
                     if tools != nil { Text("小工具").tag(SettingsPage.tools) }
@@ -284,15 +249,15 @@ private struct SettingsView: View {
                 .labelsHidden()
                 .padding(.horizontal, 22)
                 .padding(.top, 16)
-                if page == .tools, let tools {
+                if nav.page == .tools, let tools {
                     ToolsPage(model: tools)
-                } else if page == .stickers, let stickers {
+                } else if nav.page == .stickers, let stickers {
                     StickersPage(model: stickers.model, choices: stickers.choices)
-                } else if page == .group, let group {
+                } else if nav.page == .group, let group {
                     GroupSettingsPage(model: group)
-                } else if page == .storage, let storage {
+                } else if nav.page == .storage, let storage {
                     StoragePage(access: storage)
-                } else if page == .pairs, let pairs {
+                } else if nav.page == .pairs, let pairs {
                     PairsSettingsPage(model: pairs)
                 } else {
                     generalScrolling
@@ -300,7 +265,7 @@ private struct SettingsView: View {
             }
             .frame(width: 420)
             .tint(Self.accent)
-            .onChange(of: page) { _, p in onPageChange(p) }
+            .onChange(of: nav.page) { _, _ in onPageChange() }
         } else {
             generalScrolling
         }
@@ -309,7 +274,7 @@ private struct SettingsView: View {
     /// v0.13.1: the 通用 page scrolls inside a window no taller than the screen, with「保存」pinned below it —
     /// mode + character + city + pairing + shortcuts no longer push the button off screen.
     @State private var generalHeight: CGFloat = 0
-    private static var maxGeneralHeight: CGFloat { max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 190) }
+    private var generalMaxHeight: CGFloat { maxGeneralHeight ?? max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 190) }
 
     private var generalScrolling: some View {
         VStack(spacing: 0) {
@@ -319,11 +284,11 @@ private struct SettingsView: View {
                         Color.clear.preference(key: GeneralHeightKey.self, value: g.size.height)
                     })
             }
-            .frame(height: generalHeight > 0 ? min(generalHeight, Self.maxGeneralHeight) : Self.maxGeneralHeight)
+            .frame(height: generalHeight > 0 ? min(generalHeight, generalMaxHeight) : generalMaxHeight)
             .onPreferenceChange(GeneralHeightKey.self) { h in
                 guard abs(h - generalHeight) > 0.5 else { return }
                 generalHeight = h
-                onPageChange(nil)   // the window follows (shorter content → shorter window)
+                onPageChange()   // the window follows (shorter content → shorter window)
             }
             Divider()
             HStack {
@@ -1162,4 +1127,23 @@ private struct StoragePage: View {
 }
 
 /// The Settings pages (the segmented control at the top).
-enum SettingsPage { case general, pairs, tools, stickers, storage, group }
+enum SettingsPage: CaseIterable {
+    case general, pairs, tools, stickers, storage, group
+
+    /// The name used by logs and test hooks.
+    var logName: String {
+        switch self {
+        case .general: "general"
+        case .pairs: "pairs"
+        case .tools: "tools"
+        case .stickers: "stickers"
+        case .storage: "storage"
+        case .group: "group"
+        }
+    }
+
+    init?(logName: String) {
+        guard let p = Self.allCases.first(where: { $0.logName == logName }) else { return nil }
+        self = p
+    }
+}

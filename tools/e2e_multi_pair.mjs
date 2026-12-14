@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Multi-pair web (phase 1 + phase 2's 发给谁？): one web profile with two pairs on the local Node relay — add a pair from
+// Multi-pair web (phase 1 + phase 2's 发给谁？ + phase 3's 记录 switcher): one web profile with two pairs on the local Node relay — add a pair from
 // 设置, hear every pair, switch the current pair, pick the recipient of each explicit send, remove the primary (the next
 // pair is promoted, its data moves under the legacy names).
 //
@@ -24,8 +24,15 @@
 //      home, C's visitor stays, no local meeting) · 7 去找TA → 「去找谁串门？」 → B: a visitor in A's outfit on B ·
 //      8 a bubble answer (收到) never asks · 9 极简 with 2 pairs: the sheet (avatars, no pictures), Esc keeps the draft;
 //      a sticker (name click, 搜表情 + Enter) with a draft in the box → ↑↓ Enter answer the sheet: the picked pair gets
-//      it once, the other nothing, the draft is neither sent nor lost
+//      it once, the other nothing, the draft is neither sent nor lost; the 极简 person switcher → B: B's chat, C stays
+//      current, the box says 「对<B>说…」, 发给谁？ preselects B and Enter sends to B only
 //      --shots: picker.png
+//   8c 记录 person switcher (phase 3): B's text unread at A → the bar shows B and C, C (current) selected, B with its
+//      unread; C's list lacks B's text; picking B shows it, the current pair stays C; B's next text appears live.
+//      Viewing reads (8c-read): B and its live text read while 记录 views B on screen; switched to C → C read; B's text
+//      while viewing C keeps B's badge; C's text with 记录 not showing stays; 记录 shown on B → B clears, C untouched,
+//      the title and 和谁玩 counts follow.
+//      In 12, B (an extra pair) is removed while 记录 views it → 记录 shows C's again, no bar; in 11, one pair: no bar
 //   9 设置 → 配对 → B → 解除这个配对: reload; pairs = [C], config mirrors C, DB lulupet = C's (with the sticker), the
 //     old lulupet-pair-<idC> is gone, B's history is archived in lulupet-pair-<idB> (kept on this device); openHistory's
 //     archive (by name) copies it into a database that is not B's and never creates a missing archive
@@ -56,7 +63,11 @@ const PORTS = { relay: PORT_BASE, site: PORT_BASE + 4 };   // never 18765 (VM to
 if (Object.values(PORTS).includes(18765)) throw new Error("port 18765 is reserved");
 const TEXT = { c1: "小C的贴纸之后 KUMQUAT-11", b1: "小B还在 PEAR-22", a1: "给当前的小B LOQUAT-33", a2: "现在给小C YUZU-44",
   c2: "提升以后还在 DATE-55", a3: "重新加载也能发 LIME-66", b2: "清除之前 FIG-77",
-  p1: "选了小B MANGO-81", p2: "取消不发 GUAVA-82", p3: "访客在也直接发 PAPAYA-83", c3: "小C说句话 LYCHEE-84", m1: "极简草稿 OLIVE-85" };
+  p1: "选了小B MANGO-81", p2: "取消不发 GUAVA-82", p3: "访客在也直接发 PAPAYA-83", c3: "小C说句话 LYCHEE-84", m1: "极简草稿 OLIVE-85",
+  h1: "给记录看 FIG-86", h2: "看着B时来的 KIWI-87", m2: "极简看着小B发 PLUM-88",
+  m3: "小B对着屏幕说 PEACH-89", m4: "小C不在屏幕上 APRICOT-90",
+  r1: "看着C时小B来 NECTARINE-94", r2: "记录没开时小C来 TANGERINE-95",
+  q1: "排队中 PEAR-88", q2: "等太久了 QUINCE-91", q3: "小B留住访客 CHERRY-92", q4: "一个配对不排队 BERRY-93" };
 
 const e2e = await import(pathToFileURL(join(ROOT, "web/js/core/e2e.js")).href);
 const SECRETS = [];   // [secret, display form] per code: redact() replaces them in everything this script prints
@@ -539,10 +550,138 @@ async function main() {
     ok(await A.$eval(".mi-text", (e) => e.value) === TEXT.m1, `${how}: the draft stays in the box`);
   }
   await A.fill(".mi-text", "");
+  // 极简 person switcher (phase 3): viewing B shows B's chat while C stays current; the text box names B and 发给谁？
+  // preselects B (a send with Enter goes to B only)
+  const miHas = (t) => A.$eval(".mi-history", (e, t) => e.textContent.includes(t), t);
+  ok(!(await miHas(TEXT.b1)), "8b-9. 极简: C's chat does not show B's text");
+  await A.click(`.mi-switcher .hs-pair[data-pair="${idB}"]`);
+  ok(await waitFor(() => miHas(TEXT.b1)) && (await pairsOf(A))?.current === idC && await A.evaluate(() => window.__lulu.rt.current().id) === idC,
+    "8b-9. 极简: viewing B keeps C current");
+  const ph = await A.evaluate((id) => ({ ph: document.querySelector(".mi-text").placeholder, want: `对${window.__lulu.rt.get(id).name()}说… Enter 发送` }), idB);
+  ok(ph.ph === ph.want, "8b-9. 极简: the text box names B", JSON.stringify(ph));
+  await A.fill(".mi-text", TEXT.m2);
+  await A.press(".mi-text", "Enter");
+  ok(await waitFor(() => sheetUp(A), { timeout: 5000 }), "8b-9. 极简: Enter opens 发给谁？ while viewing B");
+  const viewedRows = await sheetRows(A);
+  ok(viewedRows.find((r) => r.selected)?.pair === idB, "8b-9. 极简: the sheet preselects the viewed pair", JSON.stringify(viewedRows.map((r) => ({ b: r.pair === idB, selected: r.selected }))));
+  await A.keyboard.press("Enter");
+  ok(await sheetGone(A), "8b-9. 极简: Enter answers it");
+  ok(await waitFor(() => gotText(B, TEXT.m2), { timeout: 15_000 }), "8b-9. 极简: B gets the text sent while viewing B");
+  await sleep(1500);
+  ok(!(await gotText(C, TEXT.m2)), "8b-9. 极简: C does not get it");
+  // the 「名字：… 去看看」 card is for pairs whose chat is not on screen: B (viewed) gets none, C (current, not shown) does
+  const goCards = () => A.$$eval(".mi-notices .mi-card", (cs) => cs.filter((c) => c.textContent.includes("去看看")).map((c) => c.textContent));
+  await sendText(B, TEXT.m3);
+  ok(await waitFor(() => miHas(TEXT.m3), { timeout: 15_000 }), "8b-9. 极简: B's text shows in B's chat on screen");
+  await sleep(500);
+  const bCards = await goCards();
+  ok(!bCards.some((t) => t.includes(TEXT.m3)), "8b-9. 极简: no 去看看 card for the pair on screen", JSON.stringify(bCards));
+  await sendText(C, TEXT.m4);
+  ok(await waitFor(async () => (await goCards()).some((t) => t.includes(TEXT.m4)), { timeout: 15_000 }), "8b-9. 极简: C (current, not on screen) gets a 去看看 card");
+  ok(!(await miHas(TEXT.m4)), "8b-9. 极简: C's text is not in B's chat");
   await A.evaluate(() => localStorage.setItem("lulupet.minimal", JSON.stringify({ on: false })));
   await A.reload();
   await ready(A);
   await allOnline();
+
+  // A's bubbles are answered by clicking in the page (the stage may sit outside the 760 px viewport in the panel layout)
+  const answerBubble = () => A.evaluate(() => { const b = document.querySelector(".lw-bubble.show button"); b?.click(); return !!b; });
+
+  // ---- 8c. 记录 person switcher (multi-pair phase 3)
+  await sendText(B, TEXT.h1);
+  ok(await waitFor(() => A.evaluate((id) => window.__lulu.pairs.get(id).st.unread.size > 0, idB)), "8c. B's text is unread at A");
+  await A.click('[role=tab][data-tab="history"]');
+  const sw = () => A.$$eval("#tab-history .history-switcher .hs-pair", (b) => b.map((x) => ({ pair: x.dataset.pair, on: x.getAttribute("aria-pressed") === "true", unread: x.querySelector(".hs-unread")?.textContent ?? "" })));
+  const s0 = await sw();
+  ok(s0.length === 2 && s0.find((r) => r.on)?.pair === idC && s0.find((r) => r.pair === idB)?.unread !== "", "8c. 2 pairs: the bar shows both, C (current) selected, B with its unread", JSON.stringify(s0.map((r) => ({ on: r.on, unread: r.unread }))));
+  const listHas = (t) => A.$eval("#tab-history .history-list", (e, t) => e.textContent.includes(t), t);
+  ok(!(await listHas(TEXT.h1)), "8c. C's 记录 does not show B's text");
+  await A.click(`#tab-history .hs-pair[data-pair="${idB}"]`);
+  ok(await waitFor(() => listHas(TEXT.h1)), "8c. picking B shows B's history");
+  ok((await pairsOf(A)).current === idC, "8c. the current pair is still C");
+  await sendText(B, TEXT.h2); await A.click('[role=tab][data-tab="history"]');
+  ok(await waitFor(() => listHas(TEXT.h2)), "8c. B's new text appears live while viewing B");
+  await shot(A, "08c-history-switcher");
+  // viewing a pair's 记录 reads that pair's unread (only that pair's; not while 记录 is off screen)
+  const unreadOf = (id) => A.evaluate((id) => window.__lulu.pairs.get(id).st.unread.size, id);
+  const pillUnread = async (id) => (await sw()).find((r) => r.pair === id)?.unread ?? "";
+  ok(await waitFor(async () => (await unreadOf(idB)) === 0, { timeout: 5000 }) && await pillUnread(idB) === "",
+    "8c-read. viewing B on screen reads B (picked, and B's live text): no unread, no pill badge", JSON.stringify({ b: await unreadOf(idB) }));
+  await A.click(`#tab-history .hs-pair[data-pair="${idC}"]`);
+  ok(await waitFor(async () => (await unreadOf(idC)) === 0, { timeout: 5000 }), "8c-read. switching 记录 to C reads C");
+  await sendText(B, TEXT.r1);
+  ok(await waitFor(async () => (await unreadOf(idB)) > 0, { timeout: 15_000 }), "8c-read. B's text while A views C: B unread");
+  await sleep(1500);
+  ok(await unreadOf(idB) > 0 && await pillUnread(idB) !== "", "8c-read. B's badge stays while A views C");
+  await A.click('[role=tab][data-tab="compose"]');
+  await sendText(C, TEXT.r2);
+  ok(await waitFor(async () => (await unreadOf(idC)) > 0, { timeout: 15_000 }), "8c-read. C's text while 记录 is not the showing tab: C unread");
+  await sleep(1500);
+  const cBefore = await unreadOf(idC);
+  ok(cBefore > 0, "8c-read. C's unread stays while 记录 is off screen (its view is C)");
+  // B's pill picked while 记录 is hidden (the same handler as a click), then 记录 shown on B
+  await A.evaluate((id) => document.querySelector(`#tab-history .hs-pair[data-pair="${id}"]`).click(), idB);
+  ok(await unreadOf(idB) > 0, "8c-read. B picked while 记录 is hidden: not read yet");
+  await A.click('[role=tab][data-tab="history"]');
+  ok(await waitFor(async () => (await unreadOf(idB)) === 0, { timeout: 5000 }) && await pillUnread(idB) === "", "8c-read. 记录 shown on B: B's badge clears");
+  ok(await unreadOf(idC) === cBefore && await pillUnread(idC) !== "", "8c-read. C's unread is untouched", JSON.stringify({ before: cBefore, now: await unreadOf(idC) }));
+  ok(await A.evaluate(() => document.title).then((t) => t.startsWith(`(${cBefore}) `)), "8c-read. the title count follows (C's only)", await A.evaluate(() => document.title));
+  const menuNow = await whoMenu(A);
+  await closeMenu(A);
+  ok(menuNow && menuNow.some((l) => l.includes(`（${cBefore}）`)) && menuNow.filter((l) => /（\d+）/.test(l)).length === 1, "8c-read. 和谁玩: only C keeps a count", JSON.stringify(menuNow?.map((l) => l.replace(/[^（）\d●]/g, ""))));
+
+  // ---- 8d. a second pair's visitor waits for the first (multi-pair phase 3)
+  const visitorIs = (id) => A.evaluate((id) => window.__lulu.world.visitorPairId() === id, id);
+  const waitingIs = (ids) => A.evaluate((s) => JSON.stringify(window.__lulu.world.debug.state.waiting) === s, JSON.stringify(ids));
+  /** A's bubble (shown or waiting) with this text: on the visitor or at home, and its header. */
+  const bubbleOf = (t) => A.evaluate((t) => { const b = window.__lulu.world.debug.bubbles.find((x) => x.text === t); return b ? { atHome: !!b.atHome, header: b.header } : null; }, t);
+  /** Answers the shown bubble only when it is the one with this text (never another one by accident). */
+  const answerIf = (t) => A.evaluate((t) => { const el = document.querySelector(".lw-bubble.show"); const b = el?.textContent.includes(t) && el.querySelector("button"); b?.click?.(); return !!b; }, t);
+  // the stage is cleared first (8c's bubbles answered, B's visitor gone), so B's visit below is the only visitor
+  ok(await waitFor(async () => !(await answerBubble()) && await A.evaluate(() => window.__lulu.world.debug.state.visitor === "absent"), { timeout: 60_000, step: 700 }),
+    "8d. A: earlier bubbles answered, no visitor on the stage");
+  await B.evaluate(() => window.__luluAct("visit"));
+  ok(await waitFor(() => visitorIs(idB), { timeout: 20_000 }), "8d. B's visitor is on A");
+  const acksAt = async (page) => (await got(page)).filter((m) => m.kind === "remind" && m.ackOf).length;
+  const acksB0 = await acksAt(B), acksC0 = await acksAt(C);
+  await sendText(C, TEXT.q1);
+  await C.evaluate(() => window.__luluAct("water"));   // joins C's place in the queue; answered below → the reply goes to C
+  ok(await waitFor(() => waitingIs([idC]), { timeout: 10_000 }), "8d. C waits behind B's visitor");
+  ok(await waitFor(async () => (await dbState(A, "lulupet-pair-" + idC)).rows?.some((r) => r.kind === "remind"), { timeout: 10_000 })
+    && await waitingIs([idC]), "8d. C's 喝水 joins C's entry (still one pair waiting)");
+  ok(await visitorIs(idB) && !(await bubbleOf(TEXT.q1)), "8d. B's visitor is still the one on screen (C's text is not said by B's pet)");
+  await shot(A, "08d-C-waits");
+  // B's visit bubble goes by itself → B's visitor leaves → C's walks in, says C's text
+  ok(await waitFor(() => visitorIs(idC), { timeout: 70_000, step: 500 }), "8d. after B's visitor leaves, C's visitor walks in");
+  ok(await waitingIs([]), "8d. the queue is empty again");
+  const q1b = await waitFor(() => bubbleOf(TEXT.q1), { timeout: 10_000 });
+  ok(q1b && !q1b.atHome && q1b.header.includes("噜噜"), "8d. C's text is on C's visitor, under C's name", JSON.stringify(q1b));
+  await shot(A, "08d-C-walks-in");
+  ok(await waitFor(async () => !(await answerBubble()) && await A.evaluate(() => window.__lulu.world.debug.state.visitor === "absent"), { timeout: 60_000, step: 700 }),
+    "8d. C's bubbles answered (收到, 马上), C's visitor gone");
+  ok(await waitFor(async () => (await acksAt(C)) > acksC0, { timeout: 15_000 }), "8d. the 喝水 answer reaches C");
+  await sleep(1500);
+  ok((await acksAt(B)) === acksB0, "8d. and not B");
+  // stale: C waits longer than maxWait → its bubble goes home, C's visitor never walks in late
+  await A.evaluate(() => { window.__lulu.world.debug.visits.waiting.maxWaitMs = 3000; });
+  await sendText(B, TEXT.q3);   // B's visitor stays until this bubble is answered
+  ok(await waitFor(() => visitorIs(idB), { timeout: 20_000 }), "8d. B's visitor is on A again (B's text)");
+  await sendText(C, TEXT.q2);
+  ok(await waitFor(() => waitingIs([idC]), { timeout: 10_000 }), "8d. C waits behind B's visitor again");
+  // B's text is left unanswered, so B's visitor stays: C goes home at its limit, not when B's visitor finally leaves
+  const home = await waitFor(() => bubbleOf(TEXT.q2), { timeout: 10_000, step: 250 });
+  ok(home?.atHome && home.header.includes("噜噜") && await visitorIs(idB) && await waitingIs([]),
+    "8d. maxWait → C's bubble at home while B's visitor is still on screen", JSON.stringify({ home }));
+  let sawC = false;
+  // both bubbles read, in whichever order they show (C's at home may come first): B's visitor then leaves
+  const read = await waitFor(async () => {
+    if (await visitorIs(idC)) sawC = true;
+    await answerIf(TEXT.q2); await answerIf(TEXT.q3);
+    return !(await bubbleOf(TEXT.q2)) && !(await bubbleOf(TEXT.q3));
+  }, { timeout: 30_000, step: 400 });
+  for (let i = 0; i < 8; i++) { if (await visitorIs(idC)) sawC = true; await sleep(400); }
+  ok(read && !sawC, "8d. both read; C's visitor never walks in late", JSON.stringify({ read, sawC }));
+  await A.evaluate(() => { window.__lulu.world.debug.visits.waiting.maxWaitMs = 120_000; });
 
   // ---- 9. 设置 → 配对 → B → 解除这个配对 → confirm
   await A.click('[role=tab][data-tab="settings"]');
@@ -592,11 +731,20 @@ async function main() {
   labels = await menuLabels(A);
   await closeMenu(A);
   ok(!labels.includes("和谁玩"), "11. A: one pair again → no 和谁玩", JSON.stringify(labels));
+  ok(await A.evaluate(() => document.querySelector("#tab-history .history-switcher")?.hidden === true), "11. one pair: no switcher");
   const held2 = await A.evaluate(async () => (await navigator.locks.query()).held.map((l) => l.name));
   ok(held2.includes("lulupet-channel") && !held2.some((n) => n.startsWith("lulupet-channel:")), "11. A: C now holds the primary lock lulupet-channel", JSON.stringify(held2));
   await waitFor(() => A.evaluate(() => window.__lulu.pairs.list().every((p) => p.st.online)), { timeout: 20_000 });
   await sendText(C, TEXT.c2);
   ok(await waitFor(async () => (await dbState(A, "lulupet")).rows?.some((r) => r.text === TEXT.c2), { timeout: 15_000 }), "11. C → A after the promotion (in lulupet)");
+  // one pair: a message while that pair's visitor is here merges as before (never waits)
+  ok(await waitFor(() => A.evaluate((id) => window.__lulu.world.visitorPairId() === id, idC), { timeout: 20_000 }), "11. C's visitor is on A");
+  await sendText(C, TEXT.q4);
+  ok(await waitFor(async () => (await dbState(A, "lulupet")).rows?.some((r) => r.text === TEXT.q4), { timeout: 15_000 }), "11. C's second text arrives");
+  const waiting11 = await A.evaluate(() => window.__lulu.world.debug.state.waiting);
+  // (a live text meets the visitor again first: its bubble joins the queue when that meeting ends, a few seconds)
+  const onVisitor11 = await waitFor(() => A.evaluate((t) => !!window.__lulu.world.debug.bubbles.find((b) => b.text === t && !b.atHome), TEXT.q4), { timeout: 10_000 });
+  ok(waiting11.length === 0 && onVisitor11, "11. one pair: C's text while C's visitor is here does not wait (on C's visitor)", JSON.stringify({ waiting11, onVisitor11 }));
   await sendText(A, TEXT.a3);
   ok(!(await waitFor(() => sheetUp(A), { timeout: 1500, step: 100 })), "11. A: one pair → 传话 sends at once (no 发给谁？ sheet)");
   ok(await waitFor(() => gotText(C, TEXT.a3), { timeout: 15_000 }), "11. A → C after the promotion");
@@ -629,8 +777,6 @@ async function main() {
     "13. A2 waits for the primary's lock only, never for an extra pair's", JSON.stringify({ pending: locks.pending.map((n) => n.replace(idB, "<idB>").replace(idC, "<idC>")) }));
   await A2.evaluate(() => { window.__notReloaded = true; });
   // C's earlier bubbles wait for a click (收到 …): answered now, so only B's reminder is up and C's baseline is settled
-  // (clicked in the page: the stage may sit outside the 760 px viewport in the panel layout)
-  const answerBubble = () => A.evaluate(() => { const b = document.querySelector(".lw-bubble.show button"); b?.click(); return !!b; });
   ok(await waitFor(async () => !(await answerBubble()) && await A.evaluate(() => window.__lulu.world.debug.state.visitor === "absent"), { timeout: 40_000, step: 700 }),
     "12. A: C's waiting bubbles answered, C's visitor gone home");
   await sleep(2000);
@@ -639,17 +785,26 @@ async function main() {
   ok(remindBtn, "12. A: B's 喝水 reminder bubble (with buttons) is up", await text(A, ".lw-bubble"));
   await shot(A, "12-remind-from-B");
   const beforeC = (await got(C)).length;
+  // 8c (removal): 记录 views B (an extra pair) when B is removed live (no reload) → it falls back to the current, C
+  await A.click('[role=tab][data-tab="history"]');
+  await A.click(`#tab-history .hs-pair[data-pair="${idB}"]`);
+  const histHas = (t) => A.$eval("#tab-history .history-list", (e, t) => e.textContent.includes(t), t);
+  ok(await waitFor(() => histHas(TEXT.b1)), "8c/12. A's 记录 views B (B's archived text)");
   await A.click('[role=tab][data-tab="settings"]');
   await A.click('.pair-row:has(b:text-is("噜妹")) button:text-is("解除这个配对")');
   await A.click('.sheet-card .pair-remove button:text-is("解除")');
   ok(await waitFor(async () => (await pairsOf(A))?.items?.length === 1), "12. A: B removed again (an extra pair: no reload)");
+  await A.click('[role=tab][data-tab="history"]');
+  ok(await waitFor(async () => await histHas(TEXT.c2) && !(await histHas(TEXT.b1))
+    && await A.evaluate(() => document.querySelector("#tab-history .history-switcher")?.hidden === true)),
+  "8c/12. removing the viewed pair → 记录 shows the current (C's text, none of B's), no bar with one pair");
   // 马上 / 等会儿 on B's reminder: B is gone, so nothing may be sent (never to C). The bubble must still be up and be
   // answered, else this check would test nothing.
   const btn = (await text(A, ".lw-bubble.show .lw-b-head")).includes("噜妹") && await answerBubble();
   ok(btn, "12. A: the removed pair's reminder bubble is still up and gets answered", await text(A, ".lw-bubble"));
   await sleep(4000);
   const afterC = await got(C);
-  ok(afterC.length === beforeC && !afterC.some((m) => m.kind === "remind"), "12. A answers the removed pair's reminder from its bubble: nothing reaches C (current)",
+  ok(afterC.length === beforeC && !afterC.slice(beforeC).some((m) => m.kind === "remind"), "12. A answers the removed pair's reminder from its bubble: nothing reaches C (current)",
     JSON.stringify(afterC.slice(beforeC)));
   ok(!(await got(B)).some((m) => m.kind === "remind" && m.ackOf), "12. and no reply reaches B (removed)");
 

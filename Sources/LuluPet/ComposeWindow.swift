@@ -6,15 +6,16 @@ import SwiftUI
 /// Small panel (opened by double-clicking the pet) to send a heart, text or a quick sticker, or to
 /// go visit the partner ("去找TA 🏃"). v0.4: a second tab「记录」shows the message history.
 final class ComposeWindow: NSPanel {
-    enum Tab: Hashable { case compose, history, tools }
+    enum Tab: Hashable { case compose, history, tools, settings }
 
     var onSendText: ((String) -> Void)?
     var onSendSticker: ((String) -> Void)?
     var onSendHeart: (() -> Void)?
-    /// Live chat bar inside the「记录」tab: sends without closing the panel.
-    var onSendChatText: ((String) -> Void)?
-    var onSendChatSticker: ((String) -> Void)?
-    var onSendChatHeart: (() -> Void)?
+    /// Live chat bar inside the「记录」tab: sends without closing the panel, to the pair being viewed (the second
+    /// argument, `viewedHistoryPair`; nil = none).
+    var onSendChatText: ((String, String?) -> Void)?
+    var onSendChatSticker: ((String, String?) -> Void)?
+    var onSendChatHeart: ((String?) -> Void)?
     var onGoVisit: (() -> Void)?
     /// v0.10: 「💧 叫 TA 喝水」/「🧍 叫 TA 起来动动」.
     var onSendRemind: ((ReminderKind) -> Void)?
@@ -45,10 +46,155 @@ final class ComposeWindow: NSPanel {
     private(set) var isPinned = false
     private(set) var currentTab: Tab = .compose
     var isShowingHistoryChat: Bool { isVisible && currentTab == .history }
+    /// The header title may shrink this far before it is truncated.
+    static let titleMinScale: CGFloat = 0.8
+    /// Hidden hooks: the header title is shown whole (at full size or shrunk at most to `titleMinScale`), and its laid-out
+    /// and natural widths.
+    var headerTitleWhole: Bool {
+        tabState.titleIdealWidth > 0 && tabState.titleWidth >= tabState.titleIdealWidth * Self.titleMinScale - 0.5
+    }
+    var headerTitleWidths: [Double] { [Double(tabState.titleWidth), Double(tabState.titleIdealWidth)] }
+
+    // MARK: 「记录」 person switcher (multi-pair phase 3)
+
+    /// Which pair's 记录 is shown, and the switcher's rows.
+    private let historyView: HistoryViewModel
+    /// The switcher's rows ([] with fewer than 2 pairs).
+    var historySwitcherRows: [PairMenuRow] { historyView.rows }
+    /// The pair whose 记录 is shown (nil = no 记录 tab).
+    var viewedHistoryPair: String? { historyView.model == nil ? nil : historyView.viewed }
+    /// The viewed pair changed (a click on the bar, `showHistory`, the viewed pair removed).
+    var onHistoryViewChanged: ((String?) -> Void)?
+
+    /// Live unread / online of every pair (`PairsController.menuRows`); a viewed pair that is gone falls back.
+    func setHistoryRows(_ rows: [PairMenuRow], current: String?) {
+        historyView.setRows(rows, current: current)
+    }
+
+    /// Selects 「记录」 on `pair`, as a click on the switcher would (nil or an unknown pair: the tab only).
+    func showHistory(pair: String?) {
+        if let pair { historyView.select(pair) }
+        select(.history)
+    }
+
+    /// The 记录 chat bar's send (also the hidden `chat text` hook).
+    func sendChatText(_ text: String) { onSendChatText?(text, viewedHistoryPair) }
+
+    private func historyViewChanged(_ pair: String?) {
+        if currentTab == .history { onHistorySeen?() }
+        onHistoryViewChanged?(pair)
+        DispatchQueue.main.async { [weak self] in self?.refit() }
+    }
+    /// The pet the panel was presented beside: a resize keeps the edge nearer to it.
+    private var anchor: NSRect?
 
     private func setPinned(_ pinned: Bool) {
         isPinned = pinned
-        isMovableByWindowBackground = pinned
+        updateMovable()
+    }
+
+    /// Pinned, or on 设置 (which behaves like pinned): dragged by its background.
+    private func updateMovable() { isMovableByWindowBackground = isPinned || currentTab == .settings }
+
+    // MARK: 「设置」 tab (multi-pair phase 3)
+
+    /// Builds the Settings shown in the 「设置」 tab (set by AppDelegate); nil = no 设置 tab.
+    var makeSettings: ((SettingsPage) -> SettingsSession)? {
+        didSet { tabState.hasSettings = makeSettings != nil }
+    }
+    /// The Settings in the 「设置」 tab, built on first use and kept while the panel is open (leaving the tab keeps it).
+    private(set) var settingsSession: SettingsSession?
+    /// `dismiss()` closed the session it still held.
+    var onSettingsClosed: ((SettingsSession) -> Void)?
+    /// The tab shown and the 设置 content (the window drives the SwiftUI view through it).
+    private let tabState = ComposeTabState()
+
+    /// Selects 「设置」 on `page`, in place (a held session keeps its draft and only switches the page).
+    func showSettings(page: SettingsPage) {
+        if let s = settingsSession { s.show(page: page) } else {
+            guard let make = makeSettings else { return }
+            attach(make(page))
+        }
+        select(.settings)
+    }
+
+    /// A rebuilt panel keeps the session of the one it replaces (the draft survives).
+    func adoptSettings(_ s: SettingsSession) {
+        if let old = settingsSession, old !== s { old.close() }
+        attach(s)
+    }
+
+    /// Takes the session out without closing it (it moves to another host).
+    func detachSettings() -> SettingsSession? {
+        guard let s = settingsSession else { return nil }
+        s.onFit = nil
+        s.onRootChanged = nil
+        s.onDirtyChanged = nil
+        settingsSession = nil
+        tabState.settingsRoot = nil
+        tabState.settingsDirty = false
+        return s
+    }
+
+    private func attach(_ s: SettingsSession) {
+        settingsSession = s
+        s.onFit = { [weak self] in DispatchQueue.main.async { self?.refit() } }
+        s.onRootChanged = { [weak self, weak s] in
+            guard let self, let s, self.settingsSession === s else { return }
+            self.tabState.settingsRoot = s.rootView
+            DispatchQueue.main.async { self.refit() }
+        }
+        s.onDirtyChanged = { [weak self, weak s] in
+            guard let self, let s, self.settingsSession === s else { return }
+            self.tabState.settingsDirty = s.isDirty
+        }
+        tabState.settingsRoot = s.rootView
+        tabState.settingsDirty = s.isDirty
+    }
+
+    /// Unsaved 设置 edits: the panel never closes by itself (only Esc / ✕ / 保存 close it then).
+    private var settingsDirty: Bool { settingsSession?.isDirty == true }
+
+    /// After a send, 去找TA or 偷看: closes the panel unless it holds unsaved 设置 edits.
+    func closeAfterAction() {
+        if ComposeLayout.closesAfterAction(settingsDirty: settingsDirty) { dismiss() }
+    }
+
+    /// An entry that opens Settings on `page` from inside the panel (the weather link, 调时长…, the 快捷栏 ⚙︎): the 设置 tab
+    /// on that page, in place (a held draft stays). Without a 设置 tab the panel closes and `open` runs.
+    private func openSettingsEntry(_ page: SettingsPage, _ open: (() -> Void)?) {
+        if tabState.hasSettings || settingsSession != nil { showSettings(page: page); return }
+        dismiss()
+        open?()
+    }
+
+    /// 传话's send (also the hidden `panel send` hook).
+    func sendFromField(_ text: String) {
+        onSendText?(text)
+        closeAfterAction()
+    }
+
+    /// An outside click (the global monitor), or the hidden `panel outside` hook.
+    func outsideClick() {
+        if closesOnOutsideClick { dismiss() }
+    }
+
+    /// The tab picker (or `showSettings`) picked `tab`.
+    private func tabChanged(to tab: Tab) {
+        if tab == .settings, settingsSession == nil, let make = makeSettings { attach(make(.demoInitial)) }
+        // Leaving 设置 keeps its session (and draft) but ends a shortcut recording, which is no longer on screen.
+        if currentTab == .settings, tab != .settings { settingsSession?.close() }
+        currentTab = tab
+        updateMovable()
+        if tab == .history { onHistorySeen?() }
+        DispatchQueue.main.async { [weak self] in self?.refit() }
+    }
+
+    /// Selects `tab` in place, as a click on its pill would (设置 builds its session on first use).
+    func select(_ tab: Tab) {
+        guard currentTab != tab || tabState.tab != tab else { return }
+        tabState.tab = tab
+        tabChanged(to: tab)
     }
 
     /// v0.13.3: the weather card at the top of the 传话 / 表情 tab. Updated while the panel is open.
@@ -116,10 +262,20 @@ final class ComposeWindow: NSPanel {
 
     /// `statusNote` is a tiny warning under the title (e.g. when not connected yet); nil hides it.
     init(partnerName: String, stickers: StickerCatalog, partnerFocusNote: String? = nil, statusNote: String? = nil, partnerApp: String? = nil,
-         history: HistorySource? = nil, tab: Tab = .compose,
+         historyRows: [PairMenuRow] = [], historyPair: String? = nil, historyFor: @escaping (String?) -> HistorySource? = { _ in nil },
+         tab: Tab = .compose,
          policy: ContentPolicy = .couple, solo: Bool = false, tools: ToolsPanelModel? = nil, weather: WeatherCardData = WeatherCardData(),
          stickerPrefs sprefs: StickerPrefsModel, draft: String = "") {
         self.draft = draft
+        // v0.11: kiss / hug stickers are hidden in solo; v0.26 friend mode lists them after the friend ones.
+        let choices = sprefs.adopt(Self.choices(stickers, policy: policy))
+        NSLog("[lulu] compose: %ld stickers (%@), policy %@%@", choices.count, choices.map(\.id).joined(separator: ","),
+              policy.mode.rawValue, solo ? ", solo panel" : "")
+        let thumbs = Dictionary(choices.compactMap { c in c.thumbnail.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        let labels = Dictionary(choices.map { ($0.id, $0.label) }, uniquingKeysWith: { a, _ in a })
+        historyView = HistoryViewModel(viewed: historyPair, rows: solo ? [] : historyRows, partnerName: partnerName) { pair in
+            solo ? nil : historyFor(pair).map { HistoryModel(source: $0, thumbnails: thumbs, labels: labels, stickers: choices) }
+        }
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 240),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // our panels are drawn light (cream / orange); keep them light in Dark Mode
@@ -131,17 +287,13 @@ final class ComposeWindow: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
 
-        // v0.11: kiss / hug stickers are hidden in solo; v0.26 friend mode lists them after the friend ones.
-        let choices = sprefs.adopt(Self.choices(stickers, policy: policy))
-        NSLog("[lulu] compose: %ld stickers (%@), policy %@%@", choices.count, choices.map(\.id).joined(separator: ","),
-              policy.mode.rawValue, solo ? ", solo panel" : "")
-        let thumbs = Dictionary(choices.compactMap { c in c.thumbnail.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
-        let labels = Dictionary(choices.map { ($0.id, $0.label) }, uniquingKeysWith: { a, _ in a })
-        let model = solo ? nil : history.map { HistoryModel(source: $0, thumbnails: thumbs, labels: labels, stickers: choices) }
+        let model = historyView.model
         weatherModel.data = weather
         stickerPrefs = sprefs
-        let resolvedTab: Tab = (tab == .history && model == nil) || (tab == .tools && tools == nil) ? .compose : tab
+        // 设置 needs `makeSettings`, set after init: `showSettings(page:)` selects it.
+        let resolvedTab: Tab = (tab == .history && model == nil) || (tab == .tools && tools == nil) || tab == .settings ? .compose : tab
         currentTab = resolvedTab
+        tabState.tab = resolvedTab
         let view = ComposeView(
             weather: weatherModel,
             partnerName: partnerName,
@@ -152,27 +304,24 @@ final class ComposeWindow: NSPanel {
             stickers: choices,
             prefs: sprefs,
             search: stickerSearch,
-            history: model,
+            history: historyView,
             tools: tools,
-            initialTab: resolvedTab,
-            onTabChanged: { [weak self] tab in
-                self?.currentTab = tab
-                if tab == .history { self?.onHistorySeen?() }
-                DispatchQueue.main.async { self?.refit() }
-            },
+            tabState: tabState,
+            onTabChanged: { [weak self] tab in self?.tabChanged(to: tab) },
+            onRefit: { [weak self] in DispatchQueue.main.async { self?.refit() } },
             onPinChanged: { [weak self] pinned in self?.setPinned(pinned) },
-            onSendText: { [weak self] text in self?.onSendText?(text); self?.dismiss() },
-            onSendSticker: { [weak self] id in self?.onSendSticker?(id); self?.dismiss() },
-            onSendHeart: { [weak self] in self?.onSendHeart?(); self?.dismiss() },
-            onSendChatText: { [weak self] text in self?.onSendChatText?(text) },
-            onSendChatSticker: { [weak self] id in self?.onSendChatSticker?(id) },
-            onSendChatHeart: { [weak self] in self?.onSendChatHeart?() },
-            onGoVisit: { [weak self] in self?.dismiss(); self?.onGoVisit?() },
-            onPeek: { [weak self] in self?.dismiss(); self?.onPeek?() },
-            onSendRemind: { [weak self] kind in self?.onSendRemind?(kind); self?.dismiss() },
-            onOpenSettings: { [weak self] in self?.dismiss(); self?.onOpenSettings?() },
-            onOpenToolsSettings: { [weak self] in self?.dismiss(); self?.onOpenToolsSettings?() },
-            onOpenStickerSettings: { [weak self] in self?.dismiss(); self?.onOpenStickerSettings?() },
+            onSendText: { [weak self] text in self?.sendFromField(text) },
+            onSendSticker: { [weak self] id in self?.onSendSticker?(id); self?.closeAfterAction() },
+            onSendHeart: { [weak self] in self?.onSendHeart?(); self?.closeAfterAction() },
+            onSendChatText: { [weak self] text in self?.sendChatText(text) },
+            onSendChatSticker: { [weak self] id in self?.onSendChatSticker?(id, self?.viewedHistoryPair) },
+            onSendChatHeart: { [weak self] in self?.onSendChatHeart?(self?.viewedHistoryPair) },
+            onGoVisit: { [weak self] in self?.closeAfterAction(); self?.onGoVisit?() },
+            onPeek: { [weak self] in self?.closeAfterAction(); self?.onPeek?() },
+            onSendRemind: { [weak self] kind in self?.onSendRemind?(kind); self?.closeAfterAction() },
+            onOpenSettings: { [weak self] in self?.openSettingsEntry(.general, self?.onOpenSettings) },
+            onOpenToolsSettings: { [weak self] in self?.openSettingsEntry(.tools, self?.onOpenToolsSettings) },
+            onOpenStickerSettings: { [weak self] in self?.openSettingsEntry(.stickers, self?.onOpenStickerSettings) },
             onClose: { [weak self] in self?.dismiss() },
             text: draft
         )
@@ -180,19 +329,24 @@ final class ComposeWindow: NSPanel {
         host.sizingOptions = [.intrinsicContentSize]
         contentView = host
         setContentSize(host.fittingSize)
+        historyView.onViewChanged = { [weak self] pair in self?.historyViewChanged(pair) }
         if tab == .history, model != nil { DispatchQueue.main.async { [weak self] in self?.onHistorySeen?() } }
     }
 
-    /// After a tab switch: new size, same top edge, still on screen.
+    /// After a tab switch or a 设置 page / height change: new size, same top edge, the edge nearer the pet kept, still
+    /// on screen.
     private func refit() {
         guard let content = contentView else { return }
         let size = content.fittingSize
         guard size != frame.size else { return }
-        let top = frame.maxY
         let vf = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        var origin = NSPoint(x: frame.minX, y: top - size.height)
-        origin.y = min(max(origin.y, vf.minY + 4), vf.maxY - size.height - 4)
-        setFrame(NSRect(origin: origin, size: size), display: true)
+        setFrame(ComposeLayout.refit(frame: frame, size: size, anchor: anchor ?? frame, visible: vf), display: true)
+    }
+
+    /// The 通用 page's scroll height cap for Settings shown in this panel (the panel's screen: the pet's once presented).
+    var settingsMaxHeight: CGFloat {
+        let s = anchor.flatMap { r in NSScreen.screens.first { $0.frame.intersects(r) } } ?? screen ?? NSScreen.main
+        return ComposeLayout.maxSettingsHeight(visibleHeight: s?.visibleFrame.height ?? 800)
     }
 
     override var canBecomeKey: Bool { !DemoHooks.enabled }   // --demo-hooks: a recording instance never takes the keyboard
@@ -200,18 +354,25 @@ final class ComposeWindow: NSPanel {
 
     /// Esc (routed through the field editor / responder chain): clears 「搜表情」 first, closes the panel when there is
     /// nothing to clear.
+    /// Never on 设置 (Esc may be ending a shortcut recording there).
     override func cancelOperation(_ sender: Any?) {
+        guard ComposeLayout.closesOnEsc(onSettings: currentTab == .settings) else { return }
         if stickerSearch.escape() { DispatchQueue.main.async { [weak self] in self?.refit() }; return }
         dismiss()
     }
 
+    private var closesOnOutsideClick: Bool {
+        ComposeLayout.closesOnOutsideClick(onSettings: currentTab == .settings, pinned: isPinned, settingsDirty: settingsDirty)
+    }
+
     override func resignKey() {
         super.resignKey()
-        if !isPinned { dismiss() }
+        if closesOnOutsideClick { dismiss() }
     }
 
     /// Shows the panel beside `petFrame` (left if there is room, otherwise right).
     func present(beside petFrame: NSRect) {
+        anchor = petFrame
         setContentSize(contentView?.fittingSize ?? frame.size)
         let size = frame.size
         let screen = NSScreen.screens.first { $0.frame.intersects(petFrame) } ?? NSScreen.main
@@ -231,8 +392,7 @@ final class ComposeWindow: NSPanel {
         if outsideClickMonitor == nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, !self.isPinned else { return }
-                    self.dismiss()
+                    self?.outsideClick()
                 }
             }
         }
@@ -248,6 +408,10 @@ final class ComposeWindow: NSPanel {
         orderOut(nil)
         isDismissing = false
         DemoHooks.log("compose-close")
+        if let s = detachSettings() {   // a shortcut being recorded is cancelled (the hotkeys come back)
+            s.close()
+            onSettingsClosed?(s)
+        }
         // prelaunch: a dismissed panel is never shown again (each open builds a new one), but the app keeps the old
         // window until the next open — drop its SwiftUI tree so its TimelineViews (weather minute tick, tools timers)
         // and models stop. Deferred: dismiss() is often called from inside a SwiftUI button action.
@@ -264,6 +428,28 @@ final class ComposeWindow: NSPanel {
     }
 }
 
+/// The panel's tab and its 「设置」 content, shared by `ComposeWindow` and `ComposeView` (the window can select a tab).
+@MainActor
+final class ComposeTabState: ObservableObject {
+    @Published var tab: ComposeWindow.Tab = .compose
+    /// The 设置 tab's `SettingsSession.rootView` (nil = no session held).
+    @Published var settingsRoot: AnyView?
+    /// The 设置 tab exists (`ComposeWindow.makeSettings` is set).
+    @Published var hasSettings = false
+    /// Its draft has unsaved edits (the 「设置」 pill shows a dot).
+    @Published var settingsDirty = false
+    /// Hidden hooks: the header title's laid-out width and the width it needs (less = truncated or squeezed). Not published.
+    var titleWidth: CGFloat = 0
+    var titleIdealWidth: CGFloat = 0
+}
+
+private extension View {
+    /// Reports the view's laid-out width (hidden hooks).
+    func reportWidth(_ report: @escaping (CGFloat) -> Void) -> some View {
+        background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in report(w) } })
+    }
+}
+
 private struct ComposeView: View {
     @ObservedObject var weather: WeatherCardModel
     /// With `solo` this is the pet's own name: the panel is just a sticker grid for it to act out.
@@ -276,10 +462,13 @@ private struct ComposeView: View {
     let stickers: [ComposeWindow.StickerChoice]
     @ObservedObject var prefs: StickerPrefsModel
     @ObservedObject var search: StickerSearchModel
-    let history: HistoryModel?
+    /// The 「记录」 tab exists while it has a model (never in solo).
+    @ObservedObject var history: HistoryViewModel
     let tools: ToolsPanelModel?
-    let initialTab: ComposeWindow.Tab
+    @ObservedObject var tabState: ComposeTabState
     let onTabChanged: (ComposeWindow.Tab) -> Void
+    /// Something changed the panel's size without a tab switch (Esc cleared 「搜表情」).
+    let onRefit: () -> Void
     let onPinChanged: (Bool) -> Void
     let onSendText: (String) -> Void
     let onSendSticker: (String) -> Void
@@ -297,28 +486,42 @@ private struct ComposeView: View {
 
     /// Seeded with the panel's draft (`State(initialValue:)` through the memberwise init).
     @State var text: String
-    @State private var tab: ComposeWindow.Tab?
     @State private var pinned = false
     @FocusState private var focused: Bool
 
-    private var currentTab: ComposeWindow.Tab { tab ?? initialTab }
+    private var currentTab: ComposeWindow.Tab { tabState.tab }
+    private var onSettings: Bool { currentTab == .settings }
 
     private static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
+    private static let titleFont = Font.system(size: 13, weight: .bold, design: .rounded)
     private static let cream = Color(red: 1.0, green: 0.97, blue: 0.93)
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var title: String {
+        switch currentTab {
+        case .settings: "⚙️ 设置"
+        case .tools: "🧰 小工具"
+        case _ where solo: "让\(partnerName)演一个"
+        case .compose: "给\(partnerName)传话"
+        case .history: ComposeLayout.historyTitle(name: history.viewedName)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(currentTab == .tools ? "🧰 小工具" : solo ? "让\(partnerName)演一个" : currentTab == .compose ? "给\(partnerName)传话" : "和\(partnerName)的记录")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(Self.titleFont)
                     .foregroundStyle(Self.accent)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(ComposeWindow.titleMinScale)
+                    .reportWidth { [tabState] in tabState.titleWidth = $0 }
+                    .background(Text(title).font(Self.titleFont).fixedSize().hidden()
+                        .reportWidth { [tabState] in tabState.titleIdealWidth = $0 })
                     .layoutPriority(-1)
-                Spacer(minLength: 4)
-                if history != nil || tools != nil { tabPicker }
+                Spacer(minLength: 0)   // the HStack spacing keeps 12 pt between the title and the pills
+                if tabs.count > 1 { tabPicker }
                 if currentTab == .history {
                     Button {
                         pinned.toggle()
@@ -339,21 +542,34 @@ private struct ComposeView: View {
                 .buttonStyle(.plain)
                 .help("关闭（Esc）")
             }
-            .padding(.bottom, statusNote == nil || currentTab == .history ? 0 : -6)
+            .padding(.bottom, statusNote == nil || currentTab == .history || onSettings ? 0 : -6)
+            .padding(.horizontal, 14)
 
-            if currentTab == .history, let history {
-                HistoryPane(
-                    model: history,
-                    partnerName: partnerName,
-                    onSendText: onSendChatText,
-                    onSendSticker: onSendChatSticker,
-                    onSendHeart: onSendChatHeart
-                )
-            } else if currentTab == .tools, let tools {
-                ToolsTabView(model: tools, onOpenSettings: onOpenToolsSettings)
-            } else {
-                composeBody
+            Group {
+                if onSettings {
+                    tabState.settingsRoot ?? AnyView(EmptyView())
+                } else if currentTab == .history, let model = history.model {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !history.rows.isEmpty {
+                            HistorySwitcherBar(rows: history.rows, selected: history.viewed) { history.select($0) }
+                        }
+                        HistoryPane(
+                            model: model,
+                            partnerName: history.viewedName,
+                            caption: history.rows.isEmpty ? nil : "发给\(history.viewedName)",
+                            onSendText: onSendChatText,
+                            onSendSticker: onSendChatSticker,
+                            onSendHeart: onSendChatHeart
+                        )
+                        .id(history.viewed)   // another pair: a fresh pane (its own load, scroll and draft)
+                    }
+                } else if currentTab == .tools, let tools {
+                    ToolsTabView(model: tools, onOpenSettings: onOpenToolsSettings)
+                } else {
+                    composeBody
+                }
             }
+            .padding(.horizontal, onSettings ? 0 : 14)   // SettingsView pads itself (22 pt): the card is exactly 420 wide
 
             HStack {
                 Spacer()
@@ -363,9 +579,10 @@ private struct ComposeView: View {
                     .help("当前版本")
             }
             .padding(.top, -6)
+            .padding(.horizontal, 14)
         }
-        .padding(14)
-        .frame(width: 296)
+        .padding(.vertical, 14)
+        .frame(width: ComposeLayout.contentWidth(onSettings: onSettings))
         .background(
             RoundedRectangle(cornerRadius: 18)
                 .fill(Self.cream)
@@ -375,8 +592,9 @@ private struct ComposeView: View {
         .padding(14)
         .environment(\.colorScheme, .light)
         .onAppear { if currentTab == .compose { focused = true } }
-        .onExitCommand {   // Esc: clear 「搜表情」 first, then close
-            if search.escape() { DispatchQueue.main.async { onTabChanged(.compose) } } else { onClose() }
+        .onExitCommand {   // Esc: clear 「搜表情」 first, then close; never on 设置 (it may be ending a shortcut recording)
+            guard ComposeLayout.closesOnEsc(onSettings: onSettings) else { return }
+            if search.escape() { onRefit() } else { onClose() }
         }
     }
 
@@ -389,11 +607,22 @@ private struct ComposeView: View {
         return "v\(v)\(build)"
     }()
 
-    /// 「传话 | 记录 | 小工具」 (solo: 「表情 | 小工具」); a tab only exists when its content does.
+    /// 「传话 | 记录 | 小工具 | 设置」 (solo: 「表情 | 小工具 | 设置」); a tab only exists when its content does. The pills are
+    /// sized (`ComposeLayout.pillFontSize` / `pillPadding`) so the title keeps its room on the same line.
     private var tabs: [(ComposeWindow.Tab, String)] {
         [(ComposeWindow.Tab.compose, solo ? "表情" : "传话")]
-            + (history != nil ? [(ComposeWindow.Tab.history, "记录")] : [])
+            + (history.model != nil ? [(ComposeWindow.Tab.history, "记录")] : [])
             + (tools != nil ? [(ComposeWindow.Tab.tools, "小工具")] : [])
+            + (tabState.hasSettings ? [(ComposeWindow.Tab.settings, ComposeLayout.settingsPillTitle)] : [])
+    }
+
+    private func help(_ t: ComposeWindow.Tab) -> String {
+        switch t {
+        case .compose: solo ? "表情" : "传话"
+        case .history: "聊天记录"
+        case .tools: "番茄钟、喝水和站立提醒"
+        case .settings: ComposeLayout.settingsPillHelp(dirty: tabState.settingsDirty)
+        }
     }
 
     /// Small tab pill switch.
@@ -402,22 +631,30 @@ private struct ComposeView: View {
             ForEach(tabs, id: \.0) { t, title in
                 Button {
                     guard currentTab != t else { return }
-                    tab = t
+                    tabState.tab = t
                     onTabChanged(t)
                     if t == .compose { focused = true }
                 } label: {
                     Text(title)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: ComposeLayout.pillFontSize, weight: .semibold, design: .rounded))
                         .lineLimit(1)
                         .fixedSize()   // never wrap 「记录」/「小工具」 into a vertical column when the title is long
                         .foregroundStyle(currentTab == t ? Color.white : Self.accent)
-                        .padding(.horizontal, 10)
+                        .overlay(alignment: .topTrailing) {   // unsaved 设置 edits (why the panel stays open)
+                            if t == .settings, tabState.settingsDirty {
+                                Circle().fill(currentTab == t ? Color.white : Color.red)
+                                    .frame(width: 5, height: 5)
+                                    .offset(x: 4, y: -1)   // in the pill's side padding: no extra width
+                            }
+                        }
+                        .padding(.horizontal, ComposeLayout.pillPadding)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(currentTab == t ? Self.accent : Color.clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(t == .compose ? (solo ? "表情" : "传话") : t == .history ? "聊天记录" : "番茄钟、喝水和站立提醒")
+                .help(help(t))
+                .accessibilityLabel(t == .settings ? ComposeLayout.settingsPillHelp(dirty: tabState.settingsDirty) : title)
             }
         }
         .padding(2)
@@ -619,7 +856,7 @@ private struct ComposeView: View {
                     prefs.use(first.id)
                     onSendSticker(first.id)
                 }
-                .onChange(of: search.query) { _, _ in DispatchQueue.main.async { onTabChanged(.compose) } }   // refit
+                .onChange(of: search.query) { _, _ in onRefit() }   // refit
             if !search.query.isEmpty {
                 Button { search.query = "" } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -719,13 +956,13 @@ private struct ComposeView: View {
 
     private func toggleQuickBar(_ id: String) {
         prefs.toggleQuickBar(id)
-        DispatchQueue.main.async { onTabChanged(.compose) }   // the grids below may have changed: refit the panel
+        onRefit()   // the grids below may have changed: refit the panel
     }
 
     private var moreToggle: some View {
         Button {
             prefs.moreExpanded.toggle()
-            DispatchQueue.main.async { onTabChanged(.compose) }   // refit the panel to the new height
+            onRefit()   // refit the panel to the new height
         } label: {
             HStack(spacing: 4) {
                 Text(prefs.moreExpanded ? "收起更多表情" : "更多表情…")

@@ -335,6 +335,17 @@ body.compact-window .sticker-search { top: -8px; }
 /* ---- 记录 ------------------------------------------------------------------------------------------------------ */
 .pane-history { display: flex; flex-direction: column; padding-bottom: 8px; }
 .history { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+/* 看谁的记录 (2+ pairs): one pill per pair, the viewed one filled; its unread count as a small orange badge */
+.history-switcher { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 6px; }
+.history-switcher[hidden] { display: none; }
+.hs-pair { appearance: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px; border-radius: 999px;
+  border: 1px solid rgba(232, 138, 74, 0.55); background: var(--card); color: var(--accent-deep); font: inherit; font-size: 12.5px;
+  font-weight: 700; cursor: pointer; }
+.hs-pair:hover { background: var(--accent-wash); }
+.hs-pair[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--accent-ink); cursor: default; }
+.hs-unread { min-width: 16px; padding: 0 5px; border-radius: 999px; background: #f97316; color: #fff; font-size: 10.5px;
+  font-weight: 800; line-height: 16px; text-align: center; }
+.hs-pair[aria-pressed="true"] .hs-unread { background: #fff; color: var(--accent-deep); }
 .history-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding: 6px 4px;
   background: rgba(255, 253, 250, 0.6); border-radius: var(--r-card); }
 .older { align-self: center; }

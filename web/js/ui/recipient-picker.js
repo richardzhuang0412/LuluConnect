@@ -13,9 +13,9 @@ const THUMB_PX = 40;
 const AVATAR = { lulu: "🍊", lumei: "🎀" };
 
 /** DOM-free state machine: selection, keys, the first answer wins. key() → true when the key was the picker's. */
-export function pickerController(rows, finish) {
+export function pickerController(rows, finish, initial = null) {
   let list = rows;
-  let pick = initialPick(rows);
+  let pick = initialPick(rows, initial);
   let done = false;
   const answer = (id) => {
     if (done) return;
@@ -61,8 +61,9 @@ export function sheetHost(pipDoc, mainDoc) {
 /**
  * Opens the sheet and resolves with the picked pair id, or null (Esc, ✕, outside tap, replaced, the pair set changed,
  * or `doc`'s window closed). doc: open it in that document (the 置顶小窗) instead of where sheets open anyway.
+ * initial: a pair id to preselect instead of the current one (ignored when it is not a row).
  */
-export function pickRecipient({ title, rows, pictures = true, doc = null }) {
+export function pickRecipient({ title, rows, pictures = true, doc = null, initial = null }) {
   let resolve;
   const done = new Promise((r) => { resolve = r; });
   let settled = false;
@@ -73,7 +74,7 @@ export function pickRecipient({ title, rows, pictures = true, doc = null }) {
     resolve(id);
     if (!closed) closeSheet();
   };
-  const ctl = pickerController(rows, finish);
+  const ctl = pickerController(rows, finish, initial);
   let shown = rows;
 
   const list = h("div.rp-list", { role: "listbox", "aria-label": title });

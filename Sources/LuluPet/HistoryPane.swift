@@ -95,9 +95,111 @@ final class HistoryModel: ObservableObject {
     var rows: [HistoryTimeline.Row] { HistoryTimeline.rows(messages, dndSpans: source.dndSpans, complete: !hasMore) }
 }
 
+/// Multi-pair phase 3: which pair's 记录 the tab shows (reading another pair's never changes the current pair), and
+/// the person switcher's rows.
+@MainActor
+final class HistoryViewModel: ObservableObject {
+    /// The viewed pair's records (nil = none: solo, or no pair left).
+    @Published private(set) var model: HistoryModel?
+    /// The switcher's rows; [] when fewer than 2 pairs (no switcher).
+    @Published private(set) var rows: [PairMenuRow]
+    @Published private(set) var viewed: String?
+    /// The viewed pair changed (a click on the bar, `showHistory`, or the viewed pair was removed).
+    var onViewChanged: ((String?) -> Void)?
+    private let partnerName: String
+    private let make: (String?) -> HistoryModel?
+
+    init(viewed: String?, rows: [PairMenuRow], partnerName: String, make: @escaping (String?) -> HistoryModel?) {
+        self.viewed = viewed
+        self.rows = HistorySwitcher.shows(pairCount: rows.count) ? rows : []
+        self.partnerName = partnerName
+        self.make = make
+        model = make(viewed)
+    }
+
+    /// The viewed pair's row title, else the partner name the panel was built with (one pair: exactly today's).
+    var viewedName: String { rows.first { $0.id == viewed }?.title ?? partnerName }
+
+    /// A click on the bar.
+    func select(_ id: String) {
+        guard id != viewed, rows.contains(where: { $0.id == id }) else { return }
+        show(id)
+    }
+
+    /// Live unread / online; a viewed pair that is gone falls back to the current one (`HistorySwitcher.after`).
+    func setRows(_ all: [PairMenuRow], current: String?) {
+        let shown = HistorySwitcher.shows(pairCount: all.count) ? all : []
+        if shown != rows { rows = shown }
+        let next = HistorySwitcher.after(viewed: viewed, current: current, ids: all.map(\.id))
+        if next != viewed { show(next) }
+    }
+
+    private func show(_ id: String?) {
+        viewed = id
+        model = make(id)
+        onViewChanged?(id)
+    }
+}
+
+/// The 记录 person switcher (2+ pairs): one capsule per pair, 「name」 with an orange unread count; the viewed one filled.
+struct HistorySwitcherBar: View {
+    let rows: [PairMenuRow]
+    let selected: String?
+    let onSelect: (String) -> Void
+
+    private static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
+    private static let badge = Color(red: 0.98, green: 0.45, blue: 0.12)
+
+    var body: some View {
+        ScrollViewReader { proxy in
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(rows, id: \.id) { r in
+                    let on = r.id == selected
+                    Button { onSelect(r.id) } label: {
+                        HStack(spacing: 4) {
+                            Text(r.title)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .foregroundStyle(on ? Color.white : Self.accent)
+                            if r.unread > 0 {
+                                Text("\(r.unread)")
+                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Self.badge))
+                                    .background(Capsule().fill(Color.white.opacity(on ? 0.9 : 0)).padding(-1))   // a white ring on the selected pill
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        // The border is a filled capsule 1 pt larger behind the pill (as the tab pills' frame), not a stroke:
+                        // a stroked Capsule was drawn with flat ends at its sides.
+                        .background(Capsule().fill(on ? Self.accent : Color.white))
+                        .background(Capsule().fill(Self.accent.opacity(on ? 0 : 0.35)).padding(-1))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(r.unread > 0 ? "看和\(r.title)的记录（\(r.unread) 条未读）" : "看和\(r.title)的记录")
+                    .id(r.id)
+                }
+            }
+            .padding(.horizontal, 1)
+            .padding(.vertical, 1)
+        }
+        .onAppear { if let selected { proxy.scrollTo(selected) } }   // 4–5 pairs scroll: the pair shown is in view
+        .onChange(of: selected) { _, id in if let id { proxy.scrollTo(id) } }
+        }
+    }
+}
+
 struct HistoryPane: View {
     @ObservedObject var model: HistoryModel
     let partnerName: String
+    /// 2+ pairs: 「发给…」 above the chat field (who the chat bar sends to); nil = none (one pair, as today).
+    var caption: String? = nil
     var onSendText: ((String) -> Void)? = nil
     var onSendSticker: ((String) -> Void)? = nil
     var onSendHeart: (() -> Void)? = nil
@@ -154,6 +256,12 @@ struct HistoryPane: View {
                     .padding(.vertical, 3)
                 }
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.65)))
+            }
+            if let caption {
+                Text(caption)
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(Self.accent)
+                    .padding(.horizontal, 4)
             }
             HStack(spacing: 6) {
                 if let onSendHeart {

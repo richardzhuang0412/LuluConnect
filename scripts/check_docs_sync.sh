@@ -95,7 +95,7 @@ if [[ -n "$PREV" ]]; then
 fi
 if [[ -n "$BASE" ]]; then
   if docs_differ "$BASE"; then
-    CHANGED="$(git log --format=%h "${BASE}..HEAD" -- "${DOCS[@]}" | head -1)"
+    CHANGED="$(git log -1 --format=%h "${BASE}..HEAD" -- "${DOCS[@]}")"
     echo "✓ 文档已同步 / docs synced for v$VER (README.md / docs/features.md changed since v$PREV${CHANGED:+, e.g. $CHANGED})"; exit 0
   fi
   WHY="README.md 和 docs/features.md 自 v$PREV（${BASE:0:7}）以来都没改过 / unchanged since v$PREV"

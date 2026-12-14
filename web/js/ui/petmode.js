@@ -88,17 +88,22 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
   /**
    * 发给谁？ (multi-pair) in 桌宠模式: the sheet opens in the panel window. An open panel stays as it is (its tab, its
    * mode); only the small 传话 window grows so the sheet's rows fit. No panel up → the small 传话 window, grown.
-   * → done(): the small window goes back to its size.
+   * → done(): the small window goes back to its size; a window opened only for the question closes.
    */
+  let openedForSheet = false;
   function hostSheet() {
     const token = {};
     sheetHosts.add(token);
     if (popup && !popup.closed) {
       if (popupMode === "compact") resizePopup();
       try { popup.focus(); } catch { /* ignore */ }
-    } else if (!inline) openPanel("compose", { compact: true });
+    } else if (!inline) {
+      openPanel("compose", { compact: true });
+      openedForSheet = true;
+    }
     return () => {
       if (!sheetHosts.delete(token)) return;
+      if (openedForSheet && !sheetHosts.size) { openedForSheet = false; closePanel(); return; }   // the window only the question needed
       if (popupMode === "compact") resizePopup();
     };
   }
@@ -158,6 +163,7 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
   function restore() {
     popup = null;
     sheetHosts.clear();
+    openedForSheet = false;   // closed by hand before the answer: a window opened later is the user's own
     popupMode = null;
     compose.setCompact(false);
     home.parent.insertBefore(panel, home.next && home.next.parentNode === home.parent ? home.next : null);
@@ -176,6 +182,7 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
   function closeInline() {
     if (!inline) return;
     inline = false;
+    openedForSheet = false;   // folded away: if it is opened again, it is the user's own panel
     document.body.classList.remove("panel-inline");
     compose.setCompact(false);
     fit();

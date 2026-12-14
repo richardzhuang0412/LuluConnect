@@ -97,7 +97,8 @@ test("app.js: incoming from every pair carries its pair, lands in that pair's re
     assert.match(body, /\.via = viaFor\(pair\)|withVia\(pair, /, `${type}: msg.via`);
     assert.match(body, /record\(pair, /, `${type}: that pair's record`);
   }
-  assert.match(fnBody("record").text, /pair === cur\(\) \? history\.add\(msgs, opts\) : rt\.history\(pair\)\.then\(\(h\) => h\.put\(msgs\)\)/);
+  // (phase 3: the open 记录 is the viewed pair's — the current one unless the switcher picked another)
+  assert.match(fnBody("record").text, /pair === viewed \? history\.add\(msgs, opts\) : rt\.history\(pair\)\.then\(\(h\) => h\.put\(msgs\)\)/);
   assert.match(handlerBody("message"), /pair\.st\.unread\.add\(key\)/);
   assert.match(handlerBody("message"), /world\.incoming\(msg, \{ live: true \}\)/, "full effect for every pair");
   const partner = handlerBody("partner");
@@ -111,16 +112,48 @@ test("app.js: switching pairs rebuilds 记录, resets the weather trigger, never
   const at = app.indexOf("rt.onCurrentChange(");
   assert.ok(at > 0);
   const body = blockAt(app, app.indexOf("=>", at)).text;
-  assert.match(body, /reopenHistory\(\);/);
+  assert.match(body, /viewPair\(pair\.id\);/, "记录 follows the new current pair");
+  assert.match(fnBody("viewPair").text, /viewed = next;\s*reopenHistory\(\);/);
   // the old 记录 tab lets go of its database before the new one opens
   const reopen = blockAt(app, app.indexOf("function reopenHistory(")).text;
-  assert.match(reopen, /history\.close\(\);\s*history = makeHistory\(\);/);
+  assert.match(reopen, /history\.close\(\);\s*history = makeHistory\(viewed\);/);
+  // only the list is swapped: the switcher stays in the page (a pill picked with the keyboard keeps the focus)
+  for (const [name, src] of [["app.js", app], ["minimal/run.js", minimal]]) {
+    const r = blockAt(src, src.indexOf("function reopenHistory(")).text;
+    assert.match(r, /const was = history\.el;[\s\S]*was\.replaceWith\(history\.el\);/, name);
+    assert.doesNotMatch(r, /replaceChildren\(switcher\.el/, name);
+  }
   assert.match(body, /renderConn\(\);/, "the pill shows the new current pair");
   assert.match(body, /partnerLookWas = \{ look: null, had: false \};/);
   assert.match(body, /world\.closeThink\(\);/);
   assert.match(body, /toast\(`现在和\$\{pair\.name\(\)\}玩`\)/);
   assert.doesNotMatch(body, /cheer/);
-  assert.match(app, /dbName: cur\(\)\.dbName/);
+  assert.match(app, /dbName: pair\.dbName/);
+});
+
+test("app.js: 记录 person switcher (phase 3) — viewed pair in memory, falls back to the current, pills follow unread", () => {
+  assert.match(app, /let viewed = cur\(\);/, "starts on the current pair; memory only");
+  assert.doesNotMatch(app, /store\.set\("viewed|"historyViewed"/, "no storage key");
+  const view = fnBody("viewPair").text;
+  assert.match(view, /rt\.get\(initialViewed\(\{ requested: id, current: cur\(\)\?\.id, ids: rt\.list\(\)\.map\(\(p\) => p\.id\) \}\)\)/, "a gone pair → the current one");
+  assert.doesNotMatch(view, /setCurrent/, "viewing never changes the current pair");
+  const removed = blockAt(app, app.indexOf("=>", app.indexOf('rt.on("removed"'))).text;
+  assert.match(removed, /viewPair\(viewedAfter\(\{ viewed: viewed\?\.id, current: cur\(\)\?\.id, ids: rt\.list\(\)\.map\(\(p\) => p\.id\) \}\)\)/);
+  assert.match(fnBody("renderSwitcher").text, /switcherRows\(rt\.list\(\)\.map\(\(p\) => \(\{ id: p\.id, name: p\.name\(\), unread: p\.st\.unread\.size \}\)\), \{ viewed: viewed\?\.id, current: cur\(\)\?\.id \}\)/);
+  assert.match(app, /const pairsChanged = \(\) => \{ menuRefresh\?\.\(\); renderSwitcher\(\); \};/);
+  for (const type of ["message", "backlog"]) assert.match(handlerBody(type), /pairsChanged\(\);/, `${type}: the pills' unread`);
+  assert.match(fnBody("markRead").text, /pairsChanged\(\);/);
+  assert.match(app, /rt\.on\("added", \(_, pair\) => \{ deviceActivity\(pair\); renderTitle\(\); pairsChanged\(\);/);
+  assert.match(app, /rt\.on\("renamed", \(\) => \{ pairsChanged\(\);/);
+  // 「看看」 on a card opens the history of the card's pair
+  assert.match(app, /onCompose: \(t, o = \{\}\) => \{\s*if \(t !== "history"\)[^\n]*\n\s*viewPair\(o\.pair\);\s*showPanel\("history"\);/);
+  // unsent: the compose list stays the current pair's; 记录 removes the old line only for the viewed pair
+  const unsent = handlerBody("unsent");
+  assert.match(unsent, /if \(pair === viewed\) history\.remove\(\[id\]\);/);
+  // …and from that pair's database otherwise (a 传话 重发 for the current pair while 记录 views another: no duplicate)
+  assert.match(unsent, /else rt\.history\(pair\)\.then\(\(h\) => h\.remove\(\[id\]\)\)\.catch\(console\.error\);/);
+  assert.match(app, /function resendUnsent\(id, pair = cur\(\)\) \{\s*const sent = pair\.channel\.resend\?\.\(id\);\s*if \(sent\) record\(pair, \[sent\], \{ toBottom: true \}\);/);
+  assert.match(fnBody("renderUnsent").text, /compose\.setUnsent\(\(chan\(\)\.unsent/);
 });
 
 test("app.js: tray hooks and the DEV runtime handle", () => {
@@ -171,8 +204,8 @@ test("app.js: both resolvers use pairForId; a removed pair's follow-up sends not
 
 test("app.js: 设置 → 配对 wired (solo: none); removing the pair 记录 shows closes its tab first; menu switch catches", () => {
   assert.match(app, /pairsSection: \(rerender\) => \(soloPair \? null : pairsSection\(\{ rt, openSheet, closeSheet, rerender, modeOf, \.\.\.historyHooks \}\)\)/);
-  assert.match(app, /onRemoving: \(pair\) => \{ if \(pair === cur\(\)\) history\.close\(\); \}/);
-  assert.match(app, /onRemoveFailed: \(pair\) => \{ if \(pair === cur\(\)\) reopenHistory\(\); \}/);
+  assert.match(app, /onRemoving: \(pair\) => \{ if \(pair === viewed\) history\.close\(\); \}/);
+  assert.match(app, /onRemoveFailed: \(pair\) => \{ if \(pair === viewed\) reopenHistory\(\); \}/);
   assert.match(app, /onClick: \(\) => rt\.setCurrent\(p\.id\)\.catch\(console\.error\)/);
   assert.match(app, /const c = cur\(\)\.st\.conn \?\? \{ state: "connecting" \};/);
 });
@@ -220,6 +253,10 @@ test("app.js / minimal: a removed pair's device-activity writer is stopped and i
     assert.match(body, /deviceWriters\.get\(pair\.id\)\?\.then\(\(w\) => w\?\.stop\(\)\);/, name);
     assert.match(body, /deviceWriters\.delete\(pair\.id\);/, name);
     assert.match(body, /blindSeats\.delete\(pair\);/, name);
+    // the last pair (一个人用 解除): its side state goes, then nothing reads the (empty) list (no console line)
+    const guard = body.indexOf("if (!rt.count()) return;");
+    assert.ok(guard > body.indexOf("refreshPickers();") && guard > body.indexOf("blindSeats.delete(pair);"), `${name}: cleanup before the last-pair return`);
+    assert.ok(guard < body.indexOf("rt.list()"), `${name}: the last pair returns before the list is read`);
   }
 });
 

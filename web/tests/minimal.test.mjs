@@ -142,23 +142,54 @@ test("run.js: 和谁玩 only with 2+ pairs, choosing runs rt.setCurrent", () => 
   assert.match(menu.slice(at), /rt\.setCurrent\(/);
 });
 
-test("run.js: a message from a pair that is not current → notices.add with 去看看, which switches to it", () => {
+test("run.js: a message from a pair not on screen → notices.add with 去看看, which shows its chat (no switch)", () => {
   const body = onPairText("message");
-  assert.match(body, /pair !== cur\(\)|pair === cur\(\)/);
+  assert.match(body, /pair === viewed/);
   const notice = fnText("otherPairNotice");
   assert.match(notice, /notices\.add\(/);
   assert.match(notice, /去看看/);
-  assert.match(notice, /rt\.setCurrent\(pair\.id\)/);
+  assert.match(notice, /viewPair\(pair\.id\)/);
+  assert.doesNotMatch(notice, /setCurrent/, "the current pair is unchanged");
   assert.match(notice, /\$\{[^}]*\}：\$\{/, "「name：line」");
   assert.match(run, /notify\.notify\(kind, \{[^}]*pair: pair\.id/, "the system notification keeps its pair id");
 });
 
-test("run.js: 记录 is the current pair's database; replies go back to the pair a message came from", () => {
-  assert.match(run, /createHistoryTab\(\{[^]*?dbName: cur\(\)\.dbName/);
+test("run.js: 记录 is the viewed pair's database; replies go back to the pair a message came from", () => {
+  assert.match(run, /createHistoryTab\(\{[^]*?dbName: pair\.dbName/);
   const reply = fnText("reply");
   assert.match(reply, /pairOf\(msg\)/);
   assert.ok(reply.indexOf("if (!pair)") >= 0 && reply.indexOf("if (!pair)") < reply.indexOf("channel.send("), "a removed pair is dropped before anything is sent");
   assert.match(run, /pairForId\(rt, msg\?\.via\?\.pairId, cur\)/, "no recorded pair = the current one, a removed one = null");
   assert.match(fnText("handleAction"), /remindOwner\(\{ pairs: rt\.list\(\), get: rt\.get, recorded: data\.pair/);
   assert.match(run, /pairOfRemind/, "the 等会儿 follow-up answers the pair that sent the reminder");
+});
+
+test("minimal: a non-current reminder gets one card, not two", () => {
+  assert.equal(M.wantsOtherPairCard({ current: false, remindCard: true }), false);
+  assert.equal(M.wantsOtherPairCard({ current: false, remindCard: false }), true);
+  assert.equal(M.wantsOtherPairCard({ current: true, remindCard: false }), false);
+});
+
+test("minimal: the text box names the viewed person with 2+ pairs", () => {
+  assert.equal(M.miPlaceholder(1, "小B"), "说点什么… Enter 发送");
+  assert.equal(M.miPlaceholder(2, "小B"), "对小B说… Enter 发送");
+});
+
+test("run.js: 极简 views any pair's chat; the current pair stays (multi-pair phase 3)", () => {
+  assert.match(run, /let viewed = cur\(\)/, "viewed starts as the current pair (memory only)");
+  assert.match(fnText("record"), /pair === viewed/, "record routes on the viewed pair");
+  assert.match(fnText("readSeen"), /pairOf\(m\) === viewed/, "readSeen reads the viewed pair's unread");
+  assert.match(fnText("sendExplicit"), /initial: viewed\.id/, "发给谁？ preselects the viewed pair");
+  assert.match(onPairText("removed"), /viewedAfter\(/, "removing the viewed pair falls back");
+  assert.match(run, /class: "mi-switcher"|\.mi-switcher|"mi-switcher"/, "the switcher sits in .mi-chat as .mi-switcher");
+  assert.match(run, /onRemoving: \(pair\) => \{ if \(pair === viewed\)/);
+});
+
+test("run.js: one card per reminder from another pair, live and after a reconnect (backlog)", () => {
+  for (const type of ["message", "backlog"]) {
+    const body = onPairText(type);
+    assert.match(body, /wantsOtherPairCard\(\{ current: pair === viewed, remindCard: /, `${type}: the 名字 card is gated on the pair on screen`);
+    assert.ok(body.indexOf("wantsOtherPairCard(") < body.indexOf("otherPairNotice("), `${type}: gate before the card`);
+  }
+  assert.match(fnText("remindCard"), /return true/, "remindCard says whether its card is up");
 });

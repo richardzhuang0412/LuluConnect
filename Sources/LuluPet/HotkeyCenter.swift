@@ -42,6 +42,9 @@ final class HotkeyCenter {
     /// While the Settings recorder listens, every hotkey is released so the keys reach the recorder.
     func suspend() { Action.allCases.forEach(unregister) }
 
+    /// Some hotkey is registered (false while suspended for a recording).
+    var hasRegistered: Bool { !refs.isEmpty }
+
     /// Same path as a real key press (also used by the hidden `--demo-hotkey` flag).
     func fire(_ action: Action) {
         NSLog("[lulu] hotkey: %@ pressed", action.name)

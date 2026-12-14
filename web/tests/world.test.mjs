@@ -335,3 +335,210 @@ test("bubble header uses via.name; without via it is the character's name", () =
   assert.match(v.bubbleItem(m).header, /说：$/);
   assert.notEqual(v.bubbleItem(m).header, "小林说：");
 });
+
+// ---- multi-pair phase 3: a second pair's visitor waits for the first -------------------------------------------------
+function fakeVisitsWorld() {
+  const enqueued = [];
+  const timers = { q: [], after(ms, f) { this.q.push(f); return this.q.length; }, cancel() {}, run() { const q = this.q.splice(0); q.forEach((f) => f()); } };
+  const me = { setHidden() {}, stop() {}, setX() {}, x: 0 };
+  return { enqueued, timers, w: { bubbles: { enqueue: (b) => enqueued.push(b), find: () => null, layout() {} }, timers, me, emit() {}, log() {}, clampX: (x) => x, homeX: () => 0 } };
+}
+const viaEvent = (pair, header, extra = {}) => ({ kind: "text", bubble: { header }, msg: { via: { pairId: pair } }, live: true, ...extra });
+
+test("visits: reset hands back waiting bubbles", () => {
+  const { w } = fakeVisitsWorld();
+  const v = new Visits(w);
+  v.state = "staying"; v.visitorPair = "b";
+  v.partner({ kind: "text", bubble: { header: "小C说：" }, msg: { via: { pairId: "c" } }, live: true });
+  assert.deepEqual(v.waiting.pairs, ["c"]);
+  const back = v.reset();
+  assert.ok(back.some((b) => b.header === "小C说："), JSON.stringify(back));
+  assert.ok(v.waiting.isEmpty);
+});
+
+test("visits: the waiting pair walks in after the visitor leaves, in order; stale / overflow / removed go elsewhere", () => {
+  const { w, timers, enqueued } = fakeVisitsWorld();
+  const v = new Visits(w);
+  v.state = "staying"; v.visitorPair = "b";
+  const outcomes = [], direct = [];
+  v.prepareVisitor = () => null;                             // no sprites: an unqueued message shows on my pet
+  v.onNoVisitor = (e) => direct.push(e.bubble.header);
+  const c1 = viaEvent("c", "小C说：", { done: (o) => outcomes.push(["c1", o]) });
+  const c2 = viaEvent("c", "小C又说：");
+  v.partner(c1); v.partner(c2);
+  v.partner(viaEvent("b", "小B说："));                       // the visitor's own pair: not queued
+  v.partner({ ...viaEvent("d", "小D说："), local: true });   // a local meeting: not queued
+  assert.deepEqual(v.waiting.pairs, ["c"]);
+  v.partner(viaEvent("d", "小D说：", { done: (o) => outcomes.push(["d", o]) }));
+  v.partner(viaEvent("e", "小E说："));
+  v.partner(viaEvent("f", "小F说：", { done: (o) => outcomes.push(["f", o]) }));   // 4th pair: overflow → at home
+  assert.deepEqual(v.waiting.pairs, ["c", "d", "e"]);
+  assert.deepEqual(direct, ["小B说：", "小D说："]);
+  assert.deepEqual(enqueued, [{ header: "小F说：", atHome: true }]);
+  assert.deepEqual(outcomes, [["f", "shown"]]);
+  v.dropWaiting("d");                                         // pair d removed
+  assert.deepEqual(v.waiting.pairs, ["c", "e"]);
+  assert.deepEqual(outcomes.at(-1), ["d", "dropped"]);
+  // the visitor leaves: admission is scheduled (after 0) and replays c's items through partner() in order
+  const replayed = [];
+  v.partner = (e) => { replayed.push(e.bubble.header); v._state = "entering"; };   // the first one walks in
+  v.state = "absent";
+  assert.deepEqual(replayed, [], "not synchronously");
+  timers.run();
+  assert.deepEqual(replayed, ["小C说：", "小C又说："]);
+  assert.deepEqual(v.waiting.pairs, ["e"]);
+  // e went stale while waiting: its bubble goes home instead of walking in late
+  v.waiting.maxWaitMs = -1;
+  v.state = "staying"; v.state = "absent";
+  timers.run();
+  assert.deepEqual(replayed, ["小C说：", "小C又说："]);
+  assert.deepEqual(enqueued.at(-1), { header: "小E说：", atHome: true });
+  assert.ok(v.waiting.isEmpty);
+});
+
+test("visits: a waiting message answered / read elsewhere is withdrawn (never walks in, never answered twice)", () => {
+  const { w, timers, enqueued } = fakeVisitsWorld();
+  const v = new Visits(w);
+  v.state = "staying"; v.visitorPair = "b";
+  const outcomes = [];
+  const remind = viaEvent("c", "小C提醒你喝水", { kind: "remind", done: (o) => outcomes.push(["c-remind", o]) });
+  remind.bubble.tag = "m-remind"; remind.bubble.buttons = [{ title: "马上" }, { title: "等会儿" }];
+  const text = viaEvent("c", "小C说：", { done: (o) => outcomes.push(["c-text", o]) });
+  text.bubble.tag = "m-text";
+  v.partner(remind); v.partner(text);
+  assert.deepEqual(v.waiting.pairs, ["c"]);
+  v.forgetWaiting("m-remind");                               // answered from the system notification / another device
+  assert.deepEqual(outcomes, [["c-remind", "dropped"]]);
+  assert.deepEqual(v.waiting.pairs, ["c"], "c's text still waits");
+  v.forgetWaiting("nobody");
+  const replayed = [];
+  v.partner = (e) => { replayed.push(e.bubble.tag); v._state = "entering"; };
+  v.state = "absent";
+  timers.run();
+  assert.deepEqual(replayed, ["m-text"], "the answered reminder never walks in");
+  // stale: the withdrawn one never goes to my pet either
+  const v2 = new Visits(w);
+  v2.state = "staying"; v2.visitorPair = "b";
+  const r2 = viaEvent("c", "小C提醒你起来走走", { kind: "remind" }); r2.bubble.tag = "m2";
+  v2.partner(r2);
+  v2.forgetWaiting("m2");
+  assert.ok(v2.waiting.isEmpty, "its only message withdrawn: the pair no longer waits");
+  v2.waiting.maxWaitMs = -1;
+  v2.state = "absent";
+  timers.run();
+  assert.ok(!enqueued.some((b) => b.tag === "m2"));
+});
+
+test("world.js: closeBubble also withdraws a waiting message with that tag", () => {
+  const src = readFileSync(join(webRoot, "js/ui/world/world.js"), "utf8");
+  assert.match(src, /closeBubble: \(tag\) => \{ visits\.forgetWaiting\(tag\); return bubbles\.close\(tag\); \}/);
+});
+
+/** Timers on a fake clock: advance(ms) runs what falls due, in due order (timers armed meanwhile included). */
+function clockedVisitsWorld() {
+  const base = fakeVisitsWorld();
+  let now = 0, seq = 0;
+  const live = new Map();
+  const timers = {
+    after(ms, f) { live.set(++seq, { due: now + Math.max(0, ms), f }); return seq; },
+    cancel(id) { live.delete(id); },
+    get size() { return live.size; },
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const next = [...live].filter(([, t]) => t.due <= end).sort((a, b) => a[1].due - b[1].due || a[0] - b[0])[0];
+        if (!next) break;
+        live.delete(next[0]); now = next[1].due; next[1].f();
+      }
+      now = end;
+    },
+  };
+  const w = { ...base.w, timers, mood: { hidden: false } };
+  const make = () => { const v = new Visits(w); Object.defineProperty(v, "now", { get: () => now }); return v; };
+  return { ...base, w, timers, make, get now() { return now; } };
+}
+
+test("visits: a waiting pair goes home at its 120 s limit even while the visitor keeps chatting (stay restarted)", () => {
+  const W = clockedVisitsWorld();
+  const v = W.make();
+  v.state = "staying"; v.visitorPair = "b";
+  const outcomes = [];
+  v.meetAgain = () => {};                                     // b's live messages restart b's stay; b never leaves
+  v.prepareVisitor = () => ({});                              // b's own messages reach the staying visitor
+  const c1 = viaEvent("c", "小C说：", { done: (o) => outcomes.push(["c1", o]) });
+  c1.bubble.onButton = () => "reply-to-c";
+  v.partner(c1);
+  W.timers.advance(60_000);
+  v.partner(viaEvent("c", "小C又说：", { done: (o) => outcomes.push(["c2", o]) }));   // joins c: c's deadline stays at 120 s
+  v.partner(viaEvent("b", "小B说："));
+  W.timers.advance(59_000);
+  assert.deepEqual(W.enqueued, [], "not before the limit");
+  v.partner(viaEvent("b", "小B又说："));
+  W.timers.advance(2_000);                                     // 121 s: past the limit, b's visitor still here
+  assert.equal(v.state, "staying");
+  assert.deepEqual(W.enqueued.map((b) => [b.header, b.atHome]), [["小C说：", true], ["小C又说：", true]], "c's messages show on my pet under c's name");
+  assert.equal(W.enqueued[0].onButton(), "reply-to-c", "the answer still goes to c");
+  assert.deepEqual(outcomes, [["c1", "shown"], ["c2", "shown"]]);
+  assert.ok(v.waiting.isEmpty);
+  assert.equal(W.timers.size, 0, "nothing left armed once the queue is empty");
+});
+
+test("visits: the stale timer follows the oldest entry; drop / withdraw / drain / reset clear it; one pair arms none", () => {
+  const W = clockedVisitsWorld();
+  const v = W.make();
+  v.state = "staying"; v.visitorPair = "b";
+  v.meetAgain = () => {};
+  v.partner(viaEvent("c", "小C说："));
+  W.timers.advance(30_000);
+  v.partner(viaEvent("d", "小D说："));                          // d's limit is at 150 s
+  assert.equal(W.timers.size, 1, "one timer for the queue");
+  v.dropWaiting("c");                                          // c removed: the timer moves to d's deadline
+  W.timers.advance(95_000);                                    // 125 s: c's old deadline passed, d still fresh
+  assert.deepEqual(W.enqueued, []);
+  W.timers.advance(26_000);                                    // 151 s
+  assert.deepEqual(W.enqueued.map((b) => b.header), ["小D说："]);
+  // withdrawn: the only entry goes, so does its timer
+  const r = viaEvent("e", "小E提醒你喝水"); r.bubble.tag = "t-e";
+  v.partner(r);
+  assert.equal(W.timers.size, 1);
+  v.forgetWaiting("t-e");
+  assert.equal(W.timers.size, 0);
+  // drained by admission (the visitor leaves): no timer left behind
+  v.partner(viaEvent("f", "小F说："));
+  v.partner = (e) => { v._state = "entering"; };
+  v.state = "absent";
+  W.timers.advance(0);
+  assert.ok(v.waiting.isEmpty);
+  assert.equal(W.timers.size, 0);
+  // reset clears it too
+  const v2 = W.make();
+  v2.state = "staying"; v2.visitorPair = "b";
+  v2.partner(viaEvent("c", "小C说："));
+  v2.reset();
+  assert.equal(W.timers.size, 0);
+  // one pair (via-less / same pair visitor): never queued, never armed
+  const v3 = W.make();
+  v3.state = "staying"; v3.visitorPair = "b";
+  v3.meetAgain = () => {};
+  v3.prepareVisitor = () => ({});
+  v3.partner(viaEvent("b", "小B说："));
+  v3.state = "staying"; v3.visitorPair = null;
+  v3.prepareVisitor = () => null; v3.onNoVisitor = () => {};
+  v3.partner(viaEvent("c", "小C说："));
+  assert.equal(W.timers.size, 0);
+});
+
+test("visits: no queue without a pair-owned visitor (one pair, card visitor, nobody on screen)", () => {
+  const { w, timers } = fakeVisitsWorld();
+  const v = new Visits(w);
+  v.state = "staying"; v.visitorPair = null;                 // a card (via-less) visitor
+  const seen = [];
+  const orig = v.partner.bind(v);
+  v.prepareVisitor = () => null;                             // no sprites: the message shows on my pet
+  v.onNoVisitor = (e) => seen.push(e.bubble.header);
+  orig(viaEvent("c", "小C说："));
+  assert.deepEqual(seen, ["小C说："]);
+  assert.ok(v.waiting.isEmpty);
+  v.state = "absent";
+  assert.equal(timers.q.length, 0, "an empty queue schedules nothing");
+});

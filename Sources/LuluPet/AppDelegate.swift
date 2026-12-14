@@ -423,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add: { [weak self] in self?.openAddPair() }))
     /// 添加配对 (the welcome window's pairing steps).
     private var addPairWindow: WelcomeWindow?
-    /// What the open Settings window's 通用 page was built for: the current pair and the number of pairs.
+    /// What the open Settings' 通用 page was built for (window or panel): the current pair and the number of pairs.
     private var settingsBuiltFor: (current: String?, count: Int)?
     /// The 一个人 config (a profile with no pair).
     private var soloConfig: AppConfig?
@@ -456,7 +456,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var outfit: String?
     private let bubble = BubbleWindow()
     private var compose: ComposeWindow?
-    private var settings: SettingsWindow?
+    /// Panels built so far (the hidden hooks tell a rebuilt panel from the same one).
+    private var composeSerial = 0
+    /// Settings while there is no pet on screen (incomplete config, hidden pet, forced self-tests); otherwise Settings
+    /// is the panel's 「设置」 tab. Never both at once.
+    private var settingsWindow: SettingsWindow?
+    /// Fullscreen auto-hide took the pet away while 设置 had unsaved edits: the session waits here (no window, nothing
+    /// activated, so the user stays in fullscreen) until the next panel opens and adopts it.
+    private var parkedSettings: SettingsSession?
+    /// The Settings on screen: the visible panel's 设置 session, else the visible window's.
+    private var openSettingsSession: SettingsSession? {
+        if let c = compose, c.isVisible, let s = c.settingsSession { return s }
+        return settingsWindow?.isVisible == true ? settingsWindow?.session : nil
+    }
+    /// Hidden hook `seatconfirm accept|cancel`: answers the 换角色 confirmation (before `--seat-confirm`).
+    private var seatConfirmOverride: Bool?
+    /// How often the 换角色 confirmation was consulted (hidden hooks).
+    private var seatConfirmAsks = 0
     private var whatsNewWindow: WhatsNewWindow?   // v0.13
     /// v0.14 one-click updater (daily check = housekeeping `.updateCheck`).
     private lazy var updater = UpdateController(env: .init(
@@ -636,6 +652,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.somethingEnded()   // a visit may have held up a due quiet / doze / rotation
         }
         visits.onNoVisitor = { [weak self] e in self?.showOnHomePet(e) }
+        // Phase 3: a message that waited too long for another pair's visitor (or found the queue full): its bubble on the
+        // home pet (anchored there even while a visitor is here), unread, without sound or animation.
+        visits.onLateVisit = { [weak self] events in
+            guard let self else { return }
+            events.compactMap(\.bubble).forEach(self.bubble.enqueueAtHome)
+            self.petMoved()
+        }
         // prelaunch-B15: a 喝了 / 等会儿 reply that couldn't ride the return toast (trip reset, bounce, collision)
         // shows as the usual small bubble on the home pet instead of being dropped.
         visits.returnToast = { [weak self] m in self?.reactions.returnToast(kind: m.kind, stickerId: m.stickerId) }
@@ -646,8 +669,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.petMoved()
         }
         visits.onHome = { [weak self] in
+            let trip = self?.tripPair
             self?.tripPair = nil
-            self?.playTripCard()
+            self?.playTripCard(tripPair: trip)
         }
         visits.outfitFor = { [weak self] character in
             guard let self else { return nil }
@@ -668,11 +692,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if dndOn { NSLog("[lulu] dnd: still on from before (%@)", dnd.statusLine()) }
         statusMenu.setDND(dnd)
         setUpHousekeeping()   // v0.8.1: one timer for 勿扰 / hide ends, quiet, doze, fidgets, outfit rotation
-        tools.onOpenSettings = { [weak self] in
-            SettingsWindow.demoToolsPage = true   // the page the window opens on (reset right after)
-            self?.openSettings()
-            SettingsWindow.demoToolsPage = false
-        }
+        tools.onOpenSettings = { [weak self] in self?.openSettings(page: .tools) }
         tools.onOpenPanel = { [weak self] in self?.openCompose(tab: .tools) }
         tools.testSnoozeDelay = options.demoSnoozeDelay
         customReminders.testSnoozeDelay = options.demoSnoozeDelay
@@ -823,13 +843,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let t = options.demoSettingsCopy {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
-                self?.settings?.demoCopyCode()
+                self?.openSettingsSession?.demoCopyCode()
                 NSLog("[lulu] demo: settings 复制 → %@", PairingDraft.pasteboard.string(forType: .string).map { String($0.prefix(3)) + "…" } ?? "(nothing)")
             }
         }
         if let t = options.demoSettingsEditCode {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
-                self?.settings?.demoEditCode()
+                self?.openSettingsSession?.demoEditCode()
                 NSLog("[lulu] demo: settings 改配对码…")
             }
         }
@@ -862,7 +882,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let (c, t) = options.demoSettingsCharacter {
             DispatchQueue.main.asyncAfter(deadline: .now() + t - 1) { [weak self] in self?.openSettings() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.settings?.demoPickCharacter(c) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.openSettingsSession?.demoPickCharacter(c) }
         }
         if let t = options.demoSeatClash {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.seatClashChanged(true) }
@@ -943,7 +963,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runReopenSelfTest() {
         func state(_ what: String) {
             NSLog("[lulu] selftest reopen: %@ → welcome %@, settings %@, pet %@", what,
-                  welcome?.isVisible == true ? "visible" : "hidden", settings?.isVisible == true ? "visible" : "hidden",
+                  welcome?.isVisible == true ? "visible" : "hidden", openSettingsSession != nil ? "visible" : "hidden",
                   pet == nil ? "none" : "shown")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -972,7 +992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runPasteSelfTest() {
         openSettings(force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let win = self?.settings else { NSLog("[lulu] selftest paste: no settings window"); return }
+            guard let win = self?.settingsWindow else { NSLog("[lulu] selftest paste: no settings window"); return }
             func fields(_ v: NSView) -> [NSTextField] {
                 var out: [NSTextField] = []
                 if let f = v as? NSTextField, f.isEditable { out.append(f) }
@@ -1177,6 +1197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let ch, let rt = self.pairs.runtime(of: ch) else { return }   // prelaunch-A
             self.pairs.noteDelivered(m, pair: rt.id)
             self.receive(m, live: live, from: rt.id)
+            self.readViewedHistory()   // the 记录 showing this pair is open: read on arrival
         }
         ch.onPartnerOnline = { [weak self, weak ch] online in
             self?.pairs.partnerChanged()   // 和谁玩 rows (every pair)
@@ -1186,8 +1207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // v0.26: a message that did not go out (quick tries used up, 噜噜中转 too full, refused): 「没发出去 · 重发」 in
         // 记录, and once per session the helper next to the pet (hosted: 自建数据库 → 怎么建). Never sent later by itself.
         ch.onSendFailed = { [weak self, weak ch] m, trouble in
-            guard let self, let ch, self.pairs.runtime(of: ch) != nil else { return }
-            self.sendFailed(m, trouble: trouble, hosted: ch.isHosted)
+            guard let self, let ch, let rt = self.pairs.runtime(of: ch) else { return }
+            self.sendFailed(m, trouble: trouble, hosted: ch.isHosted, pair: rt.id)
         }
         ch.onUnsentChanged = { NotificationCenter.default.post(name: HistoryModel.unsentDidChange, object: nil) }
         // prelaunch-A: a backlog of > 50 partner messages was folded (only the newest 50 reach `receive`; the older
@@ -1334,11 +1355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// v0.13.3 the weather card at the top of the compose panel: TA's row first (paired, once TA's city is known), then
     /// mine; solo only mine. No city of mine → the 「设置我的城市」 link.
     /// v0.15.3 the compose panel's ⚙︎ by 「快捷栏」: Settings opened on the 「表情」 page.
-    private func openStickerSettings() {
-        SettingsWindow.demoStickersPage = true   // the page the window opens on (reset right after)
-        openSettings()
-        SettingsWindow.demoStickersPage = false
-    }
+    private func openStickerSettings() { openSettings(page: .stickers) }
 
     private func refreshComposeWeatherCard() {
         if let compose, compose.isVisible { compose.setWeatherCard(composeWeatherCard()) }
@@ -1666,9 +1683,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// An edit the user asked for (保存, 添加配对, 解除, 改备注) while a removal is in flight: refused, and said so.
+    private func refusedWhileRemoving() -> Bool {
+        guard removalInFlight else { return false }
+        tell("正在解除配对", "等它完成后再改。")
+        return true
+    }
+
     /// 添加配对… (Settings 「配对」 and the menu): the welcome window's pairing steps with my character; refused at 5.
     private func openAddPair() {
-        guard pairsEditable else { return }
+        guard pairsEditable, !refusedWhileRemoving() else { return }
         guard !pairs.state.isFull else {
             NSLog("[lulu] pairs: add refused, already %ld pairs", pairs.state.items.count)
             tell("最多 \(PairsState.maxPairs) 个配对", "要添加新的，先在设置 →「配对」里解除一个。")
@@ -1714,14 +1738,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setPairAlias(_ alias: String?, for id: String) {
-        guard pairsEditable else { return }
+        guard pairsEditable, !refusedWhileRemoving() else { return }
         pairs.setAlias(alias, for: id)
     }
 
     /// 「解除这个配对」: asks (wipe the local chat, and for a hosted pair also delete our data on the relay), then removes
     /// it. `--pair-confirm keep|wipe|relay|cancel` answers without the dialog (tests).
     private func removePair(_ id: String) {
-        guard pairsEditable, !removalInFlight, let rt = pairs.runtime(id) else { return }
+        guard pairsEditable, !refusedWhileRemoving(), let rt = pairs.runtime(id) else { return }
         let hosted = rt.entry.config.isHosted
         let wipe: Bool, relay: Bool
         if let answer = options.pairConfirm {
@@ -1759,7 +1783,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Removes a pair (the 解除 dialog, 删除我们在中转上的数据, the test hooks). `relay`: our data on the relay is deleted
     /// first; if that fails nothing changes here. The last pair goes like today's un-pair: back to the welcome window.
-    /// While the relay delete is in flight Settings is closed (as before multi-pair) and the pair is `pendingRemoval`:
+    /// While the relay delete is in flight Settings (the panel's 设置 or the window) is closed (as before multi-pair) and
+    /// the pair is `pendingRemoval`:
     /// nothing restarts its channel, re-pairs it or signs it off.
     private func performPairRemoval(_ id: String, wipeLocal: Bool, relay: Bool, interactive: Bool) {
         guard pairsEditable, !removalInFlight, let rt = pairs.runtime(id) else { return }
@@ -1767,7 +1792,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             finishPairRemoval(id, wipeLocal: wipeLocal, relayDeleted: false)
             return
         }
-        settings?.close()
+        closeSettings()
         pairs.beginRemoval(id)
         let ch = rt.channel
         Task { @MainActor [weak self] in
@@ -1792,12 +1817,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `relayDeleted`: the channel was stopped by the delete and must not sign off (it would write into the emptied room).
+    /// Settings is closed first (its 通用 page may be editing the pair that goes, its 配对 rows change).
     private func finishPairRemoval(_ id: String, wipeLocal: Bool, relayDeleted: Bool) {
         guard let rt = pairs.runtime(id) else { return }
+        closeSettings()
         guard pairs.state.items.count > 1 else {
             // The last pair: today's un-pair. Local history stays unless asked; the profile starts again at Welcome.
             NSLog("[lulu] pairs: the last pair was removed (local history %@), back to the welcome window", wipeLocal ? "wiped" : "kept")
-            settings?.close()
             if wipeLocal { _ = rt.history.wipe() }
             pairs.load(PairsState(), signOffLeaving: !relayDeleted)
             soloConfig = nil
@@ -1807,6 +1833,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             relaunchToWelcome()
             return
         }
+        visits.dropWaiting(pair: id)   // before the removal: a switch of the current pair would hand its bubbles back
         guard pairs.remove(id, wipeLocal: wipeLocal, signOff: !relayDeleted) != nil else { return }
         dropQueued(from: id)   // nothing it sent is shown later under another pair's name
     }
@@ -1885,8 +1912,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Multi-pair: some pair's presence / online state / unread changed, or the list / the current pair: the 和谁玩
     /// rows, the Settings 「配对」 rows and an open Settings window follow.
     private func pairsChanged() {
-        statusMenu?.setPairs(pairs.menuRows)
+        let menuRows = pairs.menuRows
         let cur = pairs.current?.id
+        statusMenu?.setPairs(menuRows)
+        compose?.setHistoryRows(menuRows, current: cur)   // the 记录 switcher (a removed viewed pair falls back)
         let rows = pairs.all.map { rt in
             PairsSettingsModel.Row(id: rt.id, name: pairs.displayName(rt.id), alias: rt.entry.alias,
                                    modeTitle: PairingDraft.modeTitle(rt.entry.config.effectiveMode),
@@ -1969,7 +1998,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Couple: 我的角色 is the seat, so changing it moves me to the other seat and TA (still on the old seats) no
     /// longer reaches me until they switch too. Returns whether to go ahead.
     private func confirmSeatMove(to character: PetCharacter) -> Bool {
-        if let answer = options.seatConfirm {
+        seatConfirmAsks += 1
+        if let answer = seatConfirmOverride ?? options.seatConfirm {
             NSLog("[lulu] seat move confirm → %@ (auto: %@)", character.rawValue, answer ? "accept" : "cancel")
             return answer
         }
@@ -1995,7 +2025,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// pair) keeps the code and URL in `config`, as before, and leaves the pair list empty; a profile without a pair
     /// gets this one as its first.
     private func saveGeneral(_ cfg: AppConfig) {
-        guard pairsEditable, !removalInFlight else { return }
+        guard pairsEditable, !refusedWhileRemoving() else { return }
         let count = pairs.state.items.count
         if cfg.effectiveMode == .solo {
             guard count <= 1 else { NSLog("[lulu] settings: 一个人 is not offered with %ld pairs", count); return }
@@ -2050,7 +2080,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var unsentHelper: (id: String, line: UnsentHelpLine)?
     /// `--demo-unsent`: ids of the fake failed messages.
     private var demoUnsentIds: Set<String> = []
-    private var unsentIds: Set<String> { Set(channel?.failedIds ?? []).union(demoUnsentIds) }
+    /// `pair`'s messages that did not go out (nil = the current pair's); the `--demo-unsent` ones are the current pair's.
+    private func unsentIds(for pair: String?) -> Set<String> {
+        let ch = pair.map { pairs.runtime($0)?.channel } ?? channel
+        let demo = pair == nil || pair == pairs.current?.id ? demoUnsentIds : []
+        return Set(ch?.failedIds ?? []).union(demo)
+    }
 
     /// The tiny warning under the compose title while the server can't be reached.
     private var composeStatusNote: String? {
@@ -2061,7 +2096,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func sendFailed(_ m: Message, trouble: LinkTrouble?, hosted: Bool) {
+    /// `pair`: the pair the message was for (「去重发」 opens its 记录).
+    private func sendFailed(_ m: Message, trouble: LinkTrouble?, hosted: Bool, pair: String?) {
         let h = UnsentHelp.line(trouble, hosted: hosted)
         let line = UnsentHelpLine(text: h.text, link: h.link)
         NSLog("[lulu] send failed: a %@ message did not go out (%@)", m.kind.rawValue, trouble?.rawValue ?? "refused")
@@ -2073,7 +2109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 notice.show(title: nil, body: body,
                             actionTitle: h.link ? UnsentHelp.busyLink : "去重发",
                             action: { [weak self] in
-                                if h.link { NSWorkspace.shared.open(UnsentHelp.helpURL) } else { self?.openCompose(tab: .history) }
+                                if h.link { NSWorkspace.shared.open(UnsentHelp.helpURL) } else { self?.openCompose(tab: .history, historyPair: pair) }
                             },
                             beside: pet.spriteScreenRect)
             }
@@ -2083,12 +2119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.post(name: HistoryModel.unsentDidChange, object: nil)
     }
 
-    /// 「重发」 in 记录.
-    private func resendUnsent(_ id: String) {
+    /// 「重发」 in `pair`'s 记录 (nil = the current pair's).
+    private func resendUnsent(_ id: String, pair: String?) {
         if unsentHelper?.id == id { unsentHelper = nil }
         if demoUnsentIds.remove(id) != nil {
             NSLog("[lulu] demo: resend of a fake failed message")
-        } else if let m = channel?.resend(id) {
+        } else if let m = (pair.map { pairs.runtime($0)?.channel } ?? channel)?.resend(id) {
             NSLog("[lulu] resend: a %@ message goes again as %@", m.kind.rawValue, m.id)
         }
         NotificationCenter.default.post(name: HistoryModel.unsentDidChange, object: nil)
@@ -2101,7 +2137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.id = PushKey.generate(at: m.ts)
         history.append(m)
         demoUnsentIds.insert(m.id)
-        sendFailed(m, trouble: options.demoLink ?? .busy, hosted: isHostedPair || options.demoLink == .busy)
+        sendFailed(m, trouble: options.demoLink ?? .busy, hosted: isHostedPair || options.demoLink == .busy, pair: pairs.current?.id)
     }
 
     private func connectionChanged(_ state: PairChannel.ConnectionState) {
@@ -3034,7 +3070,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // without popping a duplicate desktop bubble. Only when they can actually see it: the panel is the key window
         // and there was keyboard / mouse input in the last minute. Otherwise (panel pinned behind other apps, user
         // away) the message takes the normal bubble path and stays unread until acknowledged.
-        if live, isCurrent, let pair, let compose, compose.isShowingHistoryChat, compose.isKeyWindow,
+        // Multi-pair: only the pair whose 记录 is being viewed (another pair's message takes the normal path).
+        if live, let pair, let compose, compose.isShowingHistoryChat, compose.isKeyWindow,
+           HistorySwitcher.liveRead(incoming: pair, viewed: compose.viewedHistoryPair),
            PersonalToolsController.idleSeconds() < Self.liveChatActiveSeconds,
            (m.kind == .text || m.kind == .sticker) {
             pairs.markRead(m, pair: pair)
@@ -3342,7 +3380,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private var lastChatSendAt: Date?
+    /// The 记录 chat bar's last send, per pair (the 30 s rapid rule).
+    private var lastChatSendAt: [String: Date] = [:]
 
     /// Inline reply from a received bubble: builds a short quote preview and sends a backward-compatible `.text` reply,
     /// to the pair the bubble came from (another pair than the current one: sent directly, no trip).
@@ -3375,18 +3414,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         send(reply)
     }
 
-    /// Sends from the live chat bar in the「记录」tab. Rapid back-to-back messages (within 30 s) go out directly
-    /// (`tripLocal`) so the pet doesn't spam-run across the screen on every line.
-    private func sendFromChat(_ message: Message) {
+    /// Sends from the live chat bar in the「记录」tab to `pair`, the pair being viewed (never a picker). A pair that is
+    /// gone gets nothing: the send is dropped, never redirected. Rapid back-to-back messages to the same pair (within
+    /// 30 s) go out directly (`tripLocal`) so the pet doesn't spam-run across the screen on every line.
+    private func sendFromChat(_ make: (Role) -> Message, to pair: String?) {
         guard !isSolo else { return }
+        guard let target = HistorySwitcher.chatTarget(viewed: pair, ids: pairs.all.map(\.id)), let seat = myRole(in: target) else {
+            NSLog("[lulu] chat: the viewed pair is gone, nothing sent")
+            return
+        }
+        let message = make(seat)
         let now = Date()
-        let rapid = lastChatSendAt.map { now.timeIntervalSince($0) < 30 } ?? false
-        lastChatSendAt = now
+        let rapid = lastChatSendAt[target].map { now.timeIntervalSince($0) < 30 } ?? false
+        lastChatSendAt[target] = now
         if rapid {
             noteActivity("chat send")
             var m = message
             m.trip = Message.tripLocal
-            transmit(m)
+            transmit(m, to: target)
             if message.kind == .poke {
                 pet?.showHearts()
                 sound.play(.poke)
@@ -3395,7 +3440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        send(message)
+        send(message, to: target)
     }
 
     /// Single click on a pet: a cute local reaction only. Nothing is sent (too easy to trigger by accident);
@@ -3532,7 +3577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showPetAgain(reason: "go visit")
             return   // the pet first has to be back on screen; "去找TA" again from there
         }
-        compose?.dismiss()
+        compose?.closeAfterAction()   // stays open while it holds unsaved 设置 edits
         guard explicit else {
             send(.visit(from: role))
             return
@@ -3560,9 +3605,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// v0.11 一个人: double-click opens just the sticker grid; tapping one makes the own pet act it out (nothing is sent).
-    private func openSoloCompose(tab: ComposeWindow.Tab = .compose) {
+    /// `tab` / `settingsPage`: as `openCompose`.
+    private func openSoloCompose(tab: ComposeWindow.Tab = .compose, settingsPage: SettingsPage? = nil) {
         guard let role, let pet else { return }
         noteActivity("compose")
+        let kept = compose?.detachSettings()   // the open panel's 设置 (and an unsaved draft) moves to the new one
         compose?.dismiss()
         notice.dismiss()
         DispatchQueue.main.async { [weak self] in self?.refreshWeather(force: false) }   // v0.12: after the panel is up (it is a reason to refresh)
@@ -3572,7 +3619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         c.onOpenToolsSettings = { [weak self] in self?.tools.onOpenSettings?() }
         c.onOpenStickerSettings = { [weak self] in self?.openStickerSettings() }
         c.onSendSticker = { [weak self] id in self?.playSoloSticker(id, seat: role) }
-        compose = c
+        hostSettings(in: c, kept: kept, tab: tab, settingsPage: settingsPage)
         c.present(beside: pet.spriteScreenRect)
     }
 
@@ -3591,9 +3638,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showOnHomePet(e)
     }
 
-    /// `draft`: the text the 传话 field starts with (a text send whose picker was cancelled).
-    private func openCompose(tab: ComposeWindow.Tab = .compose, draft: String = "") {
-        if isSolo { openSoloCompose(tab: tab); return }
+    /// `draft`: the text the 传话 field starts with (a text send whose picker was cancelled). `historyPair`: the pair
+    /// whose 记录 is shown (nil or gone = the current pair; another pair is only read, the current pair stays). `tab` 设置 opens on
+    /// `settingsPage` (nil = the page of the Settings it keeps, else 通用). Every rebuild (⌃⌥M, double-click, Dock, the
+    /// picker's Esc, a pair switch) keeps the open panel's 设置 session: an unsaved draft is never dropped.
+    private func openCompose(tab: ComposeWindow.Tab = .compose, draft: String = "", historyPair: String? = nil, settingsPage: SettingsPage? = nil) {
+        if isSolo { openSoloCompose(tab: tab, settingsPage: settingsPage); return }
         guard let role, let pet else { return }
         var draft = draft
         if let p = picker {   // ⌃⌥M / double-click / Dock while a picker asks: it is cancelled, its 传话 text moves here
@@ -3602,6 +3652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             p.model.cancel()
         }
         noteActivity("compose")
+        let kept = compose?.detachSettings()   // the open panel's 设置 (and an unsaved draft) moves to the new one
         compose?.dismiss()
         notice.dismiss()
         DispatchQueue.main.async { [weak self] in self?.refreshWeather(force: false) }   // v0.12: after the panel is up (it is a reason to refresh); cached shown at once
@@ -3614,53 +3665,196 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let c = ComposeWindow(partnerName: partnerName, stickers: stickers, partnerFocusNote: partnerFocusNote,
                               statusNote: composeStatusNote,
                               partnerApp: partnerOnline == true ? channel?.partnerPresence?.app.flatMap { AppVersion($0)?.description } : nil,
-                              history: .init(store: history, me: role, away: unseenAway, dndSpans: store.dndLog, awayTitle: unseenAwayTitle,
-                                             awaySincerity: unseenAwayTitle.hasPrefix("🔕"),
-                                             unsent: { [weak self] in self?.unsentIds ?? [] },
-                                             helper: { [weak self] in self?.unsentHelper },
-                                             onResend: { [weak self] id in self?.resendUnsent(id) }), tab: tab,
+                              historyRows: pairs.menuRows,
+                              historyPair: HistorySwitcher.initial(requested: historyPair, current: pairs.current?.id, ids: pairs.all.map(\.id)),
+                              historyFor: { [weak self] pair in self?.historySource(for: pair) }, tab: tab,
                               policy: contentPolicy, tools: tools.panel, weather: composeWeatherCard(), stickerPrefs: stickerPrefs,
                               draft: draft)
         c.onOpenSettings = { [weak self] in self?.openSettings() }
         c.onOpenToolsSettings = { [weak self] in self?.tools.onOpenSettings?() }
         c.onOpenStickerSettings = { [weak self] in self?.openStickerSettings() }
-        c.onHistorySeen = { [weak self] in
-            if self?.unseenAway != nil { NSLog("[lulu] history tab: \"你不在的时候\" batch seen") }
-            self?.unseenAway = nil
+        c.onHistorySeen = { [weak self, weak c] in
+            guard let self, let c else { return }
+            self.readViewedHistory()   // looking at a pair's 记录 reads it (any pair)
+            guard c.viewedHistoryPair == self.pairs.current?.id else { return }   // the away card is only on the current pair's 记录
+            if self.unseenAway != nil { NSLog("[lulu] history tab: \"你不在的时候\" batch seen") }
+            self.unseenAway = nil
         }
+        c.onHistoryViewChanged = { [weak self] pair in self?.logHistoryView(pair) }
         c.onSendText = { [weak self] text in self?.composeSendText(text) }
         c.onSendSticker = { [weak self] id in self?.composeSendSticker(id) }
-        c.onSendChatText = { [weak self] text in self?.sendFromChat(.text(text, from: role)) }
-        c.onSendChatSticker = { [weak self] id in self?.sendFromChat(.sticker(id, from: role, label: self?.stickers.label(for: id))) }
-        c.onSendChatHeart = { [weak self] in self?.sendFromChat(.poke(from: role)) }
+        c.onSendChatText = { [weak self] text, pair in self?.sendFromChat({ .text(text, from: $0) }, to: pair) }
+        c.onSendChatSticker = { [weak self] id, pair in
+            let label = self?.stickers.label(for: id)
+            self?.sendFromChat({ .sticker(id, from: $0, label: label) }, to: pair)
+        }
+        c.onSendChatHeart = { [weak self] pair in self?.sendFromChat({ .poke(from: $0) }, to: pair) }
         c.onGoVisit = { [weak self] in self?.goVisit() }
         c.onPeek = { [weak self] in self?.peekAtPartner() }   // v0.14.3
         c.onSendHeart = { [weak self] in self?.sendHeart() }
         c.onSendRemind = { [weak self] kind in self?.sendRemind(kind) }
-        compose = c
+        hostSettings(in: c, kept: kept, tab: tab, settingsPage: settingsPage)
         // Keep clear of an open bubble so the message being answered stays readable.
         var anchor = pet.spriteScreenRect
         if bubble.isVisible { anchor = anchor.union(NSRect(x: bubble.frame.minX, y: anchor.minY, width: bubble.frame.width, height: 1)) }
         c.present(beside: anchor)
+        if c.currentTab == .history { logHistoryView(c.viewedHistoryPair) }
+    }
+
+    /// The 「记录」 tab's records of `pair` (nil = the current pair's; nil result = the pair is gone). The away card is
+    /// only on the current pair's.
+    private func historySource(for pair: String?) -> ComposeWindow.HistorySource? {
+        let rt = pair.map { pairs.runtime($0) } ?? pairs.current
+        if pair != nil, rt == nil { return nil }
+        guard let me = rt.map({ $0.entry.config.role }) ?? role else { return nil }
+        let isCurrent = rt == nil || rt?.id == pairs.current?.id
+        return .init(store: rt?.history ?? history, me: me, away: isCurrent ? unseenAway : nil, dndSpans: store.dndLog,
+                     awayTitle: unseenAwayTitle, awaySincerity: unseenAwayTitle.hasPrefix("🔕"),
+                     unsent: { [weak self] in self?.unsentIds(for: pair) ?? [] },
+                     helper: { [weak self] in self?.unsentHelper },
+                     onResend: { [weak self] id in self?.resendUnsent(id, pair: pair) })
+    }
+
+    /// Looking at 记录 is reading it (`HistorySwitcher.readOnView`): while the panel is open on 「记录」, the pair it
+    /// shows has every unread message read, as acknowledging each bubble would (its cursor moves; 和谁玩 / the switcher
+    /// follow), and its messages still queued for later (勿扰 / hidden / focus batch → 🍊N, the trip card) are taken out:
+    /// they were just read here. A bubble already on screen stays until it is dismissed (that read changes nothing more).
+    private func readViewedHistory() {
+        guard let c = compose, let pair = HistorySwitcher.readOnView(showingHistory: c.isShowingHistoryChat, viewed: c.viewedHistoryPair,
+                                                                     ids: pairs.all.map(\.id)) else { return }
+        let queued = awayMessages.count + tripMessages.count
+        awayMessages.removeAll { $0.pair == pair }
+        tripMessages.removeAll { $0.pair == pair }
+        let dropped = queued - awayMessages.count - tripMessages.count
+        if dropped > 0 {
+            if awayMessages.isEmpty { awayBatchIsDND = false; awayBatchIsFocus = false }
+            statusMenu.setUnseen(awayMessages.count)
+        }
+        let n = pairs.readAll(pair: pair)
+        guard n > 0 || dropped > 0 else { return }
+        NSLog("[lulu] history: pair %ld read on view (%ld unread, %ld queued)", pairs.all.firstIndex { $0.id == pair } ?? -1, n, dropped)
+    }
+
+    /// 2+ pairs: which pair 记录 shows (an index, never an id). Nothing with one pair.
+    private func logHistoryView(_ pair: String?) {
+        guard HistorySwitcher.shows(pairCount: pairs.all.count), let i = pairs.all.firstIndex(where: { $0.id == pair }) else { return }
+        NSLog("[lulu] history: viewing pair %ld (%ld pairs)", i, pairs.all.count)
+    }
+
+    /// A card's 「看看」: 记录 on the one pair its messages came from, else `fallback` (nil = the current pair).
+    private func openCardHistory(_ batchPairs: [PairSource], fallback: String? = nil) {
+        openCompose(tab: .history, historyPair: HistorySwitcher.cardPair(batchPairs, current: fallback ?? pairs.current?.id))
     }
 
     // MARK: Settings
 
-    /// `force`: skip the welcome redirect (hidden self-tests).
-    private func openSettings(force: Bool = false) {
+    /// 🍊 设置… and every "open Settings on page X" entry. With the pet on screen Settings is the panel's 「设置」 tab: an
+    /// open panel switches to it in place, else a panel opens on it. Otherwise (no pet: incomplete config, hidden pet;
+    /// `force`: hidden self-tests) the standalone window. `page`: the page to show (nil = an open Settings keeps its
+    /// page, a new one opens on 通用 or a `--demo-settings-*` page).
+    private func openSettings(page: SettingsPage? = nil, force: Bool = false) {
         warmUpCitySearch()   // v0.13.1
         // Welcome closed without finishing (no mode, no usable config): 设置 would be a raw form, so the way back is
         // Welcome again (menu-bar 🍊 / Dock icon / 去设置).
         if !force, config == nil, store.load()?.mode == nil { openWelcome(); return }
-        if let settings, settings.isVisible {
-            settings.show()
+        if ComposeLayout.settingsInPanel(force: force, petOnScreen: pet != nil && role != nil && !hide.isHidden) {
+            if let c = compose, c.isVisible {
+                // nil page: the panel's Settings keeps its page, a window handed over keeps the window's
+                c.showSettings(page: page ?? c.settingsSession?.page ?? windowSettingsPage ?? .demoInitial)
+            } else {
+                openCompose(tab: .settings, settingsPage: page)
+            }
             return
         }
-        let w = SettingsWindow(initial: config ?? store.load(), defaultRole: options.role ?? .lulu, warning: settingsWarning, prefs: settingsPrefs())
-        w.onSave = { [weak self] cfg in self?.saveGeneral(cfg) }
-        settings = w
-        settingsBuiltFor = (pairs.current?.id, pairs.state.items.count)
+        moveSettingsToWindow()   // forced while the panel holds 设置: the same Settings moves over
+        if let settingsWindow, settingsWindow.isVisible {
+            if let page { settingsWindow.session.show(page: page) }
+            settingsWindow.show()
+            return
+        }
+        let parked = takeParkedSettings()   // 🍊 设置… while fullscreen hides the pet: the parked draft, not a second Settings
+        if let parked, let page { parked.show(page: page) }
+        let w = SettingsWindow(session: parked ?? makeSettingsSession(page: page ?? .demoInitial))
+        settingsWindow = w
         w.show()
+    }
+
+    private func takeParkedSettings() -> SettingsSession? {
+        defer { parkedSettings = nil }
+        return parkedSettings
+    }
+
+    /// A new Settings (draft, prefs and page) for the current pair. `maxGeneralHeight`: the 通用 page's scroll cap (nil =
+    /// the window's default). 保存 saves, then closes whichever host shows it by then (the panel or the window).
+    private func makeSettingsSession(page: SettingsPage, maxGeneralHeight: CGFloat? = nil) -> SettingsSession {
+        let s = SettingsSession(initial: config ?? store.load(), defaultRole: options.role ?? .lulu, warning: settingsWarning,
+                                prefs: settingsPrefs(), page: page, maxGeneralHeight: maxGeneralHeight)
+        s.onSave = { [weak self, weak s] cfg in
+            guard let self else { return }
+            self.saveGeneral(cfg)
+            guard let s else { return }
+            if let c = self.compose, c.settingsSession === s { c.dismiss() }
+            if let w = self.settingsWindow, w.session === s { w.close() }
+        }
+        settingsBuiltFor = (pairs.current?.id, pairs.state.items.count)
+        return s
+    }
+
+    /// A new panel `c`: its 「设置」 tab builds Settings on demand, keeps the old panel's session (`kept`), and opens on
+    /// `tab` (设置 on `settingsPage`, else the kept session's page).
+    private func hostSettings(in c: ComposeWindow, kept: SettingsSession?, tab: ComposeWindow.Tab, settingsPage: SettingsPage?) {
+        c.makeSettings = { [unowned self, weak c] page in   // the app delegate outlives every panel
+            // Never both: a Settings window still open (the pet was hidden meanwhile) moves into the panel, draft kept.
+            if let w = self.settingsWindow, w.isVisible {
+                self.settingsWindow = nil
+                let s = w.handOff()
+                s.show(page: page)
+                NSLog("[lulu] settings: the window's Settings moved into the panel")
+                return s
+            }
+            return self.makeSettingsSession(page: page, maxGeneralHeight: c?.settingsMaxHeight)
+        }
+        var kept = kept
+        if let parked = takeParkedSettings() {   // the panel takes a parked draft back (a held session is newer)
+            if kept == nil { kept = parked } else { parked.close() }
+        }
+        if let kept { c.adoptSettings(kept) }
+        composeSerial += 1
+        compose = c
+        if tab == .settings { c.showSettings(page: settingsPage ?? kept?.page ?? windowSettingsPage ?? .demoInitial) }
+    }
+
+    /// The page of a Settings window on screen (a panel's 设置 takes it over on that page).
+    private var windowSettingsPage: SettingsPage? { settingsWindow?.isVisible == true ? settingsWindow?.session.page : nil }
+
+    /// Closes Settings wherever it is (the window; the panel when it holds a 设置 session): 解除 / 删除中转数据, the hook.
+    private func closeSettings() {
+        settingsWindow?.close()
+        settingsWindow = nil
+        takeParkedSettings()?.close()
+        if let c = compose, c.isVisible, c.settingsSession != nil { c.dismiss() }
+    }
+
+    /// Fullscreen auto-hide: a window here would activate the app and pull the user out of fullscreen. A clean 设置
+    /// closes with the panel; unsaved edits are parked (in memory only). Nothing reopens by itself when the pet is back:
+    /// the next panel (double-click, ⌃⌥M, 🍊 设置…) adopts them (`hostSettings`), its 「设置」 pill showing the dot.
+    private func parkSettings() {
+        guard let c = compose, c.isVisible, c.settingsSession?.isDirty == true, let s = c.detachSettings() else { return }
+        s.close()   // a shortcut being recorded is cancelled (the hotkeys come back)
+        parkedSettings = s
+        NSLog("[lulu] settings: unsaved edits parked while fullscreen hides the pet")
+    }
+
+    /// 隐藏 (manual) while the panel shows 设置 or holds unsaved 设置 edits: the same Settings (draft and page) goes on in
+    /// the standalone window. A clean session the user left is just closed with the panel.
+    private func moveSettingsToWindow() {
+        guard let c = compose, c.isVisible, let held = c.settingsSession, c.currentTab == .settings || held.isDirty,
+              let s = c.detachSettings() else { return }
+        settingsWindow?.close()
+        let w = SettingsWindow(session: s)
+        settingsWindow = w
+        w.show()
+        NSLog("[lulu] settings: moved from the panel to the window%@", s.isDirty ? " (unsaved edits kept)" : "")
     }
 
     private func settingsPrefs() -> SettingsWindow.Prefs {
@@ -3714,20 +3908,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
-    /// Multi-pair: the open Settings window follows the current pair and the number of pairs. Its 通用 page edits the
+    /// Multi-pair: the open Settings (panel or window) follows the current pair and the number of pairs. Its 通用 page edits the
     /// current pair, so another current pair (switched, removed, or the first one added) starts it again from that
     /// pair; crossing two pairs changes 一个人 and 删除中转数据. A change the 通用 page made itself (一个人 → no pair)
     /// leaves it alone.
     private func refreshSettingsForPairs() {
-        guard let w = settings, w.isVisible, let built = settingsBuiltFor else { return }
+        guard let s = openSettingsSession ?? parkedSettings, let built = settingsBuiltFor else { return }
         let now = (current: pairs.current?.id, count: pairs.state.items.count)
         settingsBuiltFor = now
         let otherPair = now.current != nil && now.current != built.current
         guard otherPair || (built.count >= 2) != (now.count >= 2) else { return }
-        // Not inside the button / picker action that got here: the window's content is replaced.
-        DispatchQueue.main.async { [weak self, weak w] in
-            guard let self, let w, w.isVisible, self.settings === w else { return }
-            w.reload(initial: self.config ?? self.store.load(), warning: self.settingsWarning, prefs: self.settingsPrefs())
+        // Not inside the button / picker action that got here: the Settings content is replaced.
+        DispatchQueue.main.async { [weak self, weak s] in
+            guard let self, let s, (self.openSettingsSession ?? self.parkedSettings) === s else { return }
+            s.reload(initial: self.config ?? self.store.load(), warning: self.settingsWarning, prefs: self.settingsPrefs())
         }
     }
 
@@ -3798,7 +3992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshSoundMenu() {
         statusMenu.setSound(enabled: sound.enabled, volume: sound.volume, bgm: sound.bgmEnabled)
-        settings?.refreshSound(enabled: sound.enabled, volume: sound.volume, bgm: sound.bgmEnabled)
+        openSettingsSession?.refreshSound(enabled: sound.enabled, volume: sound.volume, bgm: sound.bgmEnabled)
     }
 
     // MARK: v0.4 shortcuts
@@ -3995,6 +4189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hidden { groupNotice.dismiss() }
         sound.setHidden(hidden)
         if hidden {
+            // Before the panel goes: 隐藏 moves 设置 (and an unsaved draft) to the window; fullscreen never pops a window.
+            if hide.manual { moveSettingsToWindow() } else { parkSettings() }
             compose?.dismiss()
             let waiting = visits.resetKeepingBubbles()
             tripPair = nil   // the pet is home again
@@ -4048,7 +4244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                              preview: collapse ? summary.latestText : nil, button: "看看"),
                               message: nil,
                               alsoRead: Self.readable(absorbed),
-                              action: { [weak self] in self?.openCompose(tab: .history) })
+                              action: { [weak self] in self?.openCardHistory(batch.map(\.pair)) })
         NSLog("[lulu] away moment%@: %ld message(s): %@; %@", sincerity ? " (诚意清单)" : "", batch.count,
               (sincerity ? summary.sincerityLines : summary.lines).joined(separator: " / "),
               collapse ? "\(followers.count) bubbles collapsed into the card" : "\(followers.count) bubble(s) follow")
@@ -4077,7 +4273,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// v0.6 "在TA那边的时候，TA说：": what the partner sent while our pet was at theirs, shown on the home pet
     /// once it is back (the card, then at most 3 text / sticker bubbles; more collapse into the card).
-    private func playTripCard() {
+    /// `tripPair`: the pair our pet was at (the card's 「看看」 shows its 记录 when the messages are mixed).
+    private func playTripCard(tripPair trip: String?) {
         guard !hide.isHidden, !dndOn, role != nil, !tripMessages.isEmpty else { return }
         let batch = tripMessages
         tripMessages = []
@@ -4098,7 +4295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                               content: .card(lines: summary.lines, preview: collapse ? summary.latestText : nil, button: "看看"),
                               message: nil,
                               alsoRead: Self.readable(absorbed),
-                              action: { [weak self] in self?.openCompose(tab: .history) })
+                              action: { [weak self] in self?.openCardHistory(batch.map(\.pair), fallback: trip) })
         NSLog("[lulu] trip card: %ld message(s): %@; %@", batch.count, summary.lines.joined(separator: " / "),
               collapse ? "\(followers.count) bubbles collapsed into the card" : "\(followers.count) bubble(s) follow")
         noteActivity("trip card")
@@ -4274,9 +4471,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         for (t, text) in options.demoChatSend {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
-                guard let self, let role = self.role else { return }
+                guard let self, self.role != nil else { return }
                 NSLog("[lulu] demo: 记录 chat send")
-                self.sendFromChat(.text(text, from: role))
+                self.sendFromChat({ .text(text, from: $0) }, to: self.compose?.viewedHistoryPair ?? self.pairs.current?.id)
             }
         }
         if let t = options.demoPruneReceipts {
@@ -4598,17 +4795,134 @@ extension AppDelegate: PairHooksHost {
             "bubbles": bubble.queuedItems.map { ["pair": index($0.pair) ?? NSNull(), "header": $0.header] as [String: Any] },
             "outfit": outfit ?? NSNull(),
             "visitorPair": visitorPair,
-            "compose": ["open": compose?.isVisible == true, "draft": compose?.isVisible == true ? compose?.draft ?? "" : ""],
+            "compose": composeHookState(index: index),
+            "settingsWindow": settingsWindow?.isVisible == true,
+            "settingsWindowDirty": settingsWindow?.isVisible == true && settingsWindow?.session.isDirty == true,
+            "settingsParked": parkedSettings != nil,
+            "hotkeysRegistered": HotkeyCenter.shared.hasRegistered,
+            "seatConfirmAsks": seatConfirmAsks,
+            "waitingVisitors": visits.waitingPairs.map { index($0) ?? NSNull() as Any },
         ]
     }
 
-    func hookOpenSettingsPairs() -> NSWindow? {
-        settings?.close()
-        settings = nil
-        SettingsWindow.demoPairsPage = true
-        openSettings()
-        SettingsWindow.demoPairsPage = false
-        return settings
+    /// open, serial (panels built so far: a rebuilt panel has a higher one), draft, tab, settingsPage (the 设置 tab's
+    /// page, else null), settingsDirty (its draft has unsaved edits), size ([w, h] of the panel) and fits (its frame is
+    /// the content's fitting size within a point, which rounds half points: the panel followed its content), viewed
+    /// (the pair 记录 shows), switcher (its bar: [{i, unread, selected}], [] with one pair) and chatTo (where the 记录
+    /// chat bar sends; null = dropped). Pairs by index.
+    private func composeHookState(index: (String?) -> Int?) -> [String: Any] {
+        guard let c = compose, c.isVisible else {
+            return ["open": false, "serial": composeSerial, "draft": "", "tab": NSNull(), "settingsPage": NSNull(),
+                    "viewed": NSNull(), "switcher": [Any](), "chatTo": NSNull()]
+        }
+        let tab: String = switch c.currentTab {
+        case .compose: "compose"
+        case .history: "history"
+        case .tools: "tools"
+        case .settings: "settings"
+        }
+        let fit = c.contentView?.fittingSize
+        return ["open": true, "serial": composeSerial, "draft": c.draft, "tab": tab,
+                "settingsPage": c.currentTab == .settings ? c.settingsSession?.page.logName ?? NSNull() : NSNull(),
+                "settingsDirty": c.settingsSession?.isDirty ?? false,
+                "titleWhole": c.headerTitleWhole, "titleWidths": c.headerTitleWidths,
+                "size": [Double(c.frame.width), Double(c.frame.height)],
+                "fits": fit.map { abs($0.width - c.frame.width) < 1 && abs($0.height - c.frame.height) < 1 } ?? false,
+                "viewed": index(c.viewedHistoryPair) ?? NSNull(),
+                "switcher": c.historySwitcherRows.map { ["i": index($0.id) ?? NSNull(), "unread": $0.unread, "selected": $0.id == c.viewedHistoryPair] as [String: Any] },
+                "chatTo": index(HistorySwitcher.chatTarget(viewed: c.viewedHistoryPair, ids: pairs.all.map(\.id))) ?? NSNull()]
+    }
+
+    func hookOpenHistory(pair: String?) -> Bool {
+        openCompose(tab: .history, historyPair: pair)
+        guard let c = compose, c.isVisible, c.currentTab == .history else { return false }
+        return pair == nil || c.viewedHistoryPair == pair
+    }
+
+    func hookPickHistory(pair: String) -> Bool {
+        guard let c = compose, c.isVisible else { return false }
+        c.showHistory(pair: pair)
+        return c.currentTab == .history && c.viewedHistoryPair == pair
+    }
+
+    func hookChatText(_ text: String) -> Bool {
+        guard let c = compose, c.isVisible, c.currentTab == .history else { return false }
+        c.sendChatText(text)
+        return true
+    }
+
+    func hookHistoryCard(pairs batch: [String]) -> Bool {
+        openCardHistory(batch)
+        return compose?.isVisible == true && compose?.currentTab == .history
+    }
+
+    func hookPanelTab(_ tab: ComposeWindow.Tab, page: SettingsPage?) -> Bool {
+        if compose?.isVisible != true { openCompose() }
+        guard let c = compose, c.isVisible else { return false }
+        if tab == .settings { c.showSettings(page: page ?? .general) } else { c.select(tab) }
+        return c.currentTab == tab
+    }
+
+    func hookPanelClose() { compose?.dismiss() }
+    var hookComposePanel: NSWindow? { compose?.isVisible == true ? compose : nil }
+
+    func hookPanelAction(_ action: String, text: String) -> Bool {
+        guard let c = compose, c.isVisible else { return false }
+        switch action {
+        case "edit", "save":
+            guard let s = c.settingsSession else { return false }
+            if action == "edit" { s.demoEditDraft() } else { s.demoSave() }
+        case "outside": c.outsideClick()
+        case "send": c.sendFromField(text)
+        default: return false
+        }
+        return true
+    }
+
+    func hookOpenSettings(page: SettingsPage) -> Bool {
+        openSettings(page: page)
+        return openSettingsSession?.page == page
+    }
+
+    func hookCloseSettings() { closeSettings() }
+
+    func hookToolsSettingsEntry() -> Bool {
+        tools.onOpenSettings?()
+        return openSettingsSession?.page == .tools
+    }
+
+    func hookSettingsCharacter(_ c: PetCharacter) -> Bool {
+        guard let s = openSettingsSession else { return false }
+        s.demoPickCharacter(c)
+        return true
+    }
+
+    func hookSettingsRecord() -> Bool {
+        openSettings(page: .general)
+        guard let s = openSettingsSession else { return false }
+        s.demoStartRecording()
+        return true
+    }
+
+    func hookSeatConfirm(_ answer: Bool?) { seatConfirmOverride = answer }
+
+    func hookHide(_ hidden: Bool) {
+        if hidden { hidePet(.untilReopened) } else { showPetAgain(reason: "hook") }
+    }
+
+    func hookFullscreen(_ on: Bool) {
+        NSLog("[lulu] fullscreen %@ (hook)", on ? "on" : "off")
+        fullscreenChanged(on)
+    }
+
+    func hookVisitorMaxWait(_ s: TimeInterval) {
+        visits.visitorMaxWait = s
+        NSLog("[lulu] visit: waiting visitors wait at most %.0f s (hook)", s)
+    }
+
+    var hookSettingsHost: NSWindow? {
+        if let c = compose, c.isVisible, c.currentTab == .settings { return c }
+        return settingsWindow?.isVisible == true ? settingsWindow : nil
     }
 
     /// The 和谁玩 submenu while it is shown (two pairs or more).

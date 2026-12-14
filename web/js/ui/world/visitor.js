@@ -13,6 +13,7 @@ import {
 import { decodeReply, replyLine, reminderKind, remindBubble } from "../../core/remind.js";
 import { UNKNOWN_KIND_PLACEHOLDER, stickerFallbackLabel } from "../../core/message.js";
 import { emits as gasEmits } from "../../core/gas.js";
+import { VisitorQueue, queuesBehindVisitor, VISITOR_MAX_WAIT_MS } from "../../core/visitor-queue.js";
 
 const other = (c) => (c === "lumei" ? "lulu" : "lumei");
 const rollOf = (n) => Math.floor(Math.random() * n);
@@ -39,6 +40,9 @@ export class Visits {
     this.visitorCharacter = null;
     this.visitorPair = null;        // the pair the visitor came from (its message's via.pairId); null when absent / no via
     this.plan = null;
+    // Another pair's messages while a pair's visitor is here (multi-pair phase 3): memory only, outlives reset0.
+    this.waiting = new VisitorQueue({ maxWaitMs: this.w.visitorMaxWaitMs ?? VISITOR_MAX_WAIT_MS });
+    this.staleTimer = 0;            // the waiting queue's limit (armStale); outlives reset0 like the queue
     this.reset0();
     this.lastCouple = null;
     this.lastVisitorClip = null;
@@ -81,7 +85,10 @@ export class Visits {
   set state(v) {
     const was = this._state !== "absent";
     this._state = v;
-    if (v === "absent") this.visitorPair = null;
+    if (v === "absent") {
+      this.visitorPair = null;
+      if (this.homeState === "home" && !this.waiting.isEmpty) this.after(0, () => this.admitWaiting());
+    }
     if (was !== (v !== "absent")) this.w.emit?.("visit", v !== "absent");
   }
 
@@ -174,6 +181,13 @@ export class Visits {
       this.log(`${e.kind} queued: my pet is out (${this.homeState})`);
       return;
     }
+    // Another pair's message while a pair's visitor is here: it waits for its own visitor (never said by this one).
+    if (queuesBehindVisitor({ local: !!e.local, visitorPresent: this.state !== "absent", incoming: e.msg?.via?.pairId ?? null, visitor: this.visitorPair })) {
+      if (this.waiting.offer(e, e.msg.via.pairId, this.now) === "overflow") { this.log(`${e.kind}: the visitor queue is full, shown at home`); this.lateToHome(e); return; }
+      this.log(`${e.kind} waits for the visitor (${this.waiting.pairs.length} waiting)`);
+      this.armStale();
+      return;
+    }
     const visitor = this.prepareVisitor(e);
     if (!visitor || this.w.mood.hidden) {
       this.log(`no visitor sprites, ${e.kind} on my pet`);
@@ -211,6 +225,59 @@ export class Visits {
         break;
       }
     }
+  }
+
+  /** A waiting message that will not walk in (stale / queue full): its bubble shows on my pet, quietly (no sound / hearts). */
+  lateToHome(e) {
+    if (e.bubble) this.w.bubbles.enqueue({ ...e.bubble, atHome: true });
+    e.done?.("shown");
+  }
+
+  /** Nobody on the stage and my pet home: the oldest waiting pair walks in with its messages; stale ones go home. */
+  admitWaiting() {
+    // (a pair whose visitor cannot be drawn shows on my pet and leaves the stage empty: the next one is tried)
+    while (this.state === "absent" && this.homeState === "home" && !this.waiting.isEmpty) {
+      const { admit, late } = this.waiting.next(this.now);
+      if (late.length) this.log(`${late.length} waiting message(s) too late for a visit, shown at home`);
+      late.forEach((e) => this.lateToHome(e));
+      if (!admit) break;
+      this.log(`the next pair's visitor walks in (${admit.items.length} message(s), ${this.waiting.pairs.length} still waiting)`);
+      admit.items.forEach((e) => this.partner(e));
+    }
+    this.armStale();
+  }
+
+  /**
+   * One timer for the oldest waiting entry's limit: the visitor on screen may stay on (its pair keeps chatting), so a
+   * waiting pair's messages go home when they go stale, not when the visitor finally leaves. None while nobody waits.
+   */
+  armStale() {
+    this.cancel(this.staleTimer);
+    this.staleTimer = 0;
+    const due = this.waiting.nextDeadline();
+    if (due == null) return;
+    this.staleTimer = this.after(Math.max(0, due - this.now) + 1, () => {
+      this.staleTimer = 0;
+      const late = this.waiting.takeStale(this.now);
+      if (late.length) this.log(`${late.length} waiting message(s) waited too long for a visit, shown at home`);
+      late.forEach((e) => this.lateToHome(e));
+      this.armStale();
+    });
+  }
+
+  /** A removed pair: its waiting messages are dropped (never shown, never answered). */
+  dropWaiting(pairId) {
+    const items = this.waiting.drop(pairId);
+    if (items.length) this.log(`${items.length} waiting message(s) of a removed pair dropped`);
+    items.forEach((e) => e.done?.("dropped"));
+    this.armStale();
+  }
+
+  /** A waiting message answered / read elsewhere (its bubble's tag): withdrawn, so it never walks in or goes home later. */
+  forgetWaiting(tag) {
+    const items = this.waiting.removeWhere((e) => e.bubble?.tag === tag);
+    items.forEach((e) => e.done?.("dropped"));
+    if (items.length) this.armStale();
   }
 
   /** No visitor can be drawn: the message shows on my pet. */
@@ -651,6 +718,7 @@ export class Visits {
     const q = this.queuedWhileAway;
     this.queuedWhileAway = [];
     q.forEach((e) => this.partner(e));
+    this.admitWaiting();
   }
 
   // ---- collision dance ---------------------------------------------------------------------------------------------
@@ -776,12 +844,13 @@ export class Visits {
   /** Ends everything (character changed / world hidden); hands back the bubbles that were still to be shown. */
   reset() {
     this.epoch++;
-    const handBack = [...this.pending, ...this.queuedWhileAway.map((e) => e.bubble).filter(Boolean)];
+    const handBack = [...this.pending, ...[...this.queuedWhileAway, ...this.waiting.removeAll()].map((e) => e.bubble).filter(Boolean)];
     if (this.location.collision && this.danceEvent?.bubble) handBack.push(this.danceEvent.bubble);
     const r = this.deliverDone;
     this.deliverDone = null;
     r?.("local");
-    for (const id of [this.leaveTimer, this.limitTimer, this.awayTimer, this.bounceTimer, this.danceTimer]) this.cancel(id);
+    for (const id of [this.leaveTimer, this.limitTimer, this.awayTimer, this.bounceTimer, this.danceTimer, this.staleTimer]) this.cancel(id);
+    this.staleTimer = 0;
     this.visitor?.stop();
     this.visitor?.setHidden(true);
     if (this.homeState !== "home") {

@@ -21,6 +21,23 @@ Return that never sends, a reminder, 去找TA, a reply that never asks), then it
 cases: switching the current pair and a partner going offline keep it open with the same selection; a visitor from
 another pair on the desk makes the picked send go directly (`send: direct to pair 0`, no trip); a pair removed while it
 is open cancels it; no pair code appears in any tmp-mp-* log. --shots also takes `picker.png`.
+
+Phase 3 (hook `panel`): the panel's 「设置」 tab with one pair (step 3b), two pairs (step 4) and solo (step 10): the card
+is 420 wide, the panel's height follows the settings page, and 传话 gets its old size back. Hook `settings` (step 4b):
+every "open Settings" entry opens that tab (in place when the panel is open), unsaved edits survive ⌃⌥M and a pair
+switch, hiding the pet moves 设置 to the window (draft kept) and the panel takes it back, fullscreen auto-hide (hook
+`fullscreen`) never pops the window (clean: closes; unsaved: parked, nothing reopens by itself, the next panel adopts it); the header title
+beside the 传话 | 记录 | 小工具 | 设置 pills is never truncated on any tab (1 / 2 pairs, clean / unsaved; --shots
+`header-*.png`); recording a shortcut and
+leaving / closing 设置 re-registers the hotkeys; 解除 closes it (step 8). --shots `settings-pairs.png` is the panel.
+Hook `visits maxwait` (step 7d): another pair's message waits while a visitor is on the desk and walks in with its own
+visitor after it leaves (the reply goes back to it); a wait past maxwait goes to the home pet on time, while the first
+visitor is still there; a waiting pair that
+is removed never walks in (step 8); with one pair nothing ever waits (step 3). Hooks `history`, `chat`, `historycard`: one pair has no 记录 person switcher (step 3); with two (step 7c) 记录 opens on the
+current pair, picking another shows its records without changing the current pair, the chat bar sends to the pair
+viewed and a card's 「看看」 opens the pair its messages came from; the viewed pair removed falls back (step 8b).
+Looking at 记录 reads it: opening it on a pair, picking a pair, or a message of the viewed pair arriving while it is open
+clears that pair's unread, never another's (one pair: step 3; two: step 7c).
 """
 import glob, json, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, time
 
@@ -159,6 +176,46 @@ def bubble_from(prof, i):
     return wait(lambda: any(b["pair"] == i for b in state(prof).get("bubbles", [])), timeout=30)
 
 
+def panel(prof): return state(prof).get("compose", {})
+def compose_of(s): return {k: (s.get("compose") or {}).get(k) for k in ("open", "draft")}   # (state also has tab, size, …)
+
+
+def panel_settings_check(prof, label):
+    """The panel's 「设置」 tab: the card is 420 wide (panel 448 with its 14 pt margins), the panel's height follows the
+    settings content (onFit: a page switch refits it), and leaving the tab gives back the size the 传话 tab had."""
+    ok(cmd(prof, "panel compose").get("ok") and wait(lambda: panel(prof).get("open"), timeout=5), f"{label}: panel open on 传话")
+    time.sleep(0.5)   # its first layout settled
+    c0 = panel(prof)
+    ok(c0["open"] and c0["tab"] == "compose" and c0["size"][0] == 324, f"{label}: 传话 is the 296-wide card as before ({c0})")
+    ok(cmd(prof, "panel settings general").get("ok"), f"{label}: 设置 tab selected (it exists)")
+    ok(wait(lambda: panel(prof)["settingsPage"] == "general" and panel(prof)["size"][0] == 448 and panel(prof)["fits"], timeout=5),
+       f"{label}: 设置 → 通用: 420-wide card, panel fits its content ({panel(prof)})")
+    h_general = panel(prof)["size"][1]
+    ok(cmd(prof, "panel settings pairs").get("ok")
+       and wait(lambda: panel(prof)["settingsPage"] == "pairs" and panel(prof)["fits"] and panel(prof)["size"][1] != h_general, timeout=5),
+       f"{label}: 设置 → 配对: the panel's height follows the page ({h_general} → {panel(prof).get('size')})")
+    ok(cmd(prof, "panel compose").get("ok") and wait(lambda: panel(prof)["tab"] == "compose" and panel(prof)["size"] == c0["size"], timeout=5),
+       f"{label}: back on 传话 the panel has its old size ({c0['size']} → {panel(prof).get('size')})")
+    cmd(prof, "panel close")
+    ok(wait(lambda: not panel(prof)["open"], timeout=5), f"{label}: panel closed")
+
+
+def header_title_check(prof, label):
+    """The header title (给…传话 / 噜妹的记录 / 🧰 小工具 / ⚙️ 设置) is shown whole on the same line as the 传话 | 记录 | 小工具 |
+    设置 pills (the 「设置」 pill is the word again; the pills are sized so the title keeps its room). Leaves the panel
+    open on 设置."""
+    for tab, name in (("compose", "传话"), ("history", "记录"), ("tools", "小工具"), ("settings", "设置")):
+        ok(cmd(prof, "panel " + tab).get("ok") and wait(lambda: panel(prof)["tab"] == tab, timeout=5), f"{label}: panel on {name}")
+        time.sleep(0.6)   # laid out
+        c = panel(prof)
+        ok(c["titleWhole"] and c["titleWidths"][1] > 0, f"{label}: the {name} title is not truncated (shown / natural width {c['titleWidths']})")
+        if tab in ("compose", "history"):   # typical names: full size, not even shrunk
+            ok(c["titleWidths"][0] >= c["titleWidths"][1] - 0.5, f"{label}: the {name} title is at full size ({c['titleWidths']})")
+        if shots:
+            os.makedirs(shots, exist_ok=True)
+            cmd(prof, f"panel snapshot {os.path.abspath(shots)}/header-{label.replace(' ', '-').replace(',', '')}-{tab}.png")
+
+
 def log_of(prof): return open(os.path.join(work, prof + ".log"), errors="replace").read()
 
 
@@ -189,6 +246,58 @@ try:
     ok(cmd(A, "send text 你好").get("ok"), "A send text 你好")
     ok(wait(lambda: len(received(B)) > nb and received(B)[-1] == {"pair": 0, "kind": "text", "header": "噜噜说："}),
        f"single pair: B received it as 「噜噜说：」 ({received(B)[-1:]})")
+    # phase 3: with one pair the visitor's own pair never waits (B's text joins B's visit, as before)
+    ok(wait(lambda: state(A)["visitor"] == "absent" and state(A)["home"] == "home" and state(B)["home"] == "home", timeout=40),
+       "single pair: A's desk is quiet, both pets home")
+    ok(cmd(B, "explicit visit").get("ok") and wait(lambda: state(A)["visitorPair"] == 0, timeout=20), "single pair: B's visitor is on A's desk")
+    cmd(B, "send text 又来啦")
+    ok(wait(lambda: any(b["pair"] == 0 and b["header"] == "噜妹说：" for b in state(A)["bubbles"]), timeout=10),
+       f"single pair: B's text arrives while its visitor is here ({state(A)['bubbles']})")
+    sa = state(A)
+    ok(sa["waitingVisitors"] == [] and sa["visitorPair"] == 0, f"single pair: nothing waits, B's visitor stays ({sa['waitingVisitors']}, {sa['visitorPair']})")
+    ok("waits for the visitor" not in log_of(A), "single pair: no 「waits for the visitor」 log line")
+    cmd(A, "ack")
+    ok(wait(lambda: state(A)["visitor"] == "absent", timeout=60), "single pair: B's visitor left")
+    # phase 3: with one pair 记录 has no person switcher and the chat bar goes to that pair
+    cmd(B, "send text 去看记录"); ok(wait(lambda: pairs(A)[0]["unread"] >= 1, timeout=10), "single pair: B's text is unread")
+    ok(cmd(A, "history current").get("ok"), "single pair: open 记录")
+    ok(wait(lambda: pairs(A)[0]["unread"] == 0, timeout=3), f"single pair: opening 记录 reads it (unread {pairs(A)[0]['unread']})")
+    nr = len(received(A)); cmd(B, "send text 正在看")
+    ok(wait(lambda: len(received(A)) > nr, timeout=10) and wait(lambda: pairs(A)[0]["unread"] == 0, timeout=3),
+       f"single pair: a text arriving while 记录 is open is read (unread {pairs(A)[0]['unread']})")
+    ok("history: pair 0 read on view" in log_of(A), "log: history: pair 0 read on view")
+    c = panel(A)
+    ok(c.get("tab") == "history" and c.get("switcher") == [] and c.get("chatTo") == 0 and c.get("viewed") == 0,
+       f"single pair: no switcher, the chat bar goes to pair 0 ({c})")
+    nb = len(received(B))
+    ok(cmd(A, "chat text 一对一").get("ok") and wait(lambda: len(received(B)) > nb and received(B)[-1] == {"pair": 0, "kind": "text", "header": "噜噜说："}),
+       f"single pair: the chat bar's text reaches B as 「噜噜说：」 ({received(B)[-1:]})")
+    cmd(A, "panel close")
+    ok(wait(lambda: not panel(A)["open"], timeout=5), "single pair: 记录 closed")
+    # (read in 记录, B's bubbles are still on screen: dismissing them sends its visitor home)
+    ok(wait(lambda: cmd(A, "ack").get("ok") and state(A)["visitor"] == "absent", timeout=60, step=2), "single pair: B's bubbles dismissed, its visitor left")
+    ok("history: viewing" not in log_of(A), "single pair: no 「history: viewing」 log line")
+
+    # --- Step 3b: the panel's 「设置」 tab (one pair): 420-wide card, height follows the settings, back on leaving ---
+    panel_settings_check(A, "one pair")
+    header_title_check(A, "one pair")
+    cmd(A, "panel close")
+    # unsaved 设置 edits keep the panel open on every tab (an outside click, a send); ✕ discards them
+    ok(cmd(A, "panel settings general").get("ok") and cmd(A, "panel edit").get("ok")
+       and wait(lambda: panel(A).get("settingsDirty") is True, timeout=5), f"dirty: an edit of 通用 is unsaved ({panel(A)})")
+    header_title_check(A, "one pair, unsaved 设置")
+    ok(cmd(A, "panel compose").get("ok") and cmd(A, "panel outside").get("ok"), "dirty: on 传话, a click outside")
+    time.sleep(0.5)
+    ok(panel(A)["open"] and panel(A)["tab"] == "compose" and panel(A)["settingsDirty"] is True,
+       f"dirty: the panel stays open, the edit kept ({panel(A)})")
+    nb = len(received(B))
+    ok(cmd(A, "panel send 还在吗").get("ok") and wait(lambda: len(received(B)) > nb), "dirty: 传话 sends 还在吗 (B got it)")
+    ok(panel(A)["open"] and panel(A)["settingsDirty"] is True, f"dirty: after the send the panel is still open, edit kept ({panel(A)})")
+    cmd(A, "panel close")
+    ok(wait(lambda: not panel(A)["open"], timeout=5), "dirty: ✕ closes it (the edit is dropped)")
+    ok(cmd(A, "panel settings general").get("ok") and panel(A).get("settingsDirty") is False, "dirty: reopened, 设置 starts clean")
+    ok(cmd(A, "panel compose").get("ok") and cmd(A, "panel outside").get("ok") and wait(lambda: not panel(A)["open"], timeout=5),
+       "clean: an outside click on 传话 closes the panel as before")
 
     # --- Step 4: a friend added; a non-current pair's message plays in full ---
     r = cmd(A, "add " + code2 + " friend gen 小C")
@@ -208,12 +317,109 @@ try:
     cmd(A, "ack")
     ok(wait(lambda: pairs(A)[1]["unread"] == 0, timeout=5), "ack: pair 1 read")
 
+    panel_settings_check(A, "two pairs")
+    header_title_check(A, "two pairs")
+    cmd(A, "panel close")
+
     if shots:
         os.makedirs(shots, exist_ok=True)
         cmd(A, "settings pairs")
         time.sleep(1.5)
         ok(cmd(A, f"snapshot {os.path.abspath(shots)}/settings-pairs.png").get("ok"), "snapshot: Settings 「配对」")
         ok(cmd(A, f"menu {os.path.abspath(shots)}/menu.png").get("ok"), "snapshot: 和谁玩 submenu (file written; see the docstring about blank menu captures)")
+        cmd(A, "settings close")
+
+    # --- Step 4b: Settings live in the panel's 「设置」 tab (every "open Settings" entry, hiding, hooks) ---
+    ok(cmd(A, "settings pairs").get("ok"), "settings pairs")
+    c = panel(A)
+    ok(c["open"] and c["tab"] == "settings" and c["settingsPage"] == "pairs" and state(A)["settingsWindow"] is False,
+       f"settings: 配对 opens in the panel, no window ({c})")
+    serial = c["serial"]
+    ok(cmd(A, "settings tools-entry").get("ok") and panel(A)["settingsPage"] == "tools" and panel(A)["open"] and panel(A)["serial"] == serial,
+       f"settings: 小工具 「调时长…」 switches the open panel to 设置 → 小工具 in place ({panel(A)})")
+    ok(cmd(A, "seatconfirm cancel").get("ok") and cmd(A, "settings general").get("ok"), "settings general, seat confirm = cancel")
+    s0 = state(A)
+    ch0, asks0 = s0["character"], s0["seatConfirmAsks"]
+    other = "lumei" if ch0 == "lulu" else "lulu"
+    cmd(A, "settings character " + other)
+    ok(wait(lambda: state(A)["seatConfirmAsks"] == asks0 + 1, timeout=5) and state(A)["character"] == ch0
+       and panel(A)["tab"] == "settings" and panel(A)["settingsDirty"] is False,
+       f"settings: a cancelled 我的角色 move was asked once and changes nothing, 设置 stays open ({state(A)['seatConfirmAsks']} asks, {panel(A)})")
+    # an applied 我的角色 change is saved at once: no false 「设置 ●」 (the dirty baseline follows); then back
+    ok(cmd(A, "seatconfirm accept").get("ok") and cmd(A, "settings character " + other).get("ok")
+       and wait(lambda: state(A)["character"] == other, timeout=5), f"settings: 我的角色 → {other} (accepted)")
+    time.sleep(0.5)
+    ok(panel(A)["open"] and panel(A)["settingsDirty"] is False, f"settings: the applied 我的角色 change leaves the draft clean ({panel(A)})")
+    ok(cmd(A, "settings character " + ch0).get("ok") and wait(lambda: state(A)["character"] == ch0, timeout=5), f"settings: 我的角色 back to {ch0}")
+    time.sleep(0.5)
+    ok(panel(A)["settingsDirty"] is False, f"settings: …and clean again ({panel(A)})")
+    cmd(A, "seatconfirm cancel")
+    # recording a shortcut releases the hotkeys; leaving the tab or closing 设置 registers them again
+    ok(state(A)["hotkeysRegistered"] is True, "settings: hotkeys registered before recording")
+    ok(cmd(A, "settings record").get("ok") and state(A)["hotkeysRegistered"] is False, "settings: recording a shortcut releases the hotkeys")
+    ok(cmd(A, "panel compose").get("ok") and state(A)["hotkeysRegistered"] is True, "settings: switching away while recording re-registers the hotkeys")
+    ok(cmd(A, "settings record").get("ok") and state(A)["hotkeysRegistered"] is False and panel(A)["tab"] == "settings",
+       "settings: recording again (设置 is back on 通用)")
+    cmd(A, "settings close")
+    ok(wait(lambda: not panel(A)["open"], timeout=5) and state(A)["hotkeysRegistered"] is True, "settings: close while recording re-registers hotkeys")
+    # an unsaved edit survives every rebuild of the panel (⌃⌥M; a pair switch keeps the 设置 tab)
+    ok(cmd(A, "settings general").get("ok") and cmd(A, "panel edit").get("ok") and wait(lambda: panel(A)["settingsDirty"] is True, timeout=5),
+       "settings: an unsaved 通用 edit")
+    serial = panel(A)["serial"]
+    ok(cmd(A, "compose").get("ok") and wait(lambda: panel(A)["serial"] > serial, timeout=5)
+       and panel(A)["open"] and panel(A)["tab"] == "compose" and panel(A)["settingsDirty"] is True,
+       f"settings: ⌃⌥M rebuilds the panel and it adopts the unsaved edit ({panel(A)})")
+    header_title_check(A, "two pairs, unsaved 设置")
+    ok(cmd(A, "settings pairs").get("ok") and panel(A)["settingsPage"] == "pairs", "settings: back on 设置 → 配对")
+    serial = panel(A)["serial"]
+    cmd(A, "current 1")
+    ok(wait(lambda: state(A)["current"] == 1 and panel(A)["serial"] > serial, timeout=5)
+       and panel(A)["open"] and panel(A)["tab"] == "settings" and panel(A)["settingsPage"] == "pairs",
+       f"settings: a pair switch rebuilds the panel on 设置 → 配对 ({panel(A)})")
+    serial = panel(A)["serial"]
+    cmd(A, "current 0")
+    ok(wait(lambda: state(A)["current"] == 0 and panel(A)["serial"] > serial and panel(A)["tab"] == "settings", timeout=5), "settings: back to pair 0, still on 设置")
+    # hiding the pet moves 设置 (and its draft) to the window; 设置 in the panel takes it back (never both)
+    ok(cmd(A, "settings general").get("ok") and cmd(A, "panel edit").get("ok") and wait(lambda: panel(A)["settingsDirty"] is True, timeout=5),
+       "settings: an unsaved 通用 edit (again)")
+    ok(cmd(A, "hide").get("ok") and wait(lambda: state(A)["settingsWindow"] is True and not panel(A)["open"], timeout=5)
+       and state(A)["settingsWindowDirty"] is True,
+       "settings: hiding the pet moves 设置 to the window, draft kept")
+    ok(cmd(A, "show").get("ok") and state(A)["settingsWindow"] is True, "settings: shown again, the window stays")
+    ok(cmd(A, "panel settings general").get("ok") and state(A)["settingsWindow"] is False and panel(A)["settingsDirty"] is True,
+       f"settings: the panel's 设置 takes the window's Settings over, draft kept ({panel(A)})")
+    cmd(A, "settings close")
+    ok(wait(lambda: not state(A)["settingsWindow"] and not panel(A)["open"], timeout=5) and state(A)["hotkeysRegistered"],
+       "settings: close leaves no window, no panel, hotkeys registered")
+    # fullscreen auto-hide never pops the window (it would pull the user out of fullscreen): a clean 设置 closes with the
+    # panel; unsaved edits are parked in memory and come back in the panel with the pet
+    ok(cmd(A, "settings general").get("ok") and panel(A)["tab"] == "settings" and panel(A)["settingsDirty"] is False, "fullscreen: 设置 open, clean")
+    ok(cmd(A, "fullscreen on").get("ok") and wait(lambda: not panel(A)["open"], timeout=5), "fullscreen on: the pet hides, the panel closes")
+    time.sleep(0.5); sa = state(A)
+    ok(sa["settingsWindow"] is False and sa["settingsParked"] is False, f"fullscreen: a clean 设置 just closes (no window, nothing parked)")
+    ok(cmd(A, "fullscreen off").get("ok"), "fullscreen off")
+    time.sleep(1); sa = state(A)
+    ok(not sa["compose"]["open"] and sa["settingsWindow"] is False, "fullscreen off: nothing comes back for a clean 设置")
+    ok(cmd(A, "settings general").get("ok") and cmd(A, "panel edit").get("ok") and wait(lambda: panel(A)["settingsDirty"] is True, timeout=5)
+       and cmd(A, "settings pairs").get("ok") and panel(A)["settingsPage"] == "pairs" and panel(A)["settingsDirty"] is True,
+       "fullscreen: an unsaved 通用 edit, 设置 on 配对")
+    ok(cmd(A, "fullscreen on").get("ok") and wait(lambda: not panel(A)["open"], timeout=5), "fullscreen on (unsaved edit): the panel closes")
+    time.sleep(0.5); sa = state(A)
+    ok(sa["settingsWindow"] is False and sa["settingsParked"] is True, f"fullscreen: the unsaved edit is parked, no window ({sa['settingsWindow']}, {sa['settingsParked']})")
+    ok("unsaved edits parked while fullscreen hides the pet" in log_of(A), "log: settings: unsaved edits parked while fullscreen hides the pet")
+    ok(cmd(A, "fullscreen off").get("ok"), "fullscreen off (unsaved edit)")
+    time.sleep(1); sa = state(A)
+    ok(not sa["compose"]["open"] and sa["settingsWindow"] is False and sa["settingsParked"] is True,
+       f"fullscreen off: the pet is back, no panel reopens by itself, the edit is still parked ({sa['compose'].get('open')}, {sa['settingsParked']})")
+    ok(cmd(A, "compose").get("ok") and wait(lambda: panel(A)["open"], timeout=5), "fullscreen: ⌃⌥M opens the panel")
+    c, sa = panel(A), state(A)
+    ok(c["tab"] == "compose" and c["settingsDirty"] is True and sa["settingsParked"] is False and sa["settingsWindow"] is False,
+       f"fullscreen: the new panel adopts the parked edit (设置 dot), nothing parked, no window ({c})")
+    ok(cmd(A, "settings").get("ok") and panel(A)["tab"] == "settings" and panel(A)["settingsDirty"] is True,
+       f"fullscreen: 设置 shows the unsaved edit ({panel(A)})")
+    cmd(A, "settings close")
+    ok(wait(lambda: not state(A)["settingsWindow"] and not panel(A)["open"], timeout=5) and state(A)["hotkeysRegistered"],
+       "fullscreen: close leaves no window, no panel, hotkeys registered")
 
     # --- Step 5: a reply goes back to the pair it came from ---
     nb, nc = len(received(B)), len(received(C))
@@ -321,7 +527,7 @@ try:
     # 4. Esc on a text keeps the draft: compose reopens with it
     ok(cmd(A, "explicit text 草稿").get("picker") is True, "explicit text 草稿 opens the picker")
     ok(cmd(A, "picker key esc").get("ok"), "picker key esc")
-    ok(wait(lambda: state(A).get("compose") == {"open": True, "draft": "草稿"}, timeout=5, step=0.2),
+    ok(wait(lambda: compose_of(state(A)) == {"open": True, "draft": "草稿"}, timeout=5, step=0.2),
        f"compose reopens with the draft ({state(A).get('compose')})")
     time.sleep(2)
     ok(len(received(B)) == nb and len(received(C)) == nc, "esc on a text: nothing sent")
@@ -332,10 +538,10 @@ try:
     ok(cmd(A, "explicit text 接着写").get("picker") is True, "explicit text 接着写 opens the picker")
     ok(cmd(A, "compose").get("ok"), "the compose shortcut while the picker is open")
     sa = state(A)
-    ok(sa.get("picker") is None and sa.get("compose") == {"open": True, "draft": "接着写"},
+    ok(sa.get("picker") is None and compose_of(sa) == {"open": True, "draft": "接着写"},
        f"the picker is gone and compose has its text (picker {sa.get('picker')}, compose {sa.get('compose')})")
     time.sleep(2)
-    ok(state(A).get("compose") == {"open": True, "draft": "接着写"}, f"no second compose replaces it ({state(A).get('compose')})")
+    ok(compose_of(state(A)) == {"open": True, "draft": "接着写"}, f"no second compose replaces it ({state(A).get('compose')})")
     ok(log_of(A).count("picker: cancelled") == ncancel + 1, "log: the picker was cancelled once")
     ok(len(received(B)) == nb and len(received(C)) == nc, "the compose shortcut sends nothing")
 
@@ -345,7 +551,7 @@ try:
     time.sleep(1)
     ok((state(A).get("picker") or {}).get("item") == "visit", f"the visit picker is still open ({state(A).get('picker')})")
     ok(cmd(A, "picker key esc").get("ok") and wait(lambda: state(A).get("picker") is None, timeout=3, step=0.2), "picker key esc")
-    ok(wait(lambda: state(A).get("compose") == {"open": True, "draft": "先别走"}, timeout=5, step=0.2),
+    ok(wait(lambda: compose_of(state(A)) == {"open": True, "draft": "先别走"}, timeout=5, step=0.2),
        f"compose reopens with 先别走 ({state(A).get('compose')})")
     ok(len(received(B)) == nb and len(received(C)) == nc, "nothing sent")
 
@@ -448,12 +654,93 @@ try:
     leaks = [c for c in (code1, code2, code_tmp) for t in logs if c in t or c[3:] in t]
     ok(not leaks, f"no pair code in any tmp-mp-* log ({len(leaks)} hits)")
 
+    # --- Step 7c: 记录 person switcher ---
+    cmd(A, "ack")
+    cmd(A, "current 1"); nb = len(received(B)); nc = len(received(C))
+    cmd(B, "send text 给记录"); ok(wait(lambda: pairs(A)[0]["unread"] >= 1), "B's text is unread on pair 0")
+    ok(cmd(A, "history current").get("ok"), "open 记录 (current = C)")
+    c = state(A).get("compose", {})
+    ok(c.get("tab") == "history" and c.get("viewed") == 1 and [r["i"] for r in c.get("switcher") or []] == [0, 1] and (c.get("switcher") or [{}])[0].get("unread", 0) >= 1
+       and [r["selected"] for r in c.get("switcher") or []] == [False, True] and c.get("chatTo") == 1,
+       f"记录 opens on the current pair; the bar lists both, B with its unread ({c})")
+    nr = len(received(A)); cmd(C, "send text 正看着C")
+    ok(wait(lambda: len(received(A)) > nr, timeout=10) and wait(lambda: pairs(A)[1]["unread"] == 0, timeout=3) and pairs(A)[0]["unread"] >= 1,
+       f"viewing C: C's text arriving is read, B's stays unread ({[p['unread'] for p in pairs(A)]})")
+    ok(cmd(A, "history pick 0").get("ok") and state(A).get("compose", {}).get("viewed") == 0 and state(A).get("compose", {}).get("chatTo") == 0 and state(A).get("current") == 1,
+       "picking B shows B's history; the current pair is still C")
+    ok(wait(lambda: pairs(A)[0]["unread"] == 0, timeout=3) and (state(A).get("compose", {}).get("switcher") or [{}])[0].get("unread") == 0,
+       f"picking B reads B (its badge gone) ({[p['unread'] for p in pairs(A)]})")
+    rows = state(A).get("menuRows", [])
+    ok(len(rows) == 2 and "噜妹" in rows[0] and not rows[0].rstrip()[-1:].isdigit(), f"和谁玩: B's row shows no unread count ({rows})")
+    ok("history: viewing pair 0 (2 pairs)" in log_of(A), "log: history: viewing pair 0 (2 pairs)")
+    ok(cmd(A, "chat text 记录回B").get("ok"), "chat bar sends while viewing B")
+    ok(wait(lambda: len(received(B)) > nb and received(B)[-1]["kind"] == "text"), "B received the chat-bar text")
+    time.sleep(3); ok(len(received(C)) == nc, "C received nothing (the chat bar follows the viewed pair)")
+    ok(cmd(A, "historycard 0,0").get("ok") and state(A).get("compose", {}).get("viewed") == 0 and state(A).get("current") == 1, "a card of B's messages opens B's 记录")
+    ok(cmd(A, "historycard 0,1").get("ok") and state(A).get("compose", {}).get("viewed") == 1, "a mixed card opens the current pair's 记录")
+    cmd(A, "panel close")
+    cmd(A, "ack")
+    cmd(A, "current 0")
+    quiet("A's desk is quiet again (after 记录)")
+
+    # --- Step 7d: a second pair's visitor waits for the first ---
+    # (B = pair 0, C = pair 1; B's visit also brings a text, so its visitor stays until A reads it)
+    cmd(A, "ack"); ok(wait(lambda: state(A)["visitor"] == "absent" and state(A)["home"] == "home" and state(B)["home"] == "home", timeout=60),
+                      "7d: A's desk is quiet, A's and B's pets home")
+    ok(cmd(B, "explicit visit").get("ok") and wait(lambda: state(A)["visitorPair"] == 0, timeout=20), "B's visitor is on A's desk")
+    cmd(B, "send text 先别走"); ok(wait(lambda: any(b["pair"] == 0 and b["header"] == "噜妹说：" for b in state(A)["bubbles"]), timeout=10), "B's text keeps its visitor here")
+    cmd(C, "send text 排队中")
+    ok(wait(lambda: state(A)["waitingVisitors"] == [1], timeout=10) and state(A)["visitorPair"] == 0, f"C waits behind B's visitor (not on the home pet) ({state(A)['waitingVisitors']})")
+    ok("waits for the visitor (1 pair(s) waiting)" in log_of(A), "log: text waits for the visitor (1 pair(s) waiting)")
+    time.sleep(2)
+    ok(not any(b["pair"] == 1 for b in state(A)["bubbles"]), "no bubble from C yet")
+    cmd(A, "ack")   # B's bubbles read → B's visitor leaves after its dwell
+    ok(wait(lambda: state(A)["visitorPair"] == 1, timeout=30), "after B's visitor leaves, C's visitor walks in")
+    ok(state(A)["waitingVisitors"] == [], "nobody waits any more")
+    ok(wait(lambda: bubble_from(A, 1), timeout=10), "C's text is said by C's visitor")
+    nb, nc = len(received(B)), len(received(C)); ok(cmd(A, "reply 1 收到排队").get("ok"), "A replies to C's bubble")
+    ok(wait(lambda: len(received(C)) > nc and received(C)[-1]["header"].endswith("回复说：")), "the reply reaches C")
+    time.sleep(2); ok(len(received(B)) == nb, "B received nothing")
+    cmd(A, "ack"); ok(wait(lambda: state(A)["visitor"] == "absent", timeout=60), "C's visitor left")
+    # stale: a wait longer than maxwait goes to the home pet, unread, under C's name
+    ok(cmd(A, "visits maxwait 3").get("ok") and wait(lambda: state(B)["home"] == "home", timeout=30), "visits maxwait 3 (B's pet is home)")
+    ok(cmd(B, "explicit visit").get("ok") and wait(lambda: state(A)["visitorPair"] == 0, timeout=20), "B visits again")
+    cmd(B, "send text 再等等"); ok(wait(lambda: any(b["pair"] == 0 for b in state(A)["bubbles"]), timeout=10), "B's text keeps its visitor here")
+    cmd(C, "send text 等太久"); ok(wait(lambda: state(A)["waitingVisitors"] == [1], timeout=10), "C waits again")
+    # the limit fires on time while B's visitor is still here (no ack: B's unread text keeps it on the desk)
+    ok(wait(lambda: state(A)["waitingVisitors"] == [] and any(b["pair"] == 1 and b["header"] == "小C说：" for b in state(A)["bubbles"]), timeout=12),
+       f"a wait past maxwait → C's text on the home pet ({state(A)['bubbles']})")
+    ok(state(A)["visitorPair"] == 0 and state(A)["visitor"] != "absent",
+       f"…while B's visitor is still on the desk ({state(A)['visitorPair']}, {state(A)['visitor']})")
+    ok("waited over 3 s: shown on the home pet" in log_of(A), "log: waited over 3 s: shown on the home pet")
+    ok(pairs(A)[1]["unread"] >= 1, "the late text is still unread")
+    nc = len(received(C)); ok(cmd(A, "reply 1 晚到也回").get("ok"), "A replies to C's late bubble")
+    ok(wait(lambda: len(received(C)) > nc and received(C)[-1]["header"].endswith("回复说：")), "the late bubble's reply reaches C")
+    cmd(A, "ack"); ok(wait(lambda: state(A)["visitor"] == "absent", timeout=60), "B's visitor left")
+    time.sleep(2); sa = state(A)
+    ok(sa["visitorPair"] != 1 and sa["waitingVisitors"] == [], f"C's visitor never walked in late ({sa['visitorPair']}, {sa['waitingVisitors']})")
+    ok(cmd(A, "visits maxwait 120").get("ok"), "visits maxwait 120")
+    cmd(A, "ack")
+    quiet("A's desk is quiet again (after the queue)")
+
     # --- Step 8: removing the primary promotes the next pair ---
     cmd(A, "ack")
     cmd(A, "eyedrop")
+    # pair 0 (B) waits behind C's visitor when it is removed: it never walks in
+    ok(wait(lambda: state(C)["home"] == "home", timeout=30), "C's pet is home")
+    ok(cmd(C, "explicit visit").get("ok") and wait(lambda: state(A)["visitorPair"] == 1, timeout=20), "C's visitor is on A's desk")
+    cmd(C, "send text 陪你"); ok(wait(lambda: any(b["pair"] == 1 for b in state(A)["bubbles"]), timeout=10), "C's text keeps its visitor here")
+    cmd(B, "send text 我在排队"); ok(wait(lambda: state(A)["waitingVisitors"] == [0], timeout=10), "B (pair 0) waits behind C's visitor")
     h1 = pairs(A)[1]["historyCount"]
+    ok(cmd(A, "settings pairs").get("ok") and panel(A)["open"] and panel(A)["tab"] == "settings", "Settings 「配对」 open (in the panel) before 解除")
     ok(cmd(A, "remove 0 keep").get("ok"), "A removes pair 0 (Bo, keep the chat)")
     ok(wait(lambda: len(pairs(A)) == 1, timeout=10), "one pair left")
+    ok(not panel(A)["open"] and state(A)["settingsWindow"] is False, f"解除 closes the panel's 设置 ({panel(A)})")
+    time.sleep(3)
+    sa = state(A)
+    ok(sa["waitingVisitors"] == [] and not any(b["header"] == "噜妹说：" for b in sa["bubbles"]),
+       f"remove waiting pair → nothing walks in ({sa['waitingVisitors']}, {sa['bubbles']}, visitor {sa['visitor']})")
+    ok("waiting message(s) of a removed pair dropped" in log_of(A), "log: the removed pair's waiting message dropped")
     sa = state(A)
     p0 = sa["pairs"][0]
     ok(p0["primary"] and p0["dir"] == "root" and p0["historyCount"] == h1 and sa.get("configMatchesPrimary") is True and sa.get("current") == 0,
@@ -474,6 +761,23 @@ try:
     ok(wait(lambda: received(A)[-1:] == [{"pair": 0, "kind": "text", "header": "小C说："}]), "after the restart C's text arrives (alias kept)")
     cmd(A, "send text 在")
     ok(wait(lambda: len(received(C)) > nc and received(C)[-1]["kind"] == "text"), "…and A's reaches C")
+
+    # --- Step 8b: the viewed pair is removed while 记录 shows it: back to the current pair, nothing sent to the removed one ---
+    code_v = new_code()
+    ok(cmd(A, "add " + code_v + " friend gen 要删").get("ok") and wait(lambda: len(pairs(A)) == 2, timeout=5), "A adds a 2nd pair (要删)")
+    ok(cmd(A, "history current").get("ok") and cmd(A, "history pick 1").get("ok"), "记录 open, pair 1 (要删) picked")
+    c = panel(A)
+    ok(c.get("viewed") == 1 and c.get("chatTo") == 1 and state(A).get("current") == 0, f"记录 shows pair 1; the current pair is 0 ({c})")
+    ok(cmd(A, "remove 1 keep").get("ok") and wait(lambda: len(pairs(A)) == 1, timeout=10), "A removes pair 1 while 记录 shows it")
+    ok(wait(lambda: panel(A).get("viewed") == 0, timeout=5), f"记录 falls back to the current pair ({panel(A)})")
+    c = panel(A)
+    ok(c.get("open") and c.get("tab") == "history" and c.get("chatTo") == 0 and c.get("switcher") == [],
+       f"the panel stays open on 记录, no switcher with one pair, the chat bar answers pair 0 ({c})")
+    nb, nc = len(received(B)), len(received(C))
+    ok(cmd(A, "chat text 已删").get("ok"), "chat text 已删 after the removal")
+    ok(wait(lambda: len(received(C)) > nc and received(C)[-1]["kind"] == "text"), "it went to the pair shown now (C)")
+    time.sleep(3); ok(len(received(B)) == nb, "B received nothing")
+    cmd(A, "panel close")
 
     # --- Step 9: at most 5; a duplicate is refused; quitting with 5 pairs is quick ---
     adds = [cmd(A, "add " + new_code() + " friend gen -") for _ in range(4)]
@@ -501,6 +805,18 @@ try:
     ok(cmd(D, "welcome solo lumei").get("ok"), "D chooses 一个人 (噜妹)")
     sd = state(D)
     ok(sd.get("launch") == "solo" and sd.get("pairs") == [] and sd.get("menuRows") == [], f"D is solo with no pairs ({sd.get('launch')})")
+    ok(cmd(D, "panel tools").get("ok") and cmd(D, "panel settings general").get("ok")
+       and wait(lambda: panel(D).get("size", [0])[0] == 448 and panel(D).get("fits"), timeout=5),
+       f"solo: 表情 | 小工具 | 设置, 设置 is the 420-wide card ({panel(D)})")
+    ok(cmd(D, "panel edit").get("ok") and cmd(D, "panel compose").get("ok") and cmd(D, "panel outside").get("ok"),
+       "solo: edit 通用, then a click outside on 表情")
+    time.sleep(0.5)
+    ok(panel(D)["open"] and panel(D)["settingsDirty"] is True, f"solo: unsaved edit keeps the panel open ({panel(D)})")
+    ok(cmd(D, "panel save").get("ok") and wait(lambda: not panel(D)["open"], timeout=5), "solo: 保存 closes the panel")
+    ok(cmd(D, "panel settings general").get("ok") and panel(D)["settingsDirty"] is False
+       and cmd(D, "panel compose").get("ok") and cmd(D, "panel outside").get("ok") and wait(lambda: not panel(D)["open"], timeout=5),
+       f"solo: after 保存 the draft is clean and an outside click closes the panel again ({panel(D)})")
+    ok(state(D).get("launch") == "solo", "solo: still solo after 保存")
     r1, r2 = cmd(D, "add " + code3 + " friend gen -"), cmd(B, "add " + code3 + " friend join -")
     ok(r1.get("ok") and r2.get("ok"), f"D adds a friend, B joins it ({r1.get('error', '')}{r2.get('error', '')})")
     sd = state(D)

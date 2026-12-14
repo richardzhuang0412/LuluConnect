@@ -90,3 +90,10 @@ export function loungeRowText({ online = 0, unread = 0, open = false } = {}) {
   const n = Math.max(0, Math.trunc(unread) || 0);
   return { main: `🏠 客厅 · ${Math.max(0, online)} 人在`, unread: !open && n ? `${n > 99 ? "99+" : n} 条新消息` : "" };
 }
+
+/** A message from a pair not on screen (current: false — 极简 passes "is it the viewed pair") gets the 「名字：…」 card
+ * unless a reminder card for it is already up (p1 parked minor). */
+export const wantsOtherPairCard = ({ current, remindCard }) => !current && !remindCard;
+
+/** The text box placeholder: one pair → today's; 2+ → 「对<name>说… Enter 发送」. */
+export const miPlaceholder = (count, name) => (count >= 2 ? `对${name}说… Enter 发送` : "说点什么… Enter 发送");

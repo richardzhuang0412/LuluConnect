@@ -386,7 +386,22 @@ public final class PairChannel {
     /// delivered message that is still unread; otherwise it would be skipped after a restart.
     public func markRead(_ message: Message) {
         unread[message.id] = nil
-        readHigh = max(readHigh, message.ts)
+        advanceCursor(past: message.ts)
+    }
+
+    /// Every delivered message still unread is marked read, as if each one had been acknowledged (the 记录 showing this
+    /// pair was looked at). Returns their ids.
+    @discardableResult
+    public func markAllRead() -> [String] {
+        let all = unread
+        guard let newest = all.values.max() else { return [] }
+        unread = [:]
+        advanceCursor(past: newest)
+        return Array(all.keys)
+    }
+
+    private func advanceCursor(past ts: Int64) {
+        readHigh = max(readHigh, ts)
         var cursor = readHigh
         if let oldest = unread.values.min() { cursor = min(cursor, oldest - 1) }
         cursor = WireLimits.clampCursor(cursor, now: nowMs())   // prelaunch-A: never past what the rules allow

@@ -4,7 +4,8 @@
 // 置顶小窗 (PiP) moves the world element; controllers for 勿扰 / 番茄钟 / 换装 / 喝水站立 / 眼药水 live in js/ui.
 
 import { DEV, loadNet, v2, TZ, build, msgKey, allowsIntimate, allowsIntimateAutomatically, prefersFriendActions, decodeReply, SEATS, dndActive, focusActive, createScheduler, createToolsSync,
-  isSolo, tabsFor, tabFor, pairFeatures, SoloChannel, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, sendsDirect } from "./ui/deps.js";
+  isSolo, tabsFor, tabFor, pairFeatures, SoloChannel, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, sendsDirect,
+  switcherRows, viewedAfter, initialViewed, historyOnScreen, readOnView } from "./ui/deps.js";
 import { h, $, setChildren, toast, nameOf, setToastDoc } from "./ui/dom.js";
 import { store, deviceId, loadConfig } from "./ui/store.js";
 import { loadManifest, stickerById, outfitOf, getManifest } from "./ui/assets.js";
@@ -28,6 +29,7 @@ import { createDnd } from "./ui/dnd.js";
 import { createOutfits } from "./ui/outfits.js";
 import { openWardrobe, refreshWardrobe } from "./ui/wardrobe.js";
 import { createHistoryTab } from "./ui/history-tab.js";
+import { createHistorySwitcher } from "./ui/history-switcher.js";
 import { createHelperSlot } from "./ui/unsent.js";
 import { createToolsTab } from "./ui/tools-tab.js";
 import { createSettingsTab, versionLine } from "./ui/settings-tab.js";
@@ -336,7 +338,12 @@ async function run(config, booted) {
     },
     onReply: (msg, answer) => reply(msg, answer),
     onRead: (m) => markRead(m),
-    onCompose: (t) => (t === "history" ? showPanel("history") : petMode ? petMode.togglePanel("compose") : showPanel("compose")),
+    // 「看看」 on a card: the history of the pair its messages came through (mixed / unknown → the current pair's)
+    onCompose: (t, o = {}) => {
+      if (t !== "history") return petMode ? petMode.togglePanel("compose") : showPanel("compose");
+      viewPair(o.pair);
+      showPanel("history");
+    },
     onMenu: (pt) => orangeMenu(pt),
     onPeekDone: () => {},
   });
@@ -373,24 +380,55 @@ async function run(config, booted) {
   const yieldNote = h("div.yield-note", { hidden: true }, "家里的 Mac 在线，TA 看到的是 Mac 上的状态");
   // v0.26 「没发出去 · 重发」: my messages that did not go out (never sent later by themselves) + the helper, once.
   const unsentSlot = createHelperSlot();
-  const unsentIds = () => new Set((chan()?.unsent ?? []).map((m) => m.id));
-  // 记录 is the current pair's (rebuilt when the current pair changes)
-  const makeHistory = () => (can.history ? createHistoryTab({ config: cur().config, me: cur().config.seat, partnerName: taName,
-    unsent: unsentIds, onResend: (id) => resendUnsent(id), helperFor: (id) => unsentSlot.forId(id), dbName: cur().dbName, archiveDb: cur().archiveDb })
+  const unsentIdsOf = (pair) => new Set((pair.channel?.unsent ?? []).map((m) => m.id));
+  // 记录 shows the viewed pair's history (multi-pair phase 3): the current pair's unless the person switcher picked
+  // another one (memory only; with one pair it is always the current one). Rebuilt when the viewed pair changes.
+  let viewed = cur();
+  const unreadMsgs = new Map();   // key → msg (TA's, any pair, not read yet); the keys are also in pair.st.unread
+  const makeHistory = (pair) => (can.history ? createHistoryTab({ config: pair.config, me: pair.config.seat,
+    partnerName: () => (pair === cur() ? taName() : pair.name()),
+    unsent: () => unsentIdsOf(pair), onResend: (id) => resendUnsent(id, pair), helperFor: (id) => unsentSlot.forId(id), dbName: pair.dbName, archiveDb: pair.archiveDb })
     : { el: h("div"), add() {}, open() {}, refresh() {}, remove() {}, close() {} });
-  let history = makeHistory();
-  /** 记录 follows the current pair: the old tab lets go of its database first. */
-  function reopenHistory() {
-    history.close();
-    history = makeHistory();
-    panes.history = history.el;
-    paneEls.history.replaceChildren(history.el);
-    if (tab === "history") history.open();
+  let history = makeHistory(viewed);
+  const switcher = createHistorySwitcher({ onPick: (id) => viewPair(id) });
+  /** The person switcher's pills (hidden with fewer than 2 pairs): names, unread counts, the viewed one pressed. */
+  function renderSwitcher() {
+    if (soloPair || !can.history) return;
+    switcher.render(switcherRows(rt.list().map((p) => ({ id: p.id, name: p.name(), unread: p.st.unread.size })), { viewed: viewed?.id, current: cur()?.id }));
   }
-  /** A pair's messages into its 记录: the open tab's for the current pair, else straight into its database. */
+  /** 记录 shows another pair's history: the old tab lets go of its database first. */
+  function reopenHistory() {
+    const was = history.el;
+    history.close();
+    history = makeHistory(viewed);
+    panes.history = history.el;
+    was.replaceWith(history.el);   // the switcher stays put: a pill picked with the keyboard keeps the focus
+    if (tab === "history") history.open();
+    renderSwitcher();
+    readViewed();
+  }
+  /** 记录 shows pair `id` (none / gone → the current pair); the current pair does not change. */
+  function viewPair(id) {
+    const next = rt.get(initialViewed({ requested: id, current: cur()?.id, ids: rt.list().map((p) => p.id) }));
+    if (!next || next === viewed) return renderSwitcher();   // (一个人用, or the last pair removed: the page reloads)
+    viewed = next;
+    reopenHistory();
+  }
+  /** 记录 on screen (the showing tab, the panel up, its window visible and focused): the viewed pair's unread is read,
+   * as reading each message does (markRead: the read cursor, its notification, the counts). Never another pair's. */
+  function readViewed() {
+    if (!started || !can.history) return;
+    const doc = petMode?.panelDoc() ?? document;
+    const onScreen = historyOnScreen({ tab, panelUp: petMode ? petMode.panelOpen() : true, visible: !doc.hidden, focused: doc.hasFocus() });
+    const unread = [...unreadMsgs].map(([key, m]) => ({ key, pairId: pairOf(m)?.id ?? null, ts: m.ts }));
+    for (const k of readOnView(unread, { viewed: viewed?.id, onScreen })) markRead(unreadMsgs.get(k));
+  }
+  /** The 🍊 menu and the 记录 switcher follow a pair's unread / name / the set of pairs. */
+  const pairsChanged = () => { menuRefresh?.(); renderSwitcher(); };
+  /** A pair's messages into its 记录: the open tab's for the viewed pair, else straight into its database. */
   function record(pair, msgs, opts) {
     if (!msgs.length) return;
-    return pair === cur() ? history.add(msgs, opts) : rt.history(pair).then((h) => h.put(msgs)).catch(console.error);
+    return pair === viewed ? history.add(msgs, opts) : rt.history(pair).then((h) => h.put(msgs)).catch(console.error);
   }
   const tools = createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettingsChange: () => refreshUi() });
   // ---- 群 / 客厅 (separate from the pair: own config, channel, lock and record) ----
@@ -422,8 +460,8 @@ async function run(config, booted) {
   };
   // removing the pair 记录 shows: its tab lets go of the database first, so deleting / moving it is not blocked
   const historyHooks = {
-    onRemoving: (pair) => { if (pair === cur()) history.close(); },
-    onRemoveFailed: (pair) => { if (pair === cur()) reopenHistory(); },
+    onRemoving: (pair) => { if (pair === viewed) history.close(); },
+    onRemoveFailed: (pair) => { if (pair === viewed) reopenHistory(); },
   };
   const settings = createSettingsTab({
     config, me, groupSection: (rerender) => group.settingsSection(rerender),
@@ -462,6 +500,8 @@ async function run(config, booted) {
   };
   const paneEls = Object.fromEntries(TABS.map((t) => [t, $("#tab-" + t)]));   // kept: the panel may move to its own window
   for (const t of TABS) paneEls[t].append(panes[t]);
+  paneEls.history.prepend(switcher.el);
+  renderSwitcher();
   compose.render();
 
   const askedTab = new URLSearchParams(location.search).get("tab");   // manifest shortcuts: ?tab=compose / ?tab=tools
@@ -482,6 +522,7 @@ async function run(config, booted) {
     if (t === "tools") tools.show(); else tools.hide();
     if (t === "settings") settings.show(); else settings.hide();
     group.paneVisibility();
+    readViewed();
   }
   view.tabbar.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) selectTab(b.dataset.tab); });
   view.tabbar.addEventListener("keydown", (e) => {
@@ -504,6 +545,12 @@ async function run(config, booted) {
     petMode = createPetMode({
       world, panel: $(".panel"), compose, selectTab, backdrop, scale: () => prefs.get().petScale,
       setDocHost: (doc) => { setSheetDoc(doc); setToastDoc(doc); },
+      // the panel's own window: 记录 there is read when that window is in front (as this one's, below)
+      onPanel: (open) => {
+        const w = open ? petMode?.panelDoc()?.defaultView : null;
+        if (w) { w.addEventListener("focus", readViewed); w.document.addEventListener("visibilitychange", readViewed); }
+        readViewed();
+      },
     });
     petMode.start();
   } else placeWindow();
@@ -766,11 +813,12 @@ async function run(config, booted) {
   function markRead(msg) {
     const pair = pairOf(msg);
     notify.closeFor("msg-" + msgKey(msg));
+    unreadMsgs.delete(msgKey(msg));
     if (!pair) return;   // removed with its unread
     try { pair.channel.markRead(msg); } catch (e) { console.error(e); }
     pair.st.unread.delete(msgKey(msg));
     renderTitle();
-    menuRefresh?.();
+    pairsChanged();
   }
 
   // 「等会儿」 on TA's reminder: the follow-up 10 minutes later (ui/reminders.js) names that pair and answers it.
@@ -1110,10 +1158,12 @@ async function run(config, booted) {
     for (const m of theirs) {
       if (m.kind === "remind" && !m.ackOf) pair.st.pendingReminds.set(msgKey(m), m);
       pair.st.unread.add(msgKey(m));
+      unreadMsgs.set(msgKey(m), m);
     }
     if (theirs.length) away.add(theirs);
     renderTitle();
-    menuRefresh?.();
+    pairsChanged();
+    readViewed();
   });
   onPair("folded", ({ count }) => { if (count > 0) away.fold(count); });
   // v0.26: a message that did not go out (quick tries used up / the relay holding us / refused) is marked in 传话 and
@@ -1122,24 +1172,29 @@ async function run(config, booted) {
   onPair("sendFailed", ({ msg, trouble }, pair) => {
     if (!msg) return;
     unsentSlot.note(msg.id, trouble ?? null, !!pair.channel.isHosted);
-    if (pair !== cur()) return toast(`没发出去（${pair.name()}）`);
+    if (pair !== cur()) {
+      if (pair === viewed) history.refresh();
+      return toast(`没发出去（${pair.name()}）`);
+    }
     renderUnsent();
   });
-  onPair("sendOk", ({ id }, pair) => { unsentSlot.drop(id); if (pair === cur()) renderUnsent(); });
+  onPair("sendOk", ({ id }, pair) => { unsentSlot.drop(id); if (pair === cur() || pair === viewed) renderUnsent(); });
   onPair("unsent", ({ id }, pair) => {
     unsentSlot.drop(id);
-    if (pair !== cur()) return;
-    history.remove([id]);
-    renderUnsent();
+    // the old line leaves that pair's record: the open tab's for the viewed pair, else its database (as record())
+    if (pair === viewed) history.remove([id]);
+    else rt.history(pair).then((h) => h.remove([id])).catch(console.error);
+    if (pair === cur() || pair === viewed) renderUnsent();
   });
+  /** 传话's 「没发出去」 list is the current pair's; 记录 redraws its (the viewed pair's) marks. */
   function renderUnsent() {
     compose.setUnsent((chan().unsent ?? []).map((msg) => ({ msg, help: unsentSlot.forId(msg.id) })), resendUnsent);
     history.refresh();
   }
-  /** 「重发」: a new copy goes out now (the old line leaves the record). */
-  function resendUnsent(id) {
-    const sent = chan().resend?.(id);
-    if (sent) history.add([sent], { toBottom: true });
+  /** 「重发」 (传话: the current pair's; 记录: the viewed pair's): a new copy goes out now (the old line leaves the record). */
+  function resendUnsent(id, pair = cur()) {
+    const sent = pair.channel.resend?.(id);
+    if (sent) record(pair, [sent], { toBottom: true });
     renderUnsent();
   }
   if (can.channel) renderUnsent();   // what did not go out before this page was (re)loaded
@@ -1162,32 +1217,40 @@ async function run(config, booted) {
     const key = msgKey(msg);
     if (msg.kind === "remind" && !msg.ackOf) pair.st.pendingReminds.set(key, msg);
     pair.st.unread.add(key);
+    unreadMsgs.set(key, msg);
     renderTitle();
-    menuRefresh?.();
+    pairsChanged();
     const hold = holdReason();
-    if (hold) { state.held[hold].push(msg); return; }
+    if (hold) { state.held[hold].push(msg); readViewed(); return; }
     world.incoming(msg, { live: true });
     notifyIncoming(msg);
+    readViewed();   // 记录 shows this pair on screen: read (its notification closes again)
   });
-  if (!soloPair) rt.on("added", (_, pair) => { deviceActivity(pair); renderTitle(); menuRefresh?.(); refreshPickers(); });
+  if (!soloPair) rt.on("added", (_, pair) => { deviceActivity(pair); renderTitle(); pairsChanged(); refreshPickers(); });
   // A removed pair: its device-activity writer stops (no write recreates its room's devices node), its seat check goes.
   if (!soloPair) rt.on("removed", (_, pair) => {
     deviceWriters.get(pair.id)?.then((w) => w?.stop());
     deviceWriters.delete(pair.id);
     blindSeats.delete(pair);
+    world.dropWaiting(pair.id);   // its messages waiting behind another pair's visitor go (never shown, never answered)
+    for (const [k, m] of unreadMsgs) if (!pairOf(m)) unreadMsgs.delete(k);   // removed with its unread
     refreshPickers();   // an open 发给谁？ closes (the set of pairs changed)
+    if (!rt.count()) return;   // the last pair: the page reloads to the welcome page (nothing left to view)
+    // 记录 viewed it: back to the current pair (never another pair's view of a gone one); else just the pills
+    viewPair(viewedAfter({ viewed: viewed?.id, current: cur()?.id, ids: rt.list().map((p) => p.id) }));
+    pairsChanged();
   });
-  if (!soloPair) rt.on("renamed", () => { menuRefresh?.(); refreshPickers(); });   // 改备注: the 和谁玩 list shows the new name
+  if (!soloPair) rt.on("renamed", () => { pairsChanged(); refreshPickers(); });   // 改备注: the 和谁玩 list shows the new name
   // Another pair is chosen (🍊 和谁玩, the tray): 记录, TA's line, the pill and 传话 follow it; nothing reloads.
   rt.onCurrentChange((pair) => {
-    reopenHistory();
+    viewPair(pair.id);   // 记录 follows the new current pair
     partnerLookWas = { look: null, had: false };   // the switch itself is no weather change
     world.closeThink();
     renderConn();
     renderPartner();   // (also compose.setPolicy for this pair)
     renderUnsent();
     renderTitle();
-    menuRefresh?.();
+    pairsChanged();
     refreshPickers();
     toast(`现在和${pair.name()}玩`);
   });
@@ -1265,7 +1328,8 @@ async function run(config, booted) {
   placeInsets();
   refreshUi();
   countTodos();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) countTodos(); });
+  document.addEventListener("visibilitychange", () => { readViewed(); if (!document.hidden) countTodos(); });
+  window.addEventListener("focus", readViewed);   // 记录 already showing a pair when the window comes to the front
   const startFailed = (pair, e) => {
     console.error(e);
     pair.st.conn = { error: "未连接：" + (e?.message || "出错了") };

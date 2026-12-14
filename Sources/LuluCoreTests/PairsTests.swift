@@ -144,6 +144,9 @@ func runPairsTests() {
     check(u.count("a") == 1 && u.count("b") == 1 && u.total == 2, "unread: per pair")
     u.read("m1", pair: "a"); u.clear(pair: "b")
     check(u.count("a") == 1 && u.total == 1, "unread: read twice / clear")
+    var v = PairUnread(); v.delivered("m1", pair: "a"); v.delivered("m2", pair: "a"); v.delivered("m3", pair: "b")
+    check(v.readAll(pair: "a") == ["m1", "m2"] && v.count("a") == 0 && v.count("b") == 1 && v.total == 1, "unread: readAll empties only that pair")
+    check(v.readAll(pair: "a").isEmpty && v.readAll(pair: "gone").isEmpty && v.total == 1, "unread: readAll again / an unknown pair changes nothing")
     check(AwaySummary.title(senders: []) == AwaySummary.title && AwaySummary.title(senders: ["噜妹", "小C"]) == "你不在的时候，噜妹、小C来过～", "away: title names other pairs")
     // Regression guard only (passes before the change): the real fix is `me: nil` at the AppDelegate call site.
     let mixed = [Message.text("a", from: .lumei, ts: 1), Message.text("b", from: .lulu, ts: 2)]
@@ -173,6 +176,7 @@ func runPairsSyncTests() async {
     let ch2 = PairChannel(config: AppConfig(role: .lulu, pairCode: "PAIR2", databaseURL: "https://stub.firebaseio.com"), store: st, client: fb2, history: nil, scope: .extra("p2"))
     ch2.markRead(Message.text("x", from: .lumei, ts: 50))
     check(st.lastReadTs(.extra("p2")) == 50 && st.lastReadTs == 1_000, "channel: an extra pair's cursor never moves the primary's")
+    check(ch2.markAllRead().isEmpty && st.lastReadTs(.extra("p2")) == 50, "channel: markAllRead with nothing unread keeps the cursor")
     let t0 = Date(); let sem = ch2.beginSignOff(timeout: 1.5)
     check(Date().timeIntervalSince(t0) < 0.2, "channel: beginSignOff returns at once")
     check(sem.wait(timeout: .now() + 2) == .success, "channel: sign-off completes")
