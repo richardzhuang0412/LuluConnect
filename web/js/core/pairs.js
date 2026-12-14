@@ -14,7 +14,8 @@ export const MAX_PAIRS = 5;
 export const ALIAS_MAX = 12;
 /** Storage keys that exist once per pair (the primary keeps the legacy unscoped name). `lulupet.remindPairs` is not one:
  * it is profile-level (it names the pair of every snoozed reminder), so it survives removing / promoting the primary. */
-export const PER_PAIR_KEYS = Object.freeze(["lastReadTs", "outbox", "sentKeys", "answeredReminds", "seatUnverified", "push"]);
+export const PER_PAIR_KEYS = Object.freeze(["lastReadTs", "outbox", "sentKeys", "answeredReminds", "seatUnverified", "push",
+  "upgradeNoticedFor", "upgradePingSent"]);
 
 const MODES = ["couple", "friend"];
 

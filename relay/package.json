@@ -19,6 +19,7 @@
     "check:swift": "swift spec/check_vectors.swift spec/e2e-vectors.json && swift spec/check_vectors.swift spec/group-vectors.json"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "wrangler": "4.172.1"
   }
 }

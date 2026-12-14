@@ -12,7 +12,8 @@
 //   goDeliver(msg, verdict) → Promise<"delivered"|"bounced"|"local"|"cooldown"> (sets msg.trip first)
 //   visitorHere() → bool · visitorPairId() → the visitor's pair id | null
 //   think(reason, scene) → bool · closeThink() · peek(scene)
-//   bubble({header, line, buttons, tag, replace, autoHide, sound, urgent}) → Promise<button index | null> · closeBubble(tag)
+//   bubble({header, line, buttons, tag, replace, autoHide, sound, urgent, onShown}) → Promise<button index | null> · closeBubble(tag)
+//     (onShown() once it is really on screen, not while it waits in the queue)
 //     (urgent = my own reminder: shown before TA's waiting bubbles, which come back right after)
 //   on(event, fn) → off: "pose" (raw pose word) · "clicked" · "dragged" ({x: 0…1}) · "scaled" (scale) ·
 //                        "wantThink" (reason: "idle" | "hover") · "collision" ({winner, steps})
@@ -456,7 +457,7 @@ export function createWorld(opts = {}) {
     return true;
   }
 
-  function bubble({ header = "", line = "", buttons = [], tag = null, replace = true, autoHide = null, sound: snd = "remind", urgent = false } = {}) {
+  function bubble({ header = "", line = "", buttons = [], tag = null, replace = true, autoHide = null, sound: snd = "remind", urgent = false, onShown = null } = {}) {
     return new Promise((resolve) => {
       let settled = false;
       const done = (v) => { if (!settled) { settled = true; resolve(v); } };
@@ -465,6 +466,7 @@ export function createWorld(opts = {}) {
         buttons: buttons.map((b) => (typeof b === "string" ? { title: b } : b)),
         onButton: (i) => done(i), onClose: () => done(null), onReplaced: () => done(null),
       };
+      if (onShown) item.onShown = onShown;
       activity(false);
       if (tag != null && replace && bubbles.replace(item)) { if (snd) w.sound([snd]); return; }
       bubbles.enqueue(item);

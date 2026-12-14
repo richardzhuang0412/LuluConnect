@@ -26,6 +26,7 @@ const crypto = require("crypto");
 const updateCheck = require("./update-check");
 const { createFullscreenProbe } = require("./fullscreen");
 const { createNotifier } = require("./notify");
+const { createStorageFlusher } = require("./storage-flush");
 const linux = require("./linux");
 const IS_LINUX = process.platform === "linux";
 const { execFile } = require("child_process");
@@ -143,6 +144,10 @@ let desktopPrefs = loadDesktopPrefs();
 let updater = null;       // 新版本检查 + 一键更新（update-check.js）；托盘 / 右键菜单 / 设置里显示
 let mainWin = null;
 let panelWin = null;
+const storageFlush = createStorageFlusher({
+  flush: () => session.defaultSession.flushStorageData(),
+  log: (m) => console.warn(m),
+});
 let loungeWin = null;     // 噜噜客厅：带边框、不透明的普通窗口（createLoungeWindow）
 let loungeBadge = 0;      // 客厅关着时进来的群消息条数（托盘 / 右键菜单上显示）
 let inGroup = false;      // 主窗口的渲染进程报的：在不在群里（不在：菜单里是「群…」，不是「打开客厅」）
@@ -666,6 +671,8 @@ function createMainWindow() {
   win.on("closed", () => {
     mainWin = null;
   });
+  // 位置记在 localStorage 里（lulupet.petWindow）：窗口挪完就让它落盘，注销时不丢（storage-flush.js）
+  win.on("move", () => storageFlush.soon());
 
   const startUrl = `http://127.0.0.1:${serverPort}/?window=pet`;
   if (cli.debug) {
@@ -1111,6 +1118,9 @@ ipcMain.on("desktop:setWindowMode", (_event, mode) => {
   }
 });
 
+// 渲染进程刚记下要紧的东西（「放回右下角」后的位置）：马上写盘
+ipcMain.on("desktop:flushStorage", () => storageFlush.now());
+
 ipcMain.on("desktop:setBounds", (_event, bounds) => {
   if (!mainWin || mainWin.isDestroyed() || !bounds) return;
   const cur = mainWin.getBounds();
@@ -1431,6 +1441,10 @@ app.whenReady().then(async () => {
   });
   updater.start();
 });
+
+// 退出 / 注销前把攒着的 localStorage 写下去（Linux 上 SIGTERM 也走这里：Electron 收到后调 app.quit()）
+app.on("before-quit", () => storageFlush.now());
+app.on("session-end", () => storageFlush.now());   // Windows 注销 / 关机
 
 app.on("will-quit", () => {
   if (cursorPollTimer) { clearInterval(cursorPollTimer); cursorPollTimer = null; }

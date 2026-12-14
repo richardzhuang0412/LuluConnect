@@ -39,6 +39,11 @@ export const PLAN = {
 /** 「单台设备量异常」：一个来源一天的请求 + 帧超过中位数的这么多倍，且至少这么多次。 */
 export const ABNORMAL_FACTOR = 10;
 export const ABNORMAL_MIN = 1_000;
+/** 「升级采用」建议：最新版发布满这么多天、全平台最新版占比仍低于 LATEST_SHARE_MIN；或 ≤ 0.25 的设备占比超过 OLD_SHARE_MAX → 建议发升级提醒。 */
+export const LATEST_SHARE_MIN = 0.30;
+export const LATEST_SHARE_AFTER_DAYS = 3;
+export const OLD_SHARE_MAX = 0.15;
+const ADOPTION_PLATFORMS = [["mac", "Mac"], ["windows", "Windows"], ["linux", "Linux"], ["web", "网页"], ["android", "安卓"]];
 
 // ---- 数据整理 ----
 
@@ -217,6 +222,72 @@ export function abnormalSources(sources, macVersions = []) {
   return { count: sources.count, median: sources.median, p90: sources.p90, max: sources.max, hist: sources.hist ?? {}, flagged };
 }
 
+/** 最新发布版本：仓库 VERSION 文件 + assets/changelog.json 里的发布日期（读不到 → null）。 */
+export function latestRelease(root = ROOT) {
+  try {
+    const version = readFileSync(join(root, "VERSION"), "utf8").trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return null;
+    let date = null;
+    try { date = JSON.parse(readFileSync(join(root, "assets", "changelog.json"), "utf8")).find((e) => e.version === version)?.date ?? null; } catch { /* no changelog */ }
+    return { version, date };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 一天的升级采用：每个平台「最新版设备 / 报告了版本的设备」。版本未知（网页 / 安卓没报版本、Mac 源码构建 bN、0.0.0 之类的
+ * 开发构建）不进分母，单独记在 unknown。≥ 最新版算最新（开发中的更新版本也算）。不是噜噜 App 的来源（bot、script、iOS）不算。
+ * → {platforms: {mac: {latest, known, unknown}…}, latest, known, unknown, old}
+ */
+export function adoptionOfDay(distinct, latestVersion, macVersions = []) {
+  const out = { platforms: {}, latest: 0, known: 0, unknown: 0, old: 0 };
+  for (const [key] of ADOPTION_PLATFORMS) out.platforms[key] = { latest: 0, known: 0, unknown: 0 };
+  for (const [label, n] of Object.entries(devicesByLabel(distinct, macVersions))) {
+    const plat = label.split(" ")[0];
+    if (isNonApp(label) || !out.platforms[plat]) continue;
+    const v = versionOf(label);
+    const e = out.platforms[plat];
+    if (!v || v === "0.0.0") { e.unknown += n; out.unknown += n; continue; }
+    e.known += n; out.known += n;
+    if (cmpVer(ver(v), ver(latestVersion)) >= 0) { e.latest += n; out.latest += n; }
+    if (isOld(label)) out.old += n;
+  }
+  return out;
+}
+
+/**
+ * 「升级采用」：最新版的各平台采用率、发布后第几天、7 天趋势（最新版占比、≤ 0.25 占比）、自动建议。
+ * 没有 release / 没有数据 → 只返回 null / {empty: true}。
+ */
+export function upgradeAdoption({ day, byDay, todayDistinct, latest, macVersions = [] }) {
+  if (!latest?.version) return null;
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(day, -i);
+    const e = byDay.get(d);
+    const distinct = d === day ? todayDistinct : e?.distinct;
+    const has = (d === day || (!!e && (e.hours > 0 || (e.distinct?.devices ?? 0) > 0))) && !!distinct && (distinct.devices ?? 0) > 0;
+    days.push({ day: d, a: has ? adoptionOfDay(distinct, latest.version, macVersions) : null });
+  }
+  const cur = days[days.length - 1].a;
+  const since = latest.date ? Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${latest.date}T00:00:00Z`)) / 86_400_000) : null;
+  const share = (a, f) => (a && a.known ? f(a) / a.known : null);
+  const trend = {
+    latest: days.map((x) => ({ day: x.day, v: share(x.a, (a) => a.latest) })),
+    old: days.map((x) => ({ day: x.day, v: share(x.a, (a) => a.old) })),
+  };
+  const out = { version: latest.version, date: latest.date, since, cur, trend, tip: null };
+  if (cur && cur.known) {
+    const latestShare = cur.latest / cur.known, oldShare = cur.old / cur.known;
+    const reasons = [];
+    if (since !== null && since >= LATEST_SHARE_AFTER_DAYS && latestShare < LATEST_SHARE_MIN) reasons.push(`发布 ${since} 天了，最新版才 ${pct(cur.latest, cur.known)}（< ${Math.round(LATEST_SHARE_MIN * 100)}%）`);
+    if (oldShare > OLD_SHARE_MAX) reasons.push(`≤ 0.25 的旧客户端占 ${pct(cur.old, cur.known)}（> ${Math.round(OLD_SHARE_MAX * 100)}%）`);
+    if (reasons.length) out.tip = `建议在评论区发一条升级提醒：${reasons.join("；")}。`;
+  }
+  return out;
+}
+
 // ---- 格式 ----
 
 const fmt = (n) => (n === null || n === undefined || Number.isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US"));
@@ -240,7 +311,7 @@ const sorted = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]);
  * @param {object[]} [p.macVersions]
  * @returns {{markdown: string, summary: string[]}}
  */
-export function buildReport({ day, dayData, daysData, feedback = [], macVersions = [] }) {
+export function buildReport({ day, dayData, daysData, feedback = [], macVersions = [], latest = latestRelease() }) {
   const daysList = daysData?.days ?? [];
   const byDay = new Map(daysList.map((d) => [d.day, d]));
   const today = byDay.get(day) ?? { x: {}, distinct: dayData?.distinct ?? {} };
@@ -354,6 +425,28 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
     const bar = (f) => "▁▂▃▄▅▆▇█"[Math.min(7, Math.floor(f * 8))];
     L.push(`旧版占比趋势（请求）：${trend.map((t) => bar(t.req)).join("")}  ${trend.map((t) => `${t.day.slice(5)} ${pct(t.req, 1)}`).join(" · ")}`);
     L.push(`旧版占比趋势（设备）：${trend.map((t) => bar(t.dev)).join("")}  ${trend.map((t) => `${t.day.slice(5)} ${pct(t.dev, 1)}`).join(" · ")}`, "");
+  }
+
+  // 升级采用
+  const ad = upgradeAdoption({ day, byDay, todayDistinct: dist, latest, macVersions });
+  if (ad) {
+    const bar = (f) => (f === null ? "·" : "▁▂▃▄▅▆▇█"[Math.min(7, Math.floor(f * 8))]);
+    const line = (t) => `${t.map((x) => bar(x.v)).join("")}  ${t.map((x) => `${x.day.slice(5)} ${x.v === null ? "–" : pct(x.v, 1)}`).join(" · ")}`;
+    L.push("## 升级采用", "");
+    const when = ad.since === null ? "（没有发布日期）" : ad.since < 0 ? `（发布日 ${ad.date} 在报告日之后，还没发布）` : ad.since === 0 ? `（${ad.date} 发布，今天是发布当天，第 0 天）` : `（${ad.date} 发布，已 ${ad.since} 天）`;
+    L.push(`最新版 **${ad.version}**${when}。只数报了版本的设备；「版本未知」（网页 / 安卓没报版本、Mac 源码构建、0.0.0 开发构建）不进分母，单独列出。`, "");
+    if (!ad.cur) L.push("（当天没有设备数据）", "");
+    else {
+      L.push("| 平台 | 最新版设备 | 报了版本的设备 | 占比 | 版本未知 |", "|---|---:|---:|---:|---:|");
+      for (const [key, name] of ADOPTION_PLATFORMS) {
+        const e = ad.cur.platforms[key];
+        L.push(`| ${name} | ${fmt(e.latest)} | ${fmt(e.known)} | ${pct(e.latest, e.known)} | ${fmt(e.unknown)} |`);
+      }
+      L.push(`| **合计** | ${fmt(ad.cur.latest)} | ${fmt(ad.cur.known)} | ${pct(ad.cur.latest, ad.cur.known)} | ${fmt(ad.cur.unknown)} |`, "");
+      L.push(`最新版占比 7 天趋势：${line(ad.trend.latest)}`);
+      L.push(`≤ 0.25（没有退避的旧客户端）：${fmt(ad.cur.old)} 台，占 ${pct(ad.cur.old, ad.cur.known)}；7 天趋势：${line(ad.trend.old)}`, "");
+      L.push(ad.tip ? `**${ad.tip}**` : "升级进度没有触发提醒阈值。", "");
+    }
   }
 
   // 不是 App 的请求（v0.29.1 之前都叫 other）

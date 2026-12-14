@@ -351,7 +351,7 @@ test("tray on Linux: same menu as Windows (solo hides the pair-only items)", () 
 
 test("packaging: both installer scripts ship every module main.js / preload.js require", () => {
   const req = new Set();
-  for (const f of ["main.js", "preload.js", "update-check.js", "linux.js", "notify.js", "fullscreen.js"]) {
+  for (const f of ["main.js", "preload.js", "update-check.js", "linux.js", "notify.js", "fullscreen.js", "storage-flush.js"]) {
     for (const m of readFileSync(join(WIN, f), "utf8").matchAll(/require\("\.\/([^"]+)"\)/g)) req.add(m[1].endsWith(".js") ? m[1] : `${m[1]}.js`);
   }
   assert.ok(req.has("linux.js"));

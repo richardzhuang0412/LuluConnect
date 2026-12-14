@@ -16,7 +16,7 @@ final class SettingsNav: ObservableObject {
 @MainActor
 final class SettingsSession {
     /// 「保存」 on the 通用 page (whoever sets this also closes the host afterwards).
-    var onSave: ((AppConfig) -> Void)?
+    var onSave: ((AppConfig) -> Bool)?
     /// The page or its height changed: the host refits.
     var onFit: (() -> Void)?
     /// `reload` built a new view: the host shows the new `rootView`.
@@ -88,17 +88,25 @@ final class SettingsSession {
 
     /// Hidden test hook (`panel edit`): an edit of the 通用 draft (its database URL), as typing into the field would.
     func demoEditDraft() { draft?.databaseURL += "https://e2e.invalid" }
+    /// Hidden test hook (`panel edit taken <i>`): the 通用 draft's pair code set to another pair's (保存 is refused).
+    func demoUsePairCode(of other: AppConfig) {
+        guard let draft else { return }
+        if draft.isHosted { draft.hostedCode = other.pairCode } else { draft.pairCode = other.pairCode; draft.databaseURL = other.databaseURL }
+    }
     /// Hidden test hook (`panel save`): 「保存」 on the 通用 page.
     func demoSave() { draft.map { save($0.config) } }
 
-    /// 「保存」: the draft is clean again, then the host saves it.
+    /// 「保存」: the draft is clean again, then the host saves it (and closes on success). A save the host refused (a
+    /// removal in flight, a code already in use) leaves the edits unsaved: the 「设置」 dot stays, the panel stays open.
     private func save(_ config: AppConfig) {
-        baseline = config
+        let before = baseline
+        baseline = config   // clean while the host closes after a save
+        guard onSave?(config) ?? true else { baseline = before; return }
         noteDirty()
-        onSave?(config)
     }
 
-    /// 模式 / 我的角色 picked and applied at once (the whole 通用 config is saved): the draft is clean again.
+    /// 模式 / 我的角色 picked and applied at once (the whole 通用 config is saved): the draft is clean again. Only when
+    /// the app applied it: a refused change stays unsaved (dirty).
     private func applied(_ config: AppConfig) {
         baseline = config
         noteDirty()
@@ -151,8 +159,7 @@ final class SettingsSession {
                 }
             },
             applyMode: { [weak self] cfg in
-                prefs.applyMode(cfg)
-                self?.applied(cfg)
+                if prefs.applyMode(cfg) { self?.applied(cfg) }
             },
             confirmSeatMove: prefs.confirmSeatMove,
             city: prefs.city,

@@ -210,8 +210,9 @@ async function browserMember(name, { desktop = false, minimal = false, group = n
   // v0.27: the relay socket goes through a proxy here, so a test can make a message write fail on it the way
   // `route(...).abort()` does for REST (the socket drops, like a lost connection).
   const net = { drop: false };
+  // (§38: a page opens it as …/ws?c=web-<version>; a pattern ending at /ws$ would miss it and the drop would do nothing)
   if (BACKEND === "relay" && !(SOCKET === "mixed" && name === "阿杰")) {   // (Playwright's route would bring WebSocket back)
-    await ctx.routeWebSocket(/\/(pairs|groups)\/[a-z2-7]{32}\/ws$/, (ws) => {
+    await ctx.routeWebSocket(/\/(pairs|groups)\/[a-z2-7]{32}\/ws(\?|$)/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((m) => {
         if (net.drop && typeof m === "string" && m.includes('"op":"put"') && m.includes('"path":"messages/')) {
@@ -465,7 +466,10 @@ async function main() {
     JSON.stringify({ mac: (await macState("A")).bubbles, web: await jie.$eval(`.lg-pet[data-slot="${slot.mei}"] .lg-bubble`, (e) => [e.hidden, e.textContent]).catch((e) => String(e).slice(0, 80)), pets: await viewXs(jie) }));
   await mac("A", "emote wave");
   ok(await waitFor(async () => (await jie.$eval(`.lg-pet[data-slot="${slot.wang}"] .lg-bubble`, (e) => !e.hidden && e.textContent)) === "👋"
-    && (await lw.$eval(`.lg-pet[data-slot="${slot.wang}"] .lg-bubble`, (e) => !e.hidden && e.textContent)) === "👋", { timeout: 6000 }), "Mac emote wave: 👋 over 小王 on the web and in the Windows window");
+    && (await lw.$eval(`.lg-pet[data-slot="${slot.wang}"] .lg-bubble`, (e) => !e.hidden && e.textContent)) === "👋", { timeout: 6000 }), "Mac emote wave: 👋 over 小王 on the web and in the Windows window",
+    JSON.stringify({ web: await jie.$eval(`.lg-pet[data-slot="${slot.wang}"] .lg-bubble`, (e) => [e.hidden, e.textContent]).catch((e) => String(e).slice(0, 80)),
+      win: await lw.$eval(`.lg-pet[data-slot="${slot.wang}"] .lg-bubble`, (e) => [e.hidden, e.textContent]).catch((e) => String(e).slice(0, 80)),
+      webPets: await viewXs(jie), winPets: await viewXs(lw), macLog: (await macState("A")).log?.slice(-3) }));
   if (SHOTS) await shots("02-消息和表情");
 
   // ---- 开黑集合: Mac B calls, the web and Windows answer 来了, Mac A 等我 5 分钟

@@ -10,8 +10,9 @@
 # The project id is NOT in the repo (it is part of the database host name): it is read from
 # ~/.config/lulupet/firebase_project (override: $LULUPET_FIREBASE_PROJECT_FILE). `firebase login` is done once by the
 # user. The site is built in a scratch dir (scripts/lib/web_build.sh, shared with deploy_web_public.sh): web/ minus
-# tests / dev files, web/version.json = VERSION, and a generated firebase.json with real response headers (CSP,
-# noindex, caching).
+# tests / dev files, web/version.json = VERSION, bundled (web_bundle: content-hashed build/*.js + *.css instead of
+# ~140 module fetches), and a generated firebase.json with real response headers (CSP, noindex, caching: build/ and
+# assets/ immutable, everything else no-cache).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib/web_build.sh
@@ -38,6 +39,7 @@ web_run_tests || exit 1
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lulupet-web.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 web_stage "$STAGE/public" "$VER"
+web_bundle "$STAGE/public" || die "bundling failed"
 
 python3 - "$STAGE/firebase.json" "$WEB_CACHE_DEFAULT" "$WEB_CACHE_HASHED" "${WEB_HEADERS[@]}" <<'PY'
 import json, sys
@@ -49,6 +51,7 @@ cfg = {"hosting": {
     "headers": [
         {"source": "**", "headers": common + [{"key": "Cache-Control", "value": cache_default}]},
         {"source": "/assets/**", "headers": [{"key": "Cache-Control", "value": cache_hashed}]},
+        {"source": "/build/**", "headers": [{"key": "Cache-Control", "value": cache_hashed}]},
         {"source": "/assets/manifest.json", "headers": [{"key": "Cache-Control", "value": cache_default}]},
     ],
 }}

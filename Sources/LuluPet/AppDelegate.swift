@@ -1703,7 +1703,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let w = WelcomeWindow(sprites: sprites, defaultRole: Role(rawValue: character.rawValue) ?? .lulu, citySearch: citySearch,
                               purpose: .addPair(character: character))
         w.onFinish = { [weak self] cfg, alias in
-            guard let self else { return }
+            // A removal may have started while the window was open: refused (and said so) like every other edit.
+            guard let self, !self.refusedWhileRemoving() else { return }
             if case .failure(let e) = self.addPair(cfg, alias: alias) { self.tell(Self.addPairFailure(e), "这个配对没有加上。") }
         }
         addPairWindow = w
@@ -1959,13 +1960,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         syncSetupTodoMenu()
         // The visitor is the new pair's partner from now on; bubbles still waiting are kept. The reset brings our pet
         // home from a trip (no `onHome`), so the trip ends here like on hide: what was said meanwhile joins the queued
-        // batch instead of waiting for a later trip's card.
+        // batch and is shown now (as after 显示), not whenever something next happens to release it.
         if let pet, let character = petCharacter {
             let kept = visits.resetKeepingBubbles()
             tripPair = nil   // the pet is home again
+            let hadTrip = !tripMessages.isEmpty
             moveTripMessagesToAwayBatch()
             visits.setHost(pet, character: character, seat: new.entry.config.role)
             kept.forEach { bubble.enqueueAtHome($0) }
+            if hadTrip { releaseFocusHold(reason: "pair switch") }
         }
         // An open panel shows the new pair (its 记录 is that pair's history), on the same tab.
         if let compose, compose.isVisible { openCompose(tab: compose.currentTab) }
@@ -2014,45 +2017,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    /// Settings: the 模式 / 角色 picker changed and the config is usable: applied at once.
-    private func applyModeChange(_ cfg: AppConfig) {
-        guard cfg != config else { return }
+    /// Settings: the 模式 / 角色 picker changed and the config is usable: applied at once. False = refused.
+    private func applyModeChange(_ cfg: AppConfig) -> Bool {
+        guard cfg != config else { return true }
         NSLog("[lulu] mode change: %@ / %@ (seat %@)", cfg.effectiveMode.rawValue, cfg.myCharacter.rawValue, cfg.role.rawValue)
-        saveGeneral(cfg)
+        return saveGeneral(cfg)
     }
 
     /// Settings 通用 (保存, or the 模式 picker): the pairing fields edit the current pair. 一个人 (offered with at most one
     /// pair) keeps the code and URL in `config`, as before, and leaves the pair list empty; a profile without a pair
-    /// gets this one as its first.
-    private func saveGeneral(_ cfg: AppConfig) {
-        guard pairsEditable, !refusedWhileRemoving() else { return }
+    /// gets this one as its first. False = refused (nothing saved; the draft stays unsaved).
+    @discardableResult
+    private func saveGeneral(_ cfg: AppConfig) -> Bool {
+        guard pairsEditable, !refusedWhileRemoving() else { return false }
         let count = pairs.state.items.count
         if cfg.effectiveMode == .solo {
-            guard count <= 1 else { NSLog("[lulu] settings: 一个人 is not offered with %ld pairs", count); return }
+            guard count <= 1 else { NSLog("[lulu] settings: 一个人 is not offered with %ld pairs", count); return false }
             store.save(cfg)
             store.profileCharacter = cfg.myCharacter
             store.pairs = PairsState()
             soloConfig = cfg
             applyProfile()   // the pair's seat is signed off
-            return
+            return true
         }
         guard let cur = pairs.current else {
             store.profileCharacter = cfg.myCharacter   // 我的角色 on this page is the new pair's
-            if case .failure(let e) = addPair(cfg, alias: nil) { tell(Self.addPairFailure(e), "这个配对没有加上。") }
-            return
+            if case .failure(let e) = addPair(cfg, alias: nil) { tell(Self.addPairFailure(e), "这个配对没有加上。"); return false }
+            return true
         }
         var cfg = cfg
         // The same character written the old way (none stored = the seat's) is not a change.
         if cfg.myCharacter == cur.entry.config.myCharacter { cfg.character = cur.entry.config.character }
-        guard cfg != cur.entry.config else { return }
+        guard cfg != cur.entry.config else { return true }
         let previous = cur.entry.config
         switch pairs.replaceConfig(of: cur.id, with: cfg) {
         case .failure(let e):
             NSLog("[lulu] settings: re-pairing refused (%@)", String(describing: e))
             tell(Self.addPairFailure(e), "设置没有保存。")
+            return false
         case .success:
             if Self.seatChanged(from: previous, to: cfg) { dropQueued(from: pairs.state.items.count > 1 ? cur.id : nil) }
             applyCurrentPair(cfg)
+            return true
         }
     }
 
@@ -3790,11 +3796,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let s = SettingsSession(initial: config ?? store.load(), defaultRole: options.role ?? .lulu, warning: settingsWarning,
                                 prefs: settingsPrefs(), page: page, maxGeneralHeight: maxGeneralHeight)
         s.onSave = { [weak self, weak s] cfg in
-            guard let self else { return }
-            self.saveGeneral(cfg)
-            guard let s else { return }
+            guard let self else { return false }
+            guard self.saveGeneral(cfg) else { return false }   // refused (said so): Settings stays open with the edits
+            guard let s else { return true }
             if let c = self.compose, c.settingsSession === s { c.dismiss() }
             if let w = self.settingsWindow, w.session === s { w.close() }
+            return true
         }
         settingsBuiltFor = (pairs.current?.id, pairs.state.items.count)
         return s
@@ -3885,7 +3892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setBGM: { [weak self] on in self?.setBGM(on) },
             previewSound: { [weak self] in self?.sound.preview() },
             tools: tools.settingsAccess,
-            applyMode: { [weak self] cfg in self?.applyModeChange(cfg) },   // v0.11
+            applyMode: { [weak self] cfg in self?.applyModeChange(cfg) ?? false },   // v0.11
             confirmSeatMove: { [weak self] character in self?.confirmSeatMove(to: character) ?? true },
             city: CityAccess(model: cityModel, set: { [weak self] in self?.setMyPlace($0) }, search: citySearch, partnerPlace: weather.partnerPlace,
                              setAuto: { [weak self] in self?.setAutoLocation($0) },
@@ -4802,6 +4809,7 @@ extension AppDelegate: PairHooksHost {
             "hotkeysRegistered": HotkeyCenter.shared.hasRegistered,
             "seatConfirmAsks": seatConfirmAsks,
             "waitingVisitors": visits.waitingPairs.map { index($0) ?? NSNull() as Any },
+            "awayQueued": awayMessages.count + tripMessages.count,
         ]
     }
 
@@ -4871,7 +4879,10 @@ extension AppDelegate: PairHooksHost {
         switch action {
         case "edit", "save":
             guard let s = c.settingsSession else { return false }
-            if action == "edit" { s.demoEditDraft() } else { s.demoSave() }
+            if action == "edit", text.hasPrefix("taken ") {   // the code of pair i (by index; never printed)
+                guard let i = Int(text.dropFirst(6)), pairs.all.indices.contains(i) else { return false }
+                s.demoUsePairCode(of: pairs.all[i].entry.config)
+            } else if action == "edit" { s.demoEditDraft() } else { s.demoSave() }
         case "outside": c.outsideClick()
         case "send": c.sendFromField(text)
         default: return false

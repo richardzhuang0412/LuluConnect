@@ -14,8 +14,10 @@ WEB_HEADERS=(
   "X-Content-Type-Options" "nosniff"
   "Permissions-Policy" "camera=(), microphone=(), geolocation=(), payment=()"
 )
-# Caching: everything revalidates (no-cache) except the content-hashed files under /assets/, which never change
-# (immutable for a year); /assets/manifest.json is not hashed and revalidates.
+# Caching: everything revalidates (no-cache) — HTML, sw.js, version.json, manifests, icons, the unbundled js/ + css/ —
+# except the content-hashed files under /assets/ (sprites, stickers, outfit thumbs) and /build/ (web_bundle: JS
+# bundles, CSS, the tick worker), which never change under their name (immutable for a year); /assets/manifest.json
+# is not hashed and revalidates.
 WEB_CACHE_DEFAULT="no-cache"
 WEB_CACHE_HASHED="public, max-age=31536000, immutable"
 
@@ -35,6 +37,19 @@ web_stage() {
   rsync -a --exclude tests/ --exclude 'js/ui/dev/' --exclude '.DS_Store' --exclude '*.md' web/ "$dest/"
   printf '{"version": "%s"}\n' "$ver" > "$dest/version.json"
   [[ ! -e "$dest/tests" && ! -e "$dest/js/ui/dev" ]] || { echo "✗ dev files in the staged site" >&2; return 1; }
+}
+
+# web_bundle DEST: bundle the staged site in place (scripts/lib/web_bundle.mjs — one minified, content-hashed JS bundle
+# per HTML page plus lazily loaded chunks, hashed CSS, all under DEST/build/; index.html / help.html / sw.js point at
+# them). Run it after any rewrite of the staged sources (deploy_web_public.sh's js/site.js). esbuild comes from
+# relay/node_modules (pinned in relay/package.json); installed with `npm ci` there when missing.
+web_bundle() {
+  if [[ -z "${LULU_ESBUILD:-}" && ! -d relay/node_modules/esbuild ]]; then
+    echo "==> relay/: npm ci（esbuild，打包网页版用）"
+    ( cd relay && npm ci --no-audit --no-fund --loglevel=error ) || { echo "✗ npm ci in relay/ failed" >&2; return 1; }
+  fi
+  node scripts/lib/web_bundle.mjs "$1" || return 1
+  [[ -n "$(ls "$1"/build/app.*.js 2>/dev/null)" ]] || { echo "✗ no build/app.*.js in the staged site" >&2; return 1; }
 }
 
 # web_summary DEST VERSION: one line about what is going out.

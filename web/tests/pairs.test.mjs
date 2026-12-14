@@ -111,7 +111,7 @@ test("names: scopedPrefix / historyDbName / lockNameFor keep legacy names for th
   assert.equal(P.historyDbName("x", false), "lulupet-pair-x");
   assert.equal(P.lockNameFor("x", true), "lulupet-channel");
   assert.equal(P.lockNameFor("x", false), "lulupet-channel:x");
-  assert.deepEqual([...P.PER_PAIR_KEYS], ["lastReadTs", "outbox", "sentKeys", "answeredReminds", "seatUnverified", "push"]);
+  assert.deepEqual([...P.PER_PAIR_KEYS], ["lastReadTs", "outbox", "sentKeys", "answeredReminds", "seatUnverified", "push", "upgradeNoticedFor", "upgradePingSent"]);
   assert.ok(!P.PER_PAIR_KEYS.includes("remindPairs"), "remindPairs is profile-level: it outlives removing the primary");
 });
 

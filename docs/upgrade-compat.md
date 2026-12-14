@@ -198,7 +198,7 @@
 
 ## 14. 叫 TA 升级（v0.15.5）
 
-- 待设置里「TA 的版本比你旧」多一个「📣 叫 TA 升级」按钮（菜单里「TA 还在用 vX」那一行也能点）：发一条**普通文字消息**（`kind: "text"`），`text` =「我升级到 v<我的版本> 啦，你也点 🍊 →「检查更新…」升级一下吧～」，外加**可选字段 `upgradeTo`**（字符串，发送者的版本，如 `"0.15.5"`）。纯加，没有迁移。
+- 待设置里「TA 的版本比你旧」多一个「📣 叫 TA 升级」按钮（菜单里「TA 还在用 vX」那一行也能点）：发一条**普通文字消息**（`kind: "text"`），`text` =「我升级到 v<我的版本> 啦，你也点 🍊 →「检查更新…」升级一下吧～」（v0.33 起改成「我升级到 v<我的版本> 啦，你也更新一下吧～」，见第 45 节；文字不是线上约定，收的一方只当普通文字显示），外加**可选字段 `upgradeTo`**（字符串，发送者的版本，如 `"0.15.5"`）。纯加，没有迁移。
 - **老版本**：照常当文字消息显示（气泡 + 来访），`upgradeTo` 留在 `Message.extra` 里原样写回，界面忽略。
 - **新版本（≥ v0.15.5）**：`upgradeTo` 比自己的版本新 → 气泡多一个「一键更新」（走 v0.14 的 `UpdateController`）；不比自己新（已经升过了）/ 解析不了 → 普通文字。
 - 本地键 `upgradePingSent`（第 1 节）：每个自己的版本只叫一次；只在配对模式、对方版本已知且更旧时显示；对方不在线时和普通文字一样排队。
@@ -705,7 +705,7 @@ WebSocket（v0.27 §30，55 秒保活和退避都是网页版自己的代码）�
     的格式不变。
   - 费用：每次发统计多写「这一分钟里出现过的来源」各 1 行（主要是还在走 REST 的旧客户端；几十个来源 → 每天约 1–3 万行，远在
     5000 万行 / 月的含量以内），不多任何 DO 请求。
-  - 日报（`scripts/relay_daily_report.mjs`）多了「最近 7 天」（日活设备、活跃房间、配对、群，表 + 小柱状图）、「本月用量预估」
+  - 日报（`scripts/relay_daily_report.mjs`）多了「升级采用」（读仓库 VERSION + assets/changelog.json：最新版各平台采用率、发布第几天、7 天趋势、≤ 0.25 占比；版本未知不进分母；阈值常量 `LATEST_SHARE_MIN` 30% / `LATEST_SHARE_AFTER_DAYS` 3 天 / `OLD_SHARE_MAX` 15%，超了建议在评论区发升级提醒）、「最近 7 天」（日活设备、活跃房间、配对、群，表 + 小柱状图）、「本月用量预估」
     （最近 7 天里有数据的日子的日均 × 30，对比 Workers Paid 每月 1000 万 Worker 请求、100 万 DO 请求；超出按 list price
     Worker $0.30 / 百万、DO $0.15 / 百万估，常量 `PLAN`，以 Cloudflare 后台为准）、「单台设备的请求量」（超过中位数 10 倍且
     ≥ 1000 次 / 天的来源：客户端版本、每小时、主要在做什么），小工具读取里列出边缘缓存答了多少次。
@@ -968,7 +968,7 @@ WebSocket（v0.27 §30，55 秒保活和退避都是网页版自己的代码）�
     `items[0]` 是主配对；`mode`（`couple` / `friend`）只有网页自己加的配对才存（Mac 的座位决定的不动）。
   - `lulupet.config` **始终等于 `items[0].config`**（单人档案继续是 `{server:"solo", character}`，没有配对）。
   - `lulupet.character`（`lulu` / `lumei`）= 档案的角色，加配对时不再问。
-  - 其余的配对每对一份：`lulupet.pair.<id>.<键>`，键是 `lastReadTs`、`outbox`、`sentKeys`、`answeredReminds`、`seatUnverified`、`push`。
+  - 其余的配对每对一份：`lulupet.pair.<id>.<键>`，键是 `lastReadTs`、`outbox`、`sentKeys`、`answeredReminds`、`seatUnverified`、`push`，以及 `upgradeNoticedFor`、`upgradePingSent`（第 45 节）。
     `lulupet.remindPairs`（「等会儿」的提醒是哪个配对发的）是整个档案一份，删掉或提升主配对时不动；没记下配对、又有 2 个以上配对时不替你回。
     主配对仍用原来不带前缀的 `lulupet.<键>`。眼药水、自定义提醒、`tools/{座位}`、座位让位（造型跟着 Mac）只属于主配对，没有每对一份。
 - **IndexedDB**：主配对的聊天记录仍在 `lulupet`；其余配对每对一个库 `lulupet-pair-<id>`。`lulupet-push` / `keys` 里主配对的记录 id 仍是 `"pair"`
@@ -1009,3 +1009,54 @@ WebSocket（v0.27 §30，55 秒保活和退避都是网页版自己的代码）�
     （标题 / 托盘的数字和那几条系统通知一起消失；重新打开页面时这些消息不会再作为未读重放），宠物身上的气泡照旧留着等你点。
     规则在 `web/js/core/history-view.js`（`historyOnScreen`、`readOnView`）。
 - 测试：`web/tests/pairs.test.mjs`、`pairs-runtime.test.mjs`、`pairs-section.test.mjs`、`multi-pair-app.test.mjs`、`windows-pairs.test.mjs`、`history-view.test.mjs`、`visitor-queue.test.mjs`、`petmode-sheet.test.mjs`；e2e `tools/e2e_multi_pair.mjs`（迁移、三个配对、锁、贴纸进各自的库、提升（旧主配对的记录存档）、删掉的配对再加回来找回记录、降级后的 `lulupet.config`、第二个标签页、清除本机设置、看记录只清正在看的那位的未读）。
+
+## 45. 叫 TA 升级：网页版 / Windows / Linux / 安卓（每个配对各自一份）
+
+Mac 从 v0.11.2 / v0.15.5 起会提示「TA 还在用 vX · 📣 叫 TA 升级」（第 8、14 节）；网页这一份（Windows / Linux / 安卓的壳同一份）现在也有，**线上格式一点没变**。
+
+- **网页 / Windows / Linux / 安卓也写 `app` 了（纯加）**：和 Mac 同一个字段、同一个格式（`"0.33.0"`，不带平台；平台已经在 `client` / `device` 里），
+  值来自 `version.json`（各平台打包时都写成 VERSION）。跟着每次心跳和下线一起写（整对象 PUT 里多一个键），版本还没读到时那次心跳不带，
+  下一次再带——**不额外写**。开发版（`0.0.0-dev`）/ 读不到 → 不写。噜噜中转上它和其它字段一样封在密文里（外层只有 `lastSeen` / `device` / `q` / `n` / `c`），
+  中转规则不用改；自己的 Firebase 对 presence 本来就没有字段限制（Mac 早就写 `app`）。
+  老客户端：Mac（v0.11.2 起）本来就读 TA 的 `app`，读到网页伙伴比自己新会出「TA 已经升级到 vX 啦…点「一键更新」」气泡，比自己旧会出「TA 还在用 vX · 📣 叫 TA 升级」——
+  对网页伙伴和对 Mac 伙伴一样；更老的 Mac 按键取值，忽略不认识的键。v0.25 及以前的网页本来就解析 `app`，只用在「家里的 Mac」那一项，
+  而且排除了 `web-` 设备，所以自己座位上网页写的 `app` 不会被当成 Mac；噜噜中转的「TA 太旧」门槛（0.23.0）比任何会写 `app` 的网页版本都低。
+  于是从这一版起，网页 / Windows 伙伴落后时，Mac 和网页都能看出来并提醒；**这一版之前的网页 / Windows 不写 `app`，仍然看不出来**（当作未知，不提醒）。
+- **怎么知道 TA 的版本**：只看 TA 的 presence `app`（第 1 节）。不写 `app` 的伙伴（旧的网页 / Windows / Linux / 安卓）永远不算「旧」，
+  也不会被提醒；`app` 解析不了（空、`mac b412`、`0.0.0-dev`、四段、字母）或是 `0.0.0`（开发版）都当作未知，不提醒。我自己的版本是 `version.json`
+  （仓库里是 `0.0.0-dev` = 未知，开发时永远不提醒）。比较按数字（`0.32.10` > `0.32.9`），规则和 Mac 的 `AppVersion` 一样，在 `web/js/core/upgrade.js`。
+  顺便：噜噜中转的「TA 需要升级」判断（`hosted.partnerTooOld`）也改成同一个解析，解析不了的 `app` 不再误报（和 Mac `HostedRelay.partnerTooOld` 一致）。
+- **什么时候提示**：某个配对的 TA 在线、TA 的 `app` 比我旧、而且我还没从当前版本叫过 TA 升级时，宠物旁边出一个气泡
+  「<名字>还在用 vX，叫 TA 升级一下吧～」（📣 叫 TA 升级 / 知道啦；极简模式是一张卡片）。**每个 TA 版本只提示一次**：真的显示出来时记下
+  `upgradeNoticedFor` = TA 的版本（排队等着时不记，所以关掉页面不会丢）；TA 换到另一个仍然旧的版本才会再提示一次。宠物藏起来、页面在后台、
+  我开着勿扰或在专注时先不提示，下次读到 TA 的 presence 再看。噜噜中转上 TA 旧到连中转都用不了时只出原来那句「TA 需要升级…」，不叠加。
+  「待设置」里多一项「TA 的版本比你旧」（当前配对），能点「📣 叫 TA 升级」，叫过后移到「已设置」。
+- **发出去的是什么**：和 Mac 完全一样的一条**普通文字消息**（`kind: "text"`），`text` =「我升级到 v<我的版本> 啦，你也更新一下吧～」（Mac 和网页同一句，v0.33 起不再提「点 🍊 →「检查更新…」」：TA 可能在 Mac、Windows / Linux（托盘 🍊 里的「更新到 vX（一键）」）、网页（刷新）或安卓上，各自升级的方法不同），
+  外加可选字段 `upgradeTo` = 我的版本（第 14 节）。每个配对、我的每个版本最多一次（`upgradePingSent` = 我当时的版本；我升级后可以再叫一次）。
+  老版本照常当文字显示，`upgradeTo` 留在 `extra` 里原样写回。没有新的消息种类，不需要迁移。
+- **存储**：`upgradeNoticedFor`、`upgradePingSent` 是每个配对一份的键（第 44 节：主配对 `lulupet.<键>`，其余 `lulupet.pair.<id>.<键>`），删除 / 提升配对时跟着走。
+  旧版不认识这两个键，降级不受影响。
+- 测试：`web/tests/upgrade.test.mjs`、`net.channel.test.mjs`（心跳 / 下线带 `app`，开发版不带，不多写）、`LuluCoreTests`（Mac 读网页伙伴的 `app` 并照常提醒）；端到端 `tools/e2e_upgrade_nudge.mjs`（本地中转，旧版本的网页伙伴真的发布自己的版本：提示只出现一次，重新加载后不再出现，📣 发出 Mac 同款消息）。
+- 注意：网页 / Windows / Linux / 安卓收到 📣 时只当普通文字显示，不带 Mac 那样的「一键更新」按钮（`upgradeTo` 留在 `extra` 里）。
+
+## 46. 网页版部署打包 + 缓存（只改部署出去的网页，线上格式不变）
+
+国内打开 app.richzlulupet.com 很慢：源码是 ~140 个 ES 模块，浏览器一层层 import 发现，每层一个 ~300 ms 的往返；而且除 `assets/` 外全是 `no-cache`，回访也要逐个重新验证。
+
+- **打包**：`scripts/lib/web_build.sh` 的 `web_bundle`（`scripts/lib/web_bundle.mjs`，esbuild，版本钉在 `relay/package.json`，缺了会在 `relay/` 里 `npm ci`）。
+  `deploy_web.sh` 和 `deploy_web_public.sh` 都在 `web_stage` 之后调用（公开版在改写 `js/site.js` 之后）。每个 HTML 页面一个压缩的 JS（不拆分，懒加载的部分照样懒执行），
+  CSS、`js/ui/world/world.css`、tick worker、HTML 里直接用的图标都复制成带内容 hash 的文件，全部在 `build/`；`index.html` / `help.html` / `sw.js` 的预缓存列表 / JS 里的 `"css/x.css"` 都改指向它们。
+  `import.meta.url` 在打包时改写成「原模块自己的地址」，所以 `sw.js` 的地址和 scope、`version.json`、`assets/`、图标都和以前一样。没打包的 `js/`、`css/` 仍然部署（没人加载，留着无害）。
+- **缓存**：`build/` 和 `assets/`（`assets/manifest.json` 除外）`public, max-age=31536000, immutable`；其余（HTML、`sw.js`、`version.json`、manifest、`icons/`）`no-cache`。
+  Cloudflare 用 `_headers`，Firebase 用生成的 `firebase.json`。
+- **Service worker**：所有 `build/` 请求都 cache-first，放在自己的缓存 `lulupet-build`（没命中就正常请求，可以用浏览器的 HTTP 缓存）；`sw.js` 里的 `BUILD_FILES` 由打包填写，所以每次打包 `sw.js` 都会变、浏览器会装新的。
+  安装时把 `BUILD_FILES` 全部预缓存，`index.html` 或任何一个 `build/` 文件拿不到 → 安装失败，旧 worker 继续用、什么都不删。激活时**保留这一版和上一版**的文件（记录在缓存里的 `build/.generations`），更早的删掉：
+  部署前开着的标签页之后再开桌宠小窗 / PiP、加载 world.css、起 tick worker，仍然从缓存拿到旧文件名的文件（服务器上已经没有了）。壳缓存升到 `lulupet-shell-v3`，v2（以前缓存的 ~140 个模块）激活时删除。源码里 `BUILD_FILES = []`（没打包时不预缓存、不清理）。
+- **找不到 bundle 时自救**：`index.html` 多一个不带 hash 的 `js/boot.js`（async，外部文件，CSP 允许）；`app.js` 第一句设 `window.__luluBooted`。`load` 时没设上或有样式表没加载 → 刷新一次（sessionStorage 记时间，一分钟内最多一次，不会循环），拿到最新的 HTML。
+  Windows / 安卓按 `<script type="module" src="js/app.js">` 这一行注入，不受影响。
+- **老页面 / 老 service worker**：HTML 一直是 network-first + `no-cache`，部署后第一次打开就拿到新 HTML 和新文件名，不会卡在旧 bundle 上。
+- **Windows / Linux / 安卓不受影响**：它们打包的是没打包的 `web/`（overrides 按模块替换），不经过 `web_bundle`。
+- **怎么量**：`node tools/measure_web_load.mjs`（HTTP/2 + 每个请求 300 ms + 1.5 Mbit/s 共享带宽，首次 / 回访）；e2e 用 `LULU_WEB_BUILD=1` 跑打包后的版本（`tools/web_build_dir.mjs`）。
+  测量：首次打开 142 个请求 / 480 KB / 4.0 s → 11 个请求 / 273 KB / 2.4 s（之后 service worker 预缓存其余 `build/`，共 26 个 / 335 KB）；回访 141 个 304 / 2.3 s → 4 个 304（含 `js/boot.js`）/ 0.7 s。
+- 测试：`web/tests/bundle.test.mjs`（没有 esbuild 时跳过打包那一项）、`web/tests/sw-build.test.mjs`（预缓存失败、两代保留、v2 清理）；
+  `node tools/e2e_web_deploy.mjs`：开着 A 的标签页时换成 B，旧标签页照样拿到 A 的 css / worker；过时的 HTML 自己刷新一次。

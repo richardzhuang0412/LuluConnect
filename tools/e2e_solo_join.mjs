@@ -18,6 +18,7 @@
 //
 // v0.27 sockets (relay only): LULU_E2E_SOCKET=ws (default: every client on one WebSocket per room), fallback (the relay
 // refuses sockets, `--no-ws`: everyone on REST + SSE), mixed (some clients talk like pre-v0.27 ones: the web tab has no WebSocket).
+// LULU_WEB_BUILD=1 serves the deployed form (web_stage + esbuild bundles, tools/web_build_dir.mjs) instead of web/.
 // LULU_E2E_PORT_BASE moves the ports (default 18821, +2, +4). The relay's counters (HTTP requests, socket upgrades,
 // frames) are checked at the end.
 import { spawn, execFileSync } from "node:child_process";
@@ -27,6 +28,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir, homedir } from "node:os";
 import { join, normalize, extname, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { webDir } from "./web_build_dir.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BACKEND = process.argv[2] === "firebase" ? "firebase" : "relay";
@@ -112,11 +114,13 @@ async function startBackend() {
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav" };
+let WEB;   // web/, or with LULU_WEB_BUILD=1 the bundled deploy form (tools/web_build_dir.mjs)
 async function startSite() {
+  WEB = await webDir(work);
   site = http.createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     const bridge = path.startsWith("/desktop-bridge/");   // as windows/main.js serves it (the 客厅 window page)
-    const base = bridge ? join(ROOT, "windows/renderer") : join(ROOT, "web");
+    const base = bridge ? join(ROOT, "windows/renderer") : WEB;
     const file = normalize(join(base, bridge ? path.slice("/desktop-bridge/".length) : path === "/" ? "index.html" : path));
     if (!file.startsWith(base)) { res.writeHead(403).end(); return; }
     readFile(file).then((b) => { res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }); res.end(b); }, () => res.writeHead(404).end());

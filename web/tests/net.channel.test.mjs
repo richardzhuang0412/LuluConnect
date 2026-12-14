@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createChannel } from "../js/net/channel.js";
+import { createChannel, setAppVersion } from "../js/net/channel.js";
 import { createMemoryStore } from "../js/net/store.js";
 import { lockNameFor } from "../js/core/pairs.js";
 import {
@@ -322,7 +322,7 @@ test("seat yield: my Mac online → no heartbeat; Mac signs off → web heartbea
   assert.equal(p.character, "lulu");
   assert.equal(p.outfit, "bear");
   assert.deepEqual(p.place, mac.place);
-  assert.equal(p.app, undefined, "web never writes app");
+  assert.equal(p.app, undefined, "no app while my version is unknown (§45)");
   assert.ok(p.lastSeen > 0);
   await waitFor(() => log.of("mySeat").some((s) => s.yielding === false), { what: "mySeat yielding=false" });
 
@@ -339,6 +339,28 @@ test("seat yield: my Mac online → no heartbeat; Mac signs off → web heartbea
   assert.equal(beats().at(-1).keepalive, true);
   await sleep(500);
   assert.equal((await r.get("presence/lulu")).lastSeen, 0, "no heartbeat after sign-off");
+});
+
+test("§45: my version rides in presence `app` (Mac format) on heartbeats and the sign-off; dev / unknown → none", async () => {
+  try {
+    for (const [v, want] of [["0.33.0", "0.33.0"], ["v0.33", "0.33.0"], ["0.0.0-dev", undefined], ["0.0.0", undefined], [null, undefined]]) {
+      setAppVersion(v);
+      const f = faultyFetch();
+      const { ch, r } = make({ fetch: f });
+      await ch.start();
+      const beats = () => f.calls.filter((c) => c.method === "PUT" && c.url.includes("/presence/lulu.json"));
+      await waitFor(() => beats().length >= 1, { what: "a heartbeat" });
+      const p = await r.get("presence/lulu");
+      assert.equal(p.app, want, `heartbeat with version ${v}`);
+      assert.equal(p.client, "web");
+      const n = beats().length;
+      await sleep(250);
+      assert.ok(beats().length - n <= 1, "no extra writes for app");
+      assert.equal(await ch.signOff(), true);
+      assert.equal((await r.get("presence/lulu")).app, want, `sign-off with version ${v}`);
+      ch.stop();
+    }
+  } finally { setAppVersion(null); }
 });
 
 test("seat yield: another web device or a stale Mac on my seat → heartbeat", async () => {

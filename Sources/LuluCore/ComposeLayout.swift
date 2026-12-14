@@ -47,6 +47,15 @@ public enum ComposeLayout {
     public static func historyTitle(name: String) -> String {
         name.count <= historyTitleNameMax ? "\(name)的记录" : name
     }
+    /// 「记录」's title tooltip: always the whole 「<name>的记录」, whatever the header could show.
+    public static func historyTitleHelp(name: String) -> String { "\(name)的记录" }
+
+    /// The header title is 13 pt bold. A title too long for its room (a long name) first shrinks, but never below
+    /// `titleMinFontSize` (12 pt: still a size step above the 11 pt pills), then is cut in the middle (「小可爱…宝贝」, so
+    /// both ends of a name stay readable); its tooltip has the whole title.
+    public static let titleFontSize: CGFloat = 13
+    public static let titleMinFontSize: CGFloat = 12
+    public static var titleMinScale: CGFloat { titleMinFontSize / titleFontSize }
     /// Its tooltip and accessibility label.
     public static func settingsPillHelp(dirty: Bool) -> String { dirty ? "设置 · 有改动还没保存（保存后才会自动收起）" : "设置" }
 

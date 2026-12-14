@@ -31,6 +31,11 @@ func runComposeLayoutTests() {
     check(ComposeLayout.historyTitle(name: "噜妹") == "噜妹的记录" && ComposeLayout.historyTitle(name: "小可爱") == "小可爱的记录"
           && ComposeLayout.historyTitle(name: "小可爱呀") == "小可爱呀" && ComposeLayout.historyTitle(name: "") == "的记录",
           "compose layout: 记录's title is 「<name>的记录」 up to 3 characters, else the name alone")
+    check(ComposeLayout.historyTitleHelp(name: "小可爱呀宝贝") == "小可爱呀宝贝的记录" && ComposeLayout.historyTitleHelp(name: "噜妹") == "噜妹的记录",
+          "compose layout: 记录's title tooltip is always the whole 「<name>的记录」")
+    check(ComposeLayout.titleFontSize == 13 && ComposeLayout.titleMinFontSize == 12 && ComposeLayout.titleMinFontSize > ComposeLayout.pillFontSize
+          && abs(ComposeLayout.titleMinScale * ComposeLayout.titleFontSize - 12) < 0.001,
+          "compose layout: a long title shrinks to 12 pt at most (above the 11 pt pills), then is cut")
     check(ComposeLayout.maxSettingsHeight(visibleHeight: 900) == 630 && ComposeLayout.maxSettingsHeight(visibleHeight: 500) == 320, "compose layout: settings height cap")
 }
 

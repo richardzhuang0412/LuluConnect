@@ -46,12 +46,12 @@ final class ComposeWindow: NSPanel {
     private(set) var isPinned = false
     private(set) var currentTab: Tab = .compose
     var isShowingHistoryChat: Bool { isVisible && currentTab == .history }
-    /// The header title may shrink this far before it is truncated.
-    static let titleMinScale: CGFloat = 0.8
-    /// Hidden hooks: the header title is shown whole (at full size or shrunk at most to `titleMinScale`), and its laid-out
-    /// and natural widths.
+    /// The header title's widths are measured for the hidden hooks only (`--pair-control`), never in a normal session.
+    nonisolated static let measuresTitle = DemoHooks.pairControl != nil
+    /// Hidden hooks: the header title is shown whole (at full size or shrunk at most to `ComposeLayout.titleMinScale`,
+    /// not cut), and its laid-out and natural widths.
     var headerTitleWhole: Bool {
-        tabState.titleIdealWidth > 0 && tabState.titleWidth >= tabState.titleIdealWidth * Self.titleMinScale - 0.5
+        tabState.titleIdealWidth > 0 && tabState.titleWidth >= tabState.titleIdealWidth * ComposeLayout.titleMinScale - 0.5
     }
     var headerTitleWidths: [Double] { [Double(tabState.titleWidth), Double(tabState.titleIdealWidth)] }
 
@@ -438,9 +438,27 @@ final class ComposeTabState: ObservableObject {
     @Published var hasSettings = false
     /// Its draft has unsaved edits (the 「设置」 pill shows a dot).
     @Published var settingsDirty = false
-    /// Hidden hooks: the header title's laid-out width and the width it needs (less = truncated or squeezed). Not published.
+    /// Hidden hooks (`ComposeWindow.measuresTitle`): the header title's laid-out width and the width it needs (less =
+    /// cut or shrunk). Not published.
     var titleWidth: CGFloat = 0
     var titleIdealWidth: CGFloat = 0
+}
+
+/// Hidden hooks only (`ComposeWindow.measuresTitle`): reports the header title's laid-out and natural widths.
+private struct TitleMeasure: ViewModifier {
+    let title: String
+    let font: Font
+    let state: ComposeTabState
+
+    func body(content: Content) -> some View {
+        if ComposeWindow.measuresTitle {
+            content
+                .reportWidth { [state] in state.titleWidth = $0 }
+                .background(Text(title).font(font).fixedSize().hidden().reportWidth { [state] in state.titleIdealWidth = $0 })
+        } else {
+            content
+        }
+    }
 }
 
 private extension View {
@@ -488,12 +506,16 @@ private struct ComposeView: View {
     @State var text: String
     @State private var pinned = false
     @FocusState private var focused: Bool
+    /// 记录's chat field has the keyboard / had it when another person was picked on the switcher (the new pane's
+    /// field takes it back).
+    @State private var chatFocused = false
+    @State private var chatFocusAfterSwitch = false
 
     private var currentTab: ComposeWindow.Tab { tabState.tab }
     private var onSettings: Bool { currentTab == .settings }
 
     private static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
-    private static let titleFont = Font.system(size: 13, weight: .bold, design: .rounded)
+    private static let titleFont = Font.system(size: ComposeLayout.titleFontSize, weight: .bold, design: .rounded)
     private static let cream = Color(red: 1.0, green: 0.97, blue: 0.93)
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -508,6 +530,11 @@ private struct ComposeView: View {
         }
     }
 
+    /// The title's tooltip: the whole title (a long name may be cut in the header).
+    private var titleHelp: String {
+        currentTab == .history && !solo ? ComposeLayout.historyTitleHelp(name: history.viewedName) : title
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -515,10 +542,10 @@ private struct ComposeView: View {
                     .font(Self.titleFont)
                     .foregroundStyle(Self.accent)
                     .lineLimit(1)
-                    .minimumScaleFactor(ComposeWindow.titleMinScale)
-                    .reportWidth { [tabState] in tabState.titleWidth = $0 }
-                    .background(Text(title).font(Self.titleFont).fixedSize().hidden()
-                        .reportWidth { [tabState] in tabState.titleIdealWidth = $0 })
+                    .minimumScaleFactor(ComposeLayout.titleMinScale)   // never below 12 pt
+                    .truncationMode(.middle)                           // then cut in the middle, the tooltip has it all
+                    .help(titleHelp)
+                    .modifier(TitleMeasure(title: title, font: Self.titleFont, state: tabState))
                     .layoutPriority(-1)
                 Spacer(minLength: 0)   // the HStack spacing keeps 12 pt between the title and the pills
                 if tabs.count > 1 { tabPicker }
@@ -551,7 +578,10 @@ private struct ComposeView: View {
                 } else if currentTab == .history, let model = history.model {
                     VStack(alignment: .leading, spacing: 8) {
                         if !history.rows.isEmpty {
-                            HistorySwitcherBar(rows: history.rows, selected: history.viewed) { history.select($0) }
+                            HistorySwitcherBar(rows: history.rows, selected: history.viewed) { id in
+                                chatFocusAfterSwitch = chatFocused   // typing to one person, then picking another: keep typing
+                                history.select(id)
+                            }
                         }
                         HistoryPane(
                             model: model,
@@ -559,7 +589,12 @@ private struct ComposeView: View {
                             caption: history.rows.isEmpty ? nil : "发给\(history.viewedName)",
                             onSendText: onSendChatText,
                             onSendSticker: onSendChatSticker,
-                            onSendHeart: onSendChatHeart
+                            onSendHeart: onSendChatHeart,
+                            focusChat: chatFocusAfterSwitch,
+                            onChatFocus: { f in
+                                chatFocused = f
+                                if f { chatFocusAfterSwitch = false }   // taken back: a later 记录 opens as before
+                            }
                         )
                         .id(history.viewed)   // another pair: a fresh pane (its own load, scroll and draft)
                     }

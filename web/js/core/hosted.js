@@ -2,6 +2,7 @@
 // (push hint `p` on messages, `lastSeen` / `device` / `q` on presence). Pure; crypto lives in e2e.js.
 
 import { reminderKind, decodeReply } from "./remind.js";
+import { parseAppVersion, compareVersions } from "./upgrade.js";
 
 /**
  * The relay's address (噜噜中转 on the owner's Cloudflare account). Changing it means changing this constant and the
@@ -38,9 +39,9 @@ export function relayURLFrom(storage) {
 export const relayIsPlaceholder = (url) => /\.invalid$/.test(new URL(url).hostname);
 
 /**
- * Lowest app version (Mac `app` in presence) that speaks the current hosted protocol (DESIGN §8.4). A partner Mac
- * below it → 「TA 需要升级才能继续用噜噜中转」. Web clients don't write `app` (they are always the latest), so a
- * presence without `app` never warns.
+ * Lowest app version (presence `app`) that speaks the current hosted protocol (DESIGN §8.4). A partner below it →
+ * 「TA 需要升级才能继续用噜噜中转」. Web clients write `app` only since §45 (always above this), so a presence without
+ * `app` never warns.
  */
 export const HOSTED_MIN_APP = "0.23.0";
 
@@ -50,8 +51,11 @@ export function versionLess(a, b) {
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
   return false;
 }
-export const partnerTooOld = (presence, min = HOSTED_MIN_APP) =>
-  typeof presence?.app === "string" && presence.app !== "" && versionLess(presence.app, min);
+/** Mac HostedRelay.partnerTooOld: an `app` that does not parse as a version ("mac b412", "0.0.0", junk) never warns. */
+export function partnerTooOld(presence, min = HOSTED_MIN_APP) {
+  const v = parseAppVersion(presence?.app), m = parseAppVersion(min);
+  return !!(v && m && compareVersions(v, m) < 0);
+}
 
 /**
  * Push hint `p` (DESIGN §2.3), same split as functions/src/rules.js messagePush: "m" text / sticker / poke / visit,

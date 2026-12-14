@@ -28,7 +28,8 @@ every "open Settings" entry opens that tab (in place when the panel is open), un
 switch, hiding the pet moves 设置 to the window (draft kept) and the panel takes it back, fullscreen auto-hide (hook
 `fullscreen`) never pops the window (clean: closes; unsaved: parked, nothing reopens by itself, the next panel adopts it); the header title
 beside the 传话 | 记录 | 小工具 | 设置 pills is never truncated on any tab (1 / 2 pairs, clean / unsaved; --shots
-`header-*.png`); recording a shortcut and
+`header-*.png`), and a long name in 记录's is cut in the middle, never squeezed below 12 pt (step 7c); a refused 保存
+keeps the edit unsaved and 设置 open (hook `panel edit taken`); recording a shortcut and
 leaving / closing 设置 re-registers the hotkeys; 解除 closes it (step 8). --shots `settings-pairs.png` is the panel.
 Hook `visits maxwait` (step 7d): another pair's message waits while a visitor is on the desk and walks in with its own
 visitor after it leaves (the reply goes back to it); a wait past maxwait goes to the home pet on time, while the first
@@ -354,6 +355,17 @@ try:
     time.sleep(0.5)
     ok(panel(A)["settingsDirty"] is False, f"settings: …and clean again ({panel(A)})")
     cmd(A, "seatconfirm cancel")
+    # a refused 保存 (the code is already another pair's) keeps the edit unsaved and 设置 open
+    nrefused = log_of(A).count("re-pairing refused")
+    ok(cmd(A, "panel edit taken 1").get("ok") and wait(lambda: panel(A)["settingsDirty"] is True, timeout=5),
+       f"settings: 通用's code edited to pair 1's ({panel(A)})")
+    ok(cmd(A, "panel save").get("ok") and wait(lambda: log_of(A).count("re-pairing refused") == nrefused + 1, timeout=5),
+       "settings: 保存 is refused (the code is another pair's)")
+    time.sleep(0.5)
+    ok(panel(A)["open"] and panel(A)["tab"] == "settings" and panel(A)["settingsDirty"] is True and len(state(A)["pairs"]) == 2,
+       f"settings: after the refused 保存 设置 stays open with the edit unsaved, both pairs kept ({panel(A)})")
+    cmd(A, "settings close")
+    ok(wait(lambda: not panel(A)["open"], timeout=5), "settings: closed (the refused edit is dropped)")
     # recording a shortcut releases the hotkeys; leaving the tab or closing 设置 registers them again
     ok(state(A)["hotkeysRegistered"] is True, "settings: hotkeys registered before recording")
     ok(cmd(A, "settings record").get("ok") and state(A)["hotkeysRegistered"] is False, "settings: recording a shortcut releases the hotkeys")
@@ -467,9 +479,21 @@ try:
        f"A received B's poke from pair 0 (not current) as 噜妹 ({received(A)[-1:]})")
 
     # --- Step 7b: an explicit send with 2 pairs asks who (the recipient picker) ---
+    def quiet(label):
+        """A's desk is quiet and stays so: no visitor, the pet home, no partner message held back for a card (it would
+        walk in later, in the middle of the next step). Bubbles are read on the way, so a visitor leaves after its
+        short dwell instead of waiting out its 45 s stay (the old flake: B's poke held for the trip card walked in with
+        an unread card right after 选人 and stayed ~53 s of the 60)."""
+        def calm():
+            cmd(A, "ack")
+            s = state(A)
+            return s.get("visitor") == "absent" and s.get("home") == "home" and s.get("awayQueued") == 0
+        ok(wait(calm, timeout=60, step=1),
+           f"{label} (visitor {state(A).get('visitor')}, home {state(A).get('home')}, tripPair {state(A).get('tripPair')}, awayQueued {state(A).get('awayQueued')})")
+
     cmd(A, "ack")
-    cmd(A, "current 0")
-    ok(wait(lambda: state(A).get("visitor") == "absent" and state(A).get("home") == "home", timeout=40), "A's desk is quiet again")
+    cmd(A, "current 0")   # A's pet was still out at Bo's: the switch ends the trip, B's poke meanwhile walks in on a card now
+    quiet("A's desk is quiet again")
     nb, nc = len(received(B)), len(received(C))
     r = cmd(A, "explicit poke")
     ok(r.get("ok") and r.get("picker") is True, f"explicit poke opens the picker ({r})")
@@ -489,10 +513,6 @@ try:
     time.sleep(3)
     ok(len(received(B)) == nb and len(received(C)) == nc, "esc sends nothing (B and C received nothing new)")
     ok("picker: heart, 2 rows, preselected 0" in log_of(A) and "picker: cancelled" in log_of(A), "log: picker opened and cancelled")
-
-    def quiet(label):
-        ok(wait(lambda: state(A).get("visitor") == "absent" and state(A).get("home") == "home", timeout=60),
-           f"{label} (visitor {state(A).get('visitor')}, home {state(A).get('home')}, tripPair {state(A).get('tripPair')})")
 
     # 1. text: ↓ selects 小C, Enter sends; a second Enter sends nothing more
     nb, nc = len(received(B)), len(received(C))
@@ -678,6 +698,18 @@ try:
     time.sleep(3); ok(len(received(C)) == nc, "C received nothing (the chat bar follows the viewed pair)")
     ok(cmd(A, "historycard 0,0").get("ok") and state(A).get("compose", {}).get("viewed") == 0 and state(A).get("current") == 1, "a card of B's messages opens B's 记录")
     ok(cmd(A, "historycard 0,1").get("ok") and state(A).get("compose", {}).get("viewed") == 1, "a mixed card opens the current pair's 记录")
+    # a long name in 记录's header: 4 characters at full size; 6 no longer fit, so they are cut in the middle rather
+    # than squeezed below 12 pt (the old rule shrank them to 10.4 pt); the switcher row shows the name whole
+    for name, whole in (("小可爱呀", True), ("小可爱呀宝贝", False)):
+        cmd(A, "alias 1 " + name)
+        ok(wait(lambda: pairs(A)[1]["name"] == name, timeout=5) and cmd(A, "history pick 1").get("ok"), f"pair 1 is now {name}, viewed")
+        time.sleep(0.6)
+        c = panel(A)
+        w = c.get("titleWidths") or [0, 0]
+        ok(c.get("viewed") == 1 and c.get("titleWhole") is whole and (w[0] >= w[1] - 0.5 if whole else w[0] < w[1] * 12 / 13 - 0.5),
+           f"记录's title for {name}: {'whole at full size' if whole else 'cut, not squeezed'} (shown / natural width {w})")
+    cmd(A, "alias 1 小C")
+    ok(wait(lambda: pairs(A)[1]["name"] == "小C", timeout=5), "pair 1 is 小C again")
     cmd(A, "panel close")
     cmd(A, "ack")
     cmd(A, "current 0")

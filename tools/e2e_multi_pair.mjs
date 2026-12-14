@@ -46,6 +46,7 @@
 //   10 no page errors; no console line on any page contains either code (stored or display form)
 //
 // Needs Playwright (playwright-core from the npx cache, or PW=<dir>) and a Chromium headless shell (SHELL_BIN=<path>).
+// LULU_WEB_BUILD=1 serves the deployed form (web_stage + esbuild bundles, tools/web_build_dir.mjs) instead of web/.
 // Relay only (relay/node/server.mjs --mode hosted, temp sqlite). LULU_E2E_PORT_BASE moves the ports (default 18831:
 // relay = base, site = base + 4; never 18765). Processes, browsers and the temp dir are removed on exit.
 import { spawn } from "node:child_process";
@@ -55,6 +56,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs
 import { tmpdir, homedir } from "node:os";
 import { join, normalize, extname, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { webDir } from "./web_build_dir.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -130,10 +132,12 @@ async function startRelay() {
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav" };
+let WEB;   // web/, or with LULU_WEB_BUILD=1 the bundled deploy form (tools/web_build_dir.mjs)
 async function startSite() {
+  WEB = await webDir(work);
   site = http.createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    const base = join(ROOT, "web");
+    const base = WEB;
     const file = normalize(join(base, path === "/" ? "index.html" : path));
     if (!file.startsWith(base)) { res.writeHead(403).end(); return; }
     readFile(file).then((b) => { res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }); res.end(b); }, () => res.writeHead(404).end());

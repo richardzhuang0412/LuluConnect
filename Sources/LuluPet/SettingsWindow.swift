@@ -36,8 +36,9 @@ final class SettingsWindow: NSWindow {
         var previewSound: () -> Void
         /// v0.10 小工具 page (applies immediately); nil hides the page.
         var tools: PersonalToolsController.SettingsAccess? = nil
-        /// v0.11: the 模式 / 角色 picker changed: re-apply at once (only called with a complete config).
-        var applyMode: (AppConfig) -> Void = { _ in }
+        /// v0.11: the 模式 / 角色 picker changed: re-apply at once (only called with a complete config). False = the
+        /// app refused it (nothing saved: the draft stays unsaved).
+        var applyMode: (AppConfig) -> Bool = { _ in true }
         /// v0.11 couple: 我的角色 moves the seat; ask before doing it (false = keep the old character).
         var confirmSeatMove: (PetCharacter) -> Bool = { _ in true }
         /// v0.12 「我的城市」 (applies immediately); nil hides the row.

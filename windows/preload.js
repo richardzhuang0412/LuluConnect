@@ -36,6 +36,10 @@ contextBridge.exposeInMainWorld("luluDesktop", {
   getWorkAreaSync() {
     return ipcRenderer.sendSync("desktop:getWorkAreaSync");
   },
+  // 让刚写的 localStorage 马上落盘（不然 Chromium 要攒几秒到一分钟，注销时可能丢）
+  flushStorage() {
+    ipcRenderer.send("desktop:flushStorage");
+  },
 
   // 弹出 Windows 原生右键菜单（不受 220x250 桌宠小窗裁切）
   popupMenu(items, pos) {

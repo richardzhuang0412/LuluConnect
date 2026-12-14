@@ -49,10 +49,13 @@ import { pairsSection, deleteOurRelayData } from "./ui/pairs-section.js";
 import * as notify from "./ui/notify.js";
 import { stopPairPush } from "./ui/push-section.js";
 import { watchVersion } from "./ui/version.js";
+import { createUpgradeNudge, PING_BUTTON } from "./ui/upgrade-nudge.js";
 import { setClientVersion } from "./net/relay-socket.js";
+import { setAppVersion } from "./net/channel.js";
 import { minimalPrefs, finePointer, switchMode, setFavicon } from "./ui/minimal/mode.js";
 import { useMinimal, shouldOffer, titleText } from "./ui/minimal/logic.js";
 import { modeSection } from "./ui/minimal/settings-section.js";
+window.__luluBooted = true;   // js/boot.js: the module graph loaded (no reload needed)
 
 const view = {
   setup: $("#setup-view"),
@@ -85,7 +88,7 @@ async function main() {
   watchInput(document);
   notify.registerSW();
   watchVersion({
-    onVersion: (v) => { version = v; setClientVersion(v); },   // §38: the socket says web-<version>
+    onVersion: (v) => { version = v; setClientVersion(v); setAppVersion(v); },   // §38: the socket says web-<version>; §45: presence `app`
     onUpdate: () => {
       setChildren(view.update, "网页版有更新 · ", h("button.link", { type: "button", onclick: () => location.reload() }, "刷新"));
       view.update.hidden = false;
@@ -357,7 +360,8 @@ async function run(config, booted) {
 
   // ---- 待设置 ----
   let todoCount = 0;
-  const todoCtx = { macApp: () => (typeof state.mine?.app === "string" && !String(state.mine?.device ?? "").startsWith("web-") ? state.mine.app : null) };
+  const todoCtx = { macApp: () => (typeof state.mine?.app === "string" && !String(state.mine?.device ?? "").startsWith("web-") ? state.mine.app : null),
+    partnerUpgrade: () => upgradeTodo(cur()) };
   const setTodoCount = (n) => { todoCount = n; };
   const countTodos = () => setupTodos(todoCtx).then((t) => setTodoCount(t.length));
 
@@ -659,6 +663,7 @@ async function run(config, booted) {
     else if (partial.kind === "sticker") msg = build.sticker(partial.stickerId, partial.label, seat);
     else if (partial.kind === "poke") msg = build.poke(seat);
     else if (partial.kind === "visit") msg = build.visit(seat);
+    if (msg && partial.extra) msg.extra = { ...partial.extra };   // 叫 TA 升级: `upgradeTo` (an additive field, §14)
     else if (partial.kind === "remind") msg = build.remind(partial.remind, seat);
     if (!msg) return;
     // Like the Mac's dispatchSend: the world decides the trip (deliver / bounce / meeting / cooldown) and sets
@@ -698,6 +703,21 @@ async function run(config, booted) {
     else if (pf) toast(V.FOCUS_BOUNCE_LINE, 3000);
     else if (!st.online) toast(V.OFFLINE_QUEUED_LINE, 3000);
     else toast(partial.kind === "poke" ? "❤️ 送出去啦" : "发出去啦 ✓", 2000);
+  }
+
+  // ---- 叫 TA 升级 (ui/upgrade-nudge.js): per pair, once per TA version, beside the pet ----
+  const upgrade = createUpgradeNudge({
+    mine: () => version,
+    show: ({ pair, line, onShown }) => world.bubble({ header: pair.name(), line, tag: "upgrade-" + pair.id, sound: null, onShown,
+      buttons: [{ title: PING_BUTTON, primary: true }, { title: "知道啦" }] }),
+    send: (partial, pair) => send(partial, pair),
+    quiet: () => !worldVisible() || dnd.isOn() || pomodoro.focusing(),
+    toast,
+  });
+  let upgradeTodoKey = "null";
+  function upgradeTodo(pair) {
+    const s = pair && !solo ? upgrade.status(pair) : null;
+    return s && { ...s, ping: () => { upgrade.ping(pair); countTodos(); } };
   }
 
   // ---- 发给谁？ (multi-pair phase 2): every explicit send (传话, stickers, ❤️, 喝水 / 动动, 去找TA; the tray too) ----
@@ -1140,6 +1160,11 @@ async function run(config, booted) {
     blindSeatOf(pair).partner(presence);
     noteHostedPartner(pair.config, presence);   // 噜噜中转: TA's Mac too old for the hosted protocol → one toast
     st.online = !!online;
+    upgrade.check(pair);   // TA's Mac older than mine → 「叫 TA 升级」 once per TA version
+    if (pair === cur()) {   // 待设置's 「TA 的版本比你旧」 follows
+      const k = JSON.stringify(upgrade.status(pair));
+      if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
+    }
     const cameOnline = st.wasOnline === false && st.online;
     st.wasOnline = st.online;
     if (pair === cur()) {   // per pair: switching pairs never cheers

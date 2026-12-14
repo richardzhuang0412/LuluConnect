@@ -203,6 +203,10 @@ struct HistoryPane: View {
     var onSendText: ((String) -> Void)? = nil
     var onSendSticker: ((String) -> Void)? = nil
     var onSendHeart: (() -> Void)? = nil
+    /// The chat field takes the keyboard when the pane appears (another pair picked while typing in the old one).
+    var focusChat = false
+    /// The chat field gained / lost the keyboard.
+    var onChatFocus: ((Bool) -> Void)? = nil
 
     @State private var draft = ""
     @State private var showStickers = false
@@ -219,7 +223,11 @@ struct HistoryPane: View {
             list
             if onSendText != nil { chatBar }
         }
-        .onAppear { model.loadIfNeeded() }
+        .onAppear {
+            model.loadIfNeeded()
+            if focusChat, onSendText != nil { inputFocused = true }
+        }
+        .onChange(of: inputFocused) { _, f in onChatFocus?(f) }
     }
 
     private var chatBar: some View {

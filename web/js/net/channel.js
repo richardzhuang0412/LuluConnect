@@ -22,6 +22,7 @@ import { PresenceStream } from "./presence-stream.js";
 import { createScheduler } from "./scheduler.js";
 import { afterHold, RetryBackoff } from "../core/retry.js";
 import { classifyLink } from "../core/link.js";
+import { parseAppVersion } from "../core/upgrade.js";
 
 export const LOCK_NAME = "lulupet-channel";
 const MAX_FAILED_KEPT = 200;   // OutboxStore.maxFailedKept
@@ -770,9 +771,16 @@ export class Channel extends EventTarget {
   }
 }
 
+// §45: my app version in presence `app` (the Mac's field and format, "0.33.0"), on every heartbeat and the sign-off
+// like the Mac (no extra writes: it rides on the next one once known). Unknown / dev ("0.0.0-dev") → not written.
+let publishedApp = null;
+/** version.json's version (app.js onVersion); null or unparseable → `app` is not written. */
+export function setAppVersion(v) { publishedApp = parseAppVersion(v)?.join(".") ?? null; }
+const withApp = (body) => (publishedApp ? { ...body, app: publishedApp } : body);
+
 // W1 presence.js v2 bodies: heartbeatPayload(identity, now, {dnd?, focus?, pose}) / signOffPayload(identity, {dnd?}).
-const heartbeatBody = (identity, now, extras) => heartbeatPayload(identity, now, extras);
-const signOffBody = (identity, extras) => signOffPayload(identity, extras);
+const heartbeatBody = (identity, now, extras) => withApp(heartbeatPayload(identity, now, extras));
+const signOffBody = (identity, extras) => withApp(signOffPayload(identity, extras));
 
 /*
  * EVENT SHAPES (event.detail). `Msg` = W1's decodeChild() result: {id, from, kind, ts, text?, stickerId?, remind?,

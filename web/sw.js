@@ -3,6 +3,13 @@
 //   cache when offline. The shell is also pre-cached on install so the installed app opens offline.
 // - Everything else under assets/ (sprites, stickers, sounds — manifest v2 file names carry a content hash): cache
 //   first, kept forever. Files that a newer assets/manifest.json no longer names are dropped on the next activate.
+// - build/ (deployed copies only, scripts/lib/web_bundle.mjs): the content-hashed JS bundles / CSS / icons. Every
+//   build/ request is cache first in their own cache (a miss goes to the network, HTTP cache allowed: the names never
+//   change content). BUILD_FILES (filled in by the bundler, so sw.js changes with every build) is this build's list:
+//   install pre-caches all of it (and fails — so nothing is activated or pruned — when it or index.html can't be
+//   fetched); activate keeps this build's and the previous build's files (a tab opened before the deploy still finds
+//   its CSS / worker / pop-up styles) and drops older ones. The unbundled source (web/ as is, the desktop shells) has
+//   none.
 // - Cross-origin requests (Firebase, Open-Meteo) are never touched.
 // - Notification buttons: post {type:"lulupet-notification", action, data} to the open page(s); with no page open,
 //   keep the click in Cache Storage and open the page, which takes it (js/ui/notify.js takePending).
@@ -11,37 +18,61 @@
 //   bubble rule; = 等会儿 for eye drops: the nag comes back in 15 minutes).
 // - Web Push ('push', bottom of this file): TA's messages and my eye drops while no page of mine is open.
 
-const SHELL = "lulupet-shell-v2";
+const SHELL = "lulupet-shell-v3";   // v3: v2 held the ~140 unbundled modules; dropped on activate
 const ASSETS = "lulupet-assets-v2";
 const PENDING = "lulupet-pending";
+const BUILD = "lulupet-build";
+const BUILD_FILES = [];
 const PENDING_URL = new URL("pending-action", self.registration.scope).href;
-const SHELL_FILES = ["./", "index.html", "css/app.css", "css/pip.css", "css/minimal.css", "css/lounge.css", "js/app.js", "manifest.webmanifest",
+const SHELL_FILES = ["./", "index.html", "css/app.css", "css/pip.css", "css/minimal.css", "css/lounge.css", "js/app.js", "js/boot.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/favicon-32.png", "icons/bell-32.png", "icons/bell-192.png"];
 
 const scopePath = new URL(self.registration.scope).pathname;
+const BUILD_DIR = scopePath + "build/";
+const isBuilt = (path) => path.startsWith(BUILD_DIR);
+/** BUILD cache entry (not a file) holding [this build's files, the previous build's files]. */
+const GENERATIONS = new URL("build/.generations", self.registration.scope).href;
 const isHashed = (path) => path.startsWith(scopePath + "assets/") && path !== scopePath + "assets/manifest.json"
   && path !== scopePath + "assets/README.md";
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
-    const cache = await caches.open(SHELL);
-    await Promise.all(SHELL_FILES.map((f) => cache.add(new Request(new URL(f, self.registration.scope), { cache: "no-cache" })).catch(() => {})));
+    await precache();
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    const keep = new Set([SHELL, ASSETS, PENDING]);
+    const keep = new Set([SHELL, ASSETS, PENDING, BUILD]);
     for (const k of await caches.keys()) {
       if (!k.startsWith("lulupet-") || keep.has(k)) continue;
       if (k === "lulupet-assets-v1") await migrateAssets(k);
       await caches.delete(k);
     }
     await pruneAssets();
+    await pruneBuild();
     await self.clients.claim();
   })());
 });
+
+/** Install: index.html and every build/ file must make it (else the install fails and the old worker stays); the rest
+ * of the shell is best effort. A hashed build/ file never changes: the HTTP cache's copy is good, and one already in
+ * BUILD is not fetched again. */
+async function precache() {
+  const shell = await caches.open(SHELL), built = await caches.open(BUILD);
+  const shellFiles = SHELL_FILES.filter((f) => !isBuilt(new URL(f, self.registration.scope).pathname));
+  await Promise.all([
+    ...shellFiles.map((f) => {
+      const add = shell.add(new Request(new URL(f, self.registration.scope), { cache: "no-cache" }));
+      return f === "index.html" ? add : add.catch(() => {});
+    }),
+    ...BUILD_FILES.map(async (f) => {
+      const url = new URL("build/" + f, self.registration.scope).href;
+      if (!(await built.match(url))) await built.add(url);
+    }),
+  ]);
+}
 
 /** v1 → v2: hashed sprite / sticker files keep their names, so they move over instead of downloading again. */
 async function migrateAssets(old) {
@@ -65,18 +96,35 @@ async function pruneAssets() {
   } catch { /* offline: next time */ }
 }
 
+/** Keeps this build's and the previous build's build/ files, drops older ones. Without a record of the previous build
+ * (the first worker that keeps one), everything already cached counts as the previous build. */
+async function pruneBuild() {
+  if (!BUILD_FILES.length) return;   // unbundled source: nothing under build/
+  try {
+    const cache = await caches.open(BUILD);
+    const reqs = (await cache.keys()).filter((r) => r.url !== GENERATIONS);
+    const saved = await cache.match(GENERATIONS).then((r) => r?.json()).catch(() => null);
+    const name = (r) => new URL(r.url).pathname.slice(BUILD_DIR.length);
+    const prev = !Array.isArray(saved?.[0]) ? reqs.map(name)
+      : saved[0].join("\n") === BUILD_FILES.join("\n") ? (saved[1] ?? []) : saved[0];
+    const keep = new Set([...BUILD_FILES, ...prev]);
+    for (const r of reqs) if (!keep.has(name(r))) await cache.delete(r);
+    await cache.put(GENERATIONS, new Response(JSON.stringify([BUILD_FILES, prev]), { headers: { "content-type": "application/json" } }));
+  } catch { /* best effort */ }
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || req.headers.has("range")) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(scopePath)) return;
   if ((req.headers.get("accept") || "").includes("text/event-stream")) return;
-  if (url.pathname === scopePath + "pending-action") return;
-  event.respondWith(isHashed(url.pathname) ? cacheFirst(req) : networkFirst(req));
+  if (url.pathname === scopePath + "pending-action" || url.href === GENERATIONS) return;
+  event.respondWith(isBuilt(url.pathname) ? cacheFirst(req, BUILD) : isHashed(url.pathname) ? cacheFirst(req, ASSETS) : networkFirst(req));
 });
 
-async function cacheFirst(req) {
-  const cache = await caches.open(ASSETS);
+async function cacheFirst(req, name) {
+  const cache = await caches.open(name);
   const hit = await cache.match(req, { ignoreSearch: true });
   if (hit) return hit;
   const res = await fetch(req);

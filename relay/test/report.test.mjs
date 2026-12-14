@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRelay } from "../node/server.mjs";
-import { displayClient, buildReport, category, macVersionsFromGit, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR } from "../../scripts/relay_daily_report.mjs";
+import { displayClient, buildReport, category, macVersionsFromGit, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR, upgradeAdoption, latestRelease, LATEST_SHARE_MIN, LATEST_SHARE_AFTER_DAYS, OLD_SHARE_MAX } from "../../scripts/relay_daily_report.mjs";
 import { dayHour, addDays } from "../core/stats.js";
 
 const SCRIPT = new URL("../../scripts/relay_daily_report.mjs", import.meta.url).pathname;
@@ -235,4 +235,86 @@ test("v0.30.3 report: 7-day trend of devices and rooms, monthly projection again
   assert.match(markdown, /其中 \*\*32,000 次（88\.9%）由 Worker 的边缘缓存直接回答\*\*/);
   assert.match(markdown, /\| 2xxedge \| 32,000 \| .* \| 成功，Worker 边缘缓存回答/);
   assert.match(markdown, /\| 出错（4xx \/ 429 \/ 5xx） \| 0 \|/);
+});
+
+// ---- 升级采用 ----
+const adoptDay = (day, devicesByClient) => ({ day, hours: 24, x: {}, distinct: { devices: Object.values(devicesByClient).reduce((a, b) => a + b, 0), rooms: { pairs: 1, groups: 0 }, devicesByClient } });
+const adoption = (day, entries, latest) => {
+  const byDay = new Map(entries.map((e) => [e.day, e]));
+  return upgradeAdoption({ day, byDay, todayDistinct: byDay.get(day)?.distinct, latest });
+};
+const sectionOf = (md) => /## 升级采用[\s\S]*?(?=\n## |\n### )/.exec(md)?.[0] ?? "";
+
+test("upgrade adoption: normal day (per platform, days since release, trends, reminder suggestion)", () => {
+  const latest = { version: "0.32.0", date: "2026-12-10" }, day = "2026-12-14";
+  const entries = [
+    adoptDay("2026-12-12", { "mac 0.31.0": 8, "mac 0.32.0": 1, "windows 0.31.0": 4 }),
+    adoptDay("2026-12-13", { "mac 0.31.0": 7, "mac 0.32.0": 2, "windows 0.31.0": 4 }),
+    adoptDay(day, { "mac 0.32.0": 3, "mac 0.31.0": 5, "windows 0.32.0": 1, "windows 0.25.0": 3, "linux 0.30.0": 2, "web 0.32.0": 1, "web": 2, "android app 0.31.0": 1 }),
+  ];
+  const a = adoption(day, entries, latest);
+  assert.equal(a.since, 4);
+  assert.deepEqual(a.cur.platforms.mac, { latest: 3, known: 8, unknown: 0 });
+  assert.deepEqual(a.cur.platforms.windows, { latest: 1, known: 4, unknown: 0 });
+  assert.deepEqual(a.cur.platforms.web, { latest: 1, known: 1, unknown: 2 }, "web without a version: 版本未知, outside the denominator");
+  assert.equal(a.cur.latest, 5); assert.equal(a.cur.known, 16); assert.equal(a.cur.old, 3);
+  assert.equal(a.trend.latest.filter((t) => t.v !== null).length, 3, "days without data are null");
+  assert.ok(Math.abs(a.trend.latest[6].v - 5 / 16) < 1e-9);
+  assert.match(a.tip, /建议在评论区发一条升级提醒/);
+  assert.match(a.tip, /≤ 0\.25 的旧客户端占 18\.8%/, "3 / 16 > OLD_SHARE_MAX");
+  assert.ok(LATEST_SHARE_MIN === 0.3 && LATEST_SHARE_AFTER_DAYS === 3 && OLD_SHARE_MAX === 0.15);
+  const { markdown } = buildReport({ day, dayData: { day, hours: {}, distinct: entries[2].distinct }, daysData: { days: entries }, latest });
+  const sec = sectionOf(markdown);
+  assert.match(sec, /最新版 \*\*0\.32\.0\*\*（2026-12-10 发布，已 4 天）/);
+  assert.match(sec, /\| Mac \| 3 \| 8 \| 37\.5% \| 0 \|/);
+  assert.match(sec, /\| 网页 \| 1 \| 1 \| 100\.0% \| 2 \|/);
+  assert.match(sec, /\| \*\*合计\*\* \| 5 \| 16 \| 31\.3% \| 2 \|/);
+  assert.match(sec, /≤ 0\.25（没有退避的旧客户端）：3 台，占 18\.8%/);
+  assert.match(sec, /\*\*建议在评论区发一条升级提醒/);
+});
+
+test("upgrade adoption: release day 0 never nags about the latest share; old clients still can", () => {
+  const latest = { version: "0.32.0", date: "2026-12-14" }, day = "2026-12-14";
+  const calm = adoption(day, [adoptDay(day, { "mac 0.31.0": 9, "mac 0.32.0": 1 })], latest);
+  assert.equal(calm.since, 0);
+  assert.equal(calm.tip, null, "0 days after release, 10% on the latest: too early");
+  const old = adoption(day, [adoptDay(day, { "mac 0.31.0": 5, "windows 0.25.0": 2 })], latest);
+  assert.match(old.tip, /≤ 0\.25/);
+  const { markdown } = buildReport({ day, dayData: { day, hours: {}, distinct: calm.cur && adoptDay(day, { "mac 0.31.0": 9, "mac 0.32.0": 1 }).distinct }, daysData: { days: [adoptDay(day, { "mac 0.31.0": 9, "mac 0.32.0": 1 })] }, latest });
+  assert.match(sectionOf(markdown), /今天是发布当天，第 0 天/);
+  assert.match(sectionOf(markdown), /升级进度没有触发提醒阈值/);
+  // 3 days after release and still under 30% -> suggestion
+  const slow = adoption("2026-12-17", [adoptDay("2026-12-17", { "mac 0.31.0": 9, "mac 0.32.0": 1 })], latest);
+  assert.match(slow.tip, /发布 3 天了，最新版才 10\.0%/);
+});
+
+test("upgrade adoption: no data (no devices, no release date, no release)", () => {
+  const latest = { version: "0.32.0", date: "2026-12-10" }, day = "2026-12-14";
+  const none = adoption(day, [{ day, hours: 0, x: {}, distinct: {} }], latest);
+  assert.equal(none.cur, null);
+  assert.equal(none.tip, null);
+  const { markdown } = buildReport({ day, dayData: { day, hours: {}, distinct: {} }, daysData: { days: [] }, latest });
+  assert.match(sectionOf(markdown), /（当天没有设备数据）/);
+  assert.equal(upgradeAdoption({ day, byDay: new Map(), todayDistinct: {}, latest: null }), null);
+  assert.ok(!buildReport({ day, dayData: {}, daysData: {}, latest: null }).markdown.includes("## 升级采用"));
+  assert.equal(adoption(day, [adoptDay(day, { "mac 0.31.0": 1 })], { version: "0.32.0", date: null }).since, null);
+  const real = latestRelease();
+  assert.match(real?.version ?? "0.0.0", /^\d+\.\d+\.\d+$/);
+});
+
+test("upgrade adoption: unknown versions (dev builds, 0.0.0, source builds, versionless web) are 版本未知, not counted", () => {
+  const latest = { version: "0.32.0", date: "2026-12-10" }, day = "2026-12-12";
+  const mv = [{ version: "0.31.0", build: 1000 }];
+  const distinct = { devices: 14, rooms: { pairs: 1, groups: 0 }, devicesByClient: {
+    "mac b1005": 2, "mac b5": 3, "mac 0.0.0": 1, "mac 0.32.0": 1, "windows 0.0.0": 1, web: 4, "android app": 1, "bot": 1 } };
+  const byDay = new Map([[day, { day, hours: 24, x: {}, distinct }]]);
+  const a = upgradeAdoption({ day, byDay, todayDistinct: distinct, latest, macVersions: mv });
+  assert.deepEqual(a.cur.platforms.mac, { latest: 1, known: 3, unknown: 4 }, "b1005 -> 0.31.0 known; b5 source build and 0.0.0 unknown");
+  assert.deepEqual(a.cur.platforms.windows, { latest: 0, known: 0, unknown: 1 });
+  assert.deepEqual(a.cur.platforms.web, { latest: 0, known: 0, unknown: 4 });
+  assert.deepEqual(a.cur.platforms.android, { latest: 0, known: 0, unknown: 1 });
+  assert.equal(a.cur.known, 3); assert.equal(a.cur.unknown, 10);
+  const md = buildReport({ day, dayData: { day, hours: {}, distinct }, daysData: { days: [{ day, hours: 24, x: {}, distinct }] }, latest, macVersions: mv }).markdown;
+  assert.match(sectionOf(md), /\| Windows \| 0 \| 0 \| – \| 1 \|/);
+  assert.match(sectionOf(md), /\| Mac \| 1 \| 3 \| 33\.3% \| 4 \|/);
 });

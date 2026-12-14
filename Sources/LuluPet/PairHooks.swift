@@ -34,6 +34,7 @@ import LuluCore
 ///     panel close                                         closes the panel (its 设置 session too)
 ///     panel snapshot <png>                                renders the open panel on whatever tab it shows
 ///     panel edit | panel save                             an edit of the 设置 通用 draft (unsaved: settingsDirty) / 保存
+///     panel edit taken <i>                                the 通用 draft's pair code set to pair i's (保存 is refused)
 ///     panel outside | panel send <text>                   a click outside the panel / 传话's send (both close it unless
 ///                                                         the 设置 draft has unsaved edits)
 ///     reply <i|last> <text>                               the inline reply to the newest bubble from pair i (`last`:
@@ -113,7 +114,8 @@ protocol PairHooksHost: AnyObject {
     /// launch, character, menuRows, configMatchesPrimary, eyedropsTarget, home, visitor, tripPair, bubbles, outfit,
     /// visitorPair, compose ({open, serial, draft, tab, settingsPage, settingsDirty, titleWhole, titleWidths, size, fits, viewed, switcher,
     /// chatTo}), settingsWindow,
-    /// settingsWindowDirty, settingsParked, hotkeysRegistered, seatConfirmAsks, waitingVisitors ([index], in waiting order).
+    /// settingsWindowDirty, settingsParked, hotkeysRegistered, seatConfirmAsks, waitingVisitors ([index], in waiting order),
+    /// awayQueued (partner messages held for a 你不在的时候 / trip card, not shown yet).
     func hookStateExtras(index: (String?) -> Int?) -> [String: Any]
     /// Opens Settings on `page` as 🍊 设置… / an entry does (the panel's 设置, or the window without a pet on screen);
     /// false = Settings is not on that page.

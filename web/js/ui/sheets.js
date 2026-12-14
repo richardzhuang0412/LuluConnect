@@ -78,10 +78,11 @@ const verLess = (a, b) => {
   return false;
 };
 
-/** macApp() → my Mac's presence `app` version or null.
+/** macApp() → my Mac's presence `app` version or null; partnerUpgrade() → {version, state: "ready" | "sent", ping()} or null
+ * (ui/upgrade-nudge.js status() for the current pair).
  * → [{id, icon, title, detail, button?, go?, state: "todo"|"done"|"dismissed", doneLine?}] — every item, done ones
  * included, so the sheet's 「已设置」 page can still show how each was set up (and bring back a dismissed one). */
-export async function allSetupItems({ macApp }) {
+export async function allSetupItems({ macApp, partnerUpgrade = null }) {
   const dismissed = new Set(store.get("setupTodoDismissed", []) || []);
   const out = [];
   const perm = notify.permission();
@@ -105,6 +106,13 @@ export async function allSetupItems({ macApp }) {
   if (app) {
     out.push({ id: "mac018", icon: "🍊", title: "家里的 Mac 升级到 0.18", detail: `家里的 Mac 还是 v${app}。升级后眼药水的设置和打卡会和网页同步。`, button: null,
       done: !verLess(app, "0.18.0"), doneLine: `家里的 Mac 是 v${app} ✓` });
+  }
+  // Mac SetupTodos.partnerUpgrade + 📣 叫 TA 升级 (v0.15.5): the current pair's partner is online on an older Mac
+  const up = partnerUpgrade?.();
+  if (up) {
+    out.push({ id: "partnerUpgrade", icon: "📣", title: "TA 的版本比你旧", detail: `TA 还在用 v${up.version}。让 TA 也升级，就能一起用上新功能`,
+      button: up.state === "ready" ? "📣 叫 TA 升级" : null, go: () => up.ping(),
+      done: up.state === "sent", doneLine: `TA 还在用 v${up.version} · 已经叫 TA 升级啦` });
   }
   return out.map((t) => ({ ...t, state: t.done ? "done" : dismissed.has(t.id) ? "dismissed" : "todo" }));
 }

@@ -7,8 +7,10 @@ public enum UpgradePing {
     /// Wire key (additive, docs/upgrade-compat.md §14).
     public static let field = "upgradeTo"
 
+    /// v0.33: platform-neutral (the partner may be on a Mac, Windows, Linux, the web or Android; each updates its own way).
+    /// The web sends the same words (web/js/core/upgrade.js pingText).
     public static func text(version: String) -> String {
-        "我升级到 v\(version) 啦，你也点 🍊 →「检查更新…」升级一下吧～"
+        "我升级到 v\(version) 啦，你也更新一下吧～"
     }
 
     /// The ping message; nil when `version` is not a parseable version (nothing is sent then).

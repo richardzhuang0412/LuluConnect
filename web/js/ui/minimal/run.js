@@ -39,6 +39,7 @@ import { createMiniCompose } from "./compose.js";
 import { modeSection } from "./settings-section.js";
 import { icon } from "./icons.js";
 import { createMiniLounge } from "./lounge-row.js";
+import { createUpgradeNudge, PING_BUTTON } from "../upgrade-nudge.js";
 
 const WIDE = "(min-width: 720px)";
 
@@ -273,7 +274,8 @@ export async function runMinimal(config, { version, pairs }) {
   const openSettings = () => { openSheet({ icon: "⚙️", title: "设置", body: settings.el }); settings.show(); };
 
   let todoCount = 0;
-  const todoCtx = { macApp: () => (typeof state.mine?.app === "string" && !String(state.mine?.device ?? "").startsWith("web-") ? state.mine.app : null) };
+  const todoCtx = { macApp: () => (typeof state.mine?.app === "string" && !String(state.mine?.device ?? "").startsWith("web-") ? state.mine.app : null),
+    partnerUpgrade: () => upgradeTodo(cur()) };
   const countTodos = () => setupTodos(todoCtx).then((t) => { todoCount = t.length; });
 
   // 小工具: a one-line strip that opens on narrow windows; always open beside the chat on wide ones.
@@ -318,6 +320,7 @@ export async function runMinimal(config, { version, pairs }) {
     else if (partial.kind === "poke") msg = build.poke(seat);
     else if (partial.kind === "remind") msg = build.remind(partial.remind, seat);
     if (!msg) return;
+    if (partial.extra) msg.extra = { ...partial.extra };   // 叫 TA 升级: `upgradeTo` (an additive field, §14)
     try {
       const sent = pair.channel.send(msg, { trip: "local" });
       record(pair, [sent], { toBottom: true });
@@ -334,6 +337,25 @@ export async function runMinimal(config, { version, pairs }) {
     else if (!pair.st.online) compose.showNote(V.OFFLINE_QUEUED_LINE);
     else if (partial.kind === "poke") compose.showNote("❤️ 送出去啦", 2000);
     else if (partial.kind === "remind") compose.showNote(partial.remind === "water" ? "叫 TA 喝水了 ✓" : "叫 TA 动动了 ✓", 2000);
+  }
+
+  // ---- 叫 TA 升级 (ui/upgrade-nudge.js): per pair, once per TA version, as a card ----
+  const upgrade = createUpgradeNudge({
+    mine: () => version(),
+    show: ({ pair, line, onShown }) => {
+      const done = notices.add({ tag: "upgrade-" + pair.id, tone: "ta", title: nameFor(pair), line,
+        buttons: [{ title: PING_BUTTON, primary: true }, { title: "知道啦" }] });
+      onShown();   // a card is on screen as soon as it is added
+      return done;
+    },
+    send: (partial, pair) => send(partial, pair),
+    quiet: () => document.hidden || dnd.isOn() || pomodoro.focusing(),
+    toast, name: nameFor,
+  });
+  let upgradeTodoKey = "null";
+  function upgradeTodo(pair) {
+    const s = pair ? upgrade.status(pair) : null;
+    return s && { ...s, ping: () => { upgrade.ping(pair); countTodos(); } };
   }
 
   // ---- 发给谁？ (multi-pair phase 2): every explicit send (传话, stickers, ❤️, 喝水 / 动动) ----
@@ -626,7 +648,12 @@ export async function runMinimal(config, { version, pairs }) {
     blindSeatOf(pair).partner(presence);
     noteHostedPartner(pair.config, presence);   // 噜噜中转: TA's Mac too old for the hosted protocol → one toast
     st.online = !!online;
-    if (pair === cur()) renderPartner();
+    upgrade.check(pair);   // TA's Mac older than mine → 「叫 TA 升级」 once per TA version
+    if (pair === cur()) {
+      renderPartner();
+      const k = JSON.stringify(upgrade.status(pair));   // 待设置's 「TA 的版本比你旧」 follows
+      if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
+    }
     refreshPickers();
   });
   const withVia = (pair, msgs) => { for (const m of msgs) m.via = viaFor(pair); return msgs; };

@@ -2821,6 +2821,14 @@ do {
     check(UpgradeNudge.evaluate(mine: "0.12.0", partner: nil, lastNudged: nil) == .none, "v0.11.2: nudge: partner unknown")
     check(UpgradeNudge.evaluate(mine: nil, partner: "0.12.0", lastNudged: nil) == .none, "v0.11.2: nudge: mine unknown")
     check(UpgradeNudge.evaluate(mine: "0.12.0", partner: "junk", lastNudged: nil) == .none, "v0.11.2: nudge: partner garbage")
+    // §45: a web / Windows / Linux / Android partner now publishes `app` too (the web heartbeat body, as written)
+    let webBeat = PresenceInfo.decode(Data(#"{"lastSeen":1700000000000,"character":"lumei","mode":"couple","device":"web-1a2b","client":"web","outfit":"classic","pose":"idle","app":"0.33.0"}"#.utf8))
+    check(webBeat?.app == "0.33.0" && webBeat?.client == "web", "§45: a web partner's presence app is read")
+    check(UpgradeNudge.evaluate(mine: "0.32.0", partner: webBeat?.app, lastNudged: nil) == .partnerNewer(version: "0.33.0", shouldBubble: true), "§45: web partner newer → my bubble")
+    check(UpgradeNudge.evaluate(mine: "0.34.0", partner: webBeat?.app, lastNudged: nil) == .partnerOlder(version: "0.33.0"), "§45: web partner older → 叫 TA 升级")
+    check(UpgradePing.canPing(mine: "0.34.0", partner: webBeat?.app, sent: nil), "§45: the ping is offered against a web partner")
+    let devBeat = PresenceInfo.decode(Data(#"{"lastSeen":1,"device":"web-1a2b","client":"web"}"#.utf8))
+    check(UpgradeNudge.evaluate(mine: "0.32.0", partner: devBeat?.app, lastNudged: nil) == .none, "§45: a dev web build (no app) never nudges")
     // presence field "app"
     let withApp = PresenceInfo.payload(lastSeen: 5, dnd: nil, app: "0.11.2")
     check(withApp["app"] as? String == "0.11.2", "v0.11.2: payload carries app")
@@ -3984,7 +3992,7 @@ do {
 // MARK: v0.15.5 叫 TA 升级
 do {
     let ping = UpgradePing.message(from: .lulu, version: "0.15.5", ts: 42)!
-    check(ping.kind == .text && ping.text == "我升级到 v0.15.5 啦，你也点 🍊 →「检查更新…」升级一下吧～", "v0.15.5: ping is a text message with the agreed copy")
+    check(ping.kind == .text && ping.text == "我升级到 v0.15.5 啦，你也更新一下吧～", "v0.15.5: ping is a text message with the agreed copy")
     check(ping.upgradeTo == "0.15.5", "v0.15.5: ping carries upgradeTo")
     check(UpgradePing.message(from: .lulu, version: nil) == nil && UpgradePing.message(from: .lulu, version: "abc") == nil, "v0.15.5: no version → no ping")
     let wire = try JSONSerialization.jsonObject(with: ping.firebasePayload()) as! [String: Any]

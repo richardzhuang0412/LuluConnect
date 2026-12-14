@@ -759,6 +759,7 @@
       const y = Math.round(wa.top + wa.height - b.height - 8);
       api.setBounds({ x, y, width: b.width, height: b.height });
       try { localStorage.setItem("lulupet.petWindow", JSON.stringify({ x, y })); } catch {}
+      api.flushStorage?.();   // 马上写盘：放回右下角后很快注销也不丢（windows/storage-flush.js）
     } else if (payload.type === "prefsChanged") {
       window.dispatchEvent(new CustomEvent("lulu-desktop-prefs", { detail: payload.prefs }));
     }
