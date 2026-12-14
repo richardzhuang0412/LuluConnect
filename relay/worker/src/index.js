@@ -24,6 +24,10 @@
 // counts). Socket frames are only seen by the room's object: each socket counts its own frames in its attachment and
 // sends them when it closes or every few hours. GET /_relay/stats?day=YYYY-MM-DD | ?days=N with
 // `Authorization: Bearer <STATS_TOKEN>`; anything else there is the ordinary 404.
+//
+// v0.30.3 edge cache (edge-cache.js, docs/upgrade-compat.md §42): a ≤ 0.25 client's REST GET of `pairs/<id>/tools/…`
+// is answered from this colo's Cache API for 20 s when the same read was just made; any REST write to that pair's
+// tools marks the room so the next read goes to the object. Every other client and request: unchanged.
 
 import { createRelay, SqlStore, HOSTED_ID, PAIR_CODE, RETRY_AFTER_S, THROTTLE_HEADER } from "../../core/relay.js";
 import { socketRoute, admitSocket, refusal, newSocketState, onFrame, onSocketGone, PING, PONG } from "../../core/socket.js";
@@ -34,6 +38,8 @@ import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "..
 import { THROTTLE_MEMO_MS, throttle, collector } from "./isolate.js";
 import { PushSender, vapidFromEnv } from "../../core/push.js";
 import { PUSH_KEY_PATH } from "../../core/relay.js";
+import { restRoute } from "../../core/stats.js";
+import { edgeCache, edgeWindow, isOldClient, toolsPath, touchesTools, edgeLookup, edgeStore, edgeMarkWrite } from "./edge-cache.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -104,11 +110,11 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === STATS_PATH) return statsEndpoint(request, env, url);
     if (request.method !== "OPTIONS" && feedbackRoute(url.pathname) !== null) return feedbackEndpoint(request, env, url);
-    if (!statsOn(env)) return (await route(request, env, url)).res;
+    if (!statsOn(env)) return (await route(request, env, url, ctx)).res;
     const seen = await describeRequest(request, url);
-    const out = await route(request, env, url);
+    const out = await route(request, env, url, ctx);
     if (env.STATS_FLUSH_S !== undefined) collector.flushMs = Number(env.STATS_FLUSH_S) * 1000;   // tests
-    recordRequest(collector, seen, out.status, { throttle: out.throttle, memo: out.memo, country: request.cf?.country ?? null });
+    recordRequest(collector, seen, out.status, { throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
     if (collector.due()) {
       const p = sendStats(env, collector.take());
       try { ctx.waitUntil(p); } catch { /* no ctx (tests) */ }
@@ -119,10 +125,11 @@ export default {
 
 /**
  * The relay proper: → {res, status (what the statistics count: the object's answer, 101 for an accepted socket),
- * throttle (X-Relay-Throttle of the object's 429), memo (this isolate repeated a 429)}.
+ * throttle (X-Relay-Throttle of the object's 429), memo (this isolate repeated a 429), edge (answered from the edge
+ * cache)}.
  */
-async function route(request, env, url) {
-  const done = (res, status = res.status, extra = {}) => ({ res, status, throttle: null, memo: false, ...extra });
+async function route(request, env, url, ctx) {
+  const done = (res, status = res.status, extra = {}) => ({ res, status, throttle: null, memo: false, edge: false, ...extra });
   if (request.method === "OPTIONS") return done(new Response(null, { status: 204, headers: CORS }));
   if (url.pathname === "/" || url.pathname === "/_relay/health") return done(json(200, { ok: true, service: "lulupet-relay" }));
   if (url.pathname === PUSH_KEY_PATH) {
@@ -155,19 +162,38 @@ async function route(request, env, url) {
     return done(refuseSocket({ status: res.status, retryAfter: Number(res.headers.get("retry-after")) || null }), res.status);
   }
   const room = `${m[1]}/${m[2]}`;
-  const memo = throttledAnswer(room, request.method.toUpperCase());
+  const method = request.method.toUpperCase();
+  const sse = method === "GET" && (request.headers.get("accept") ?? "").includes("text/event-stream");
+  // v0.30.3 edge cache (edge-cache.js): only an old client's REST read of a pair's tools; writes to them mark the room
+  const segs = restRoute(url.pathname)?.segs ?? null;
+  const windowS = segs ? edgeWindow(env) : 0;
+  const cache = windowS ? edgeCache() : null;
+  const cacheable = !!cache && method === "GET" && !sse && toolsPath(m[1], segs) && isOldClient(clientOfRequest(request.headers, url));
+  const marks = !!cache && WRITES.has(method) && touchesTools(m[1], segs);
+  if (cacheable) {
+    const hit = await edgeLookup(cache, url, request, room, windowS);
+    if (hit) return done(hit, 200, { edge: true });
+  }
+  const memo = throttledAnswer(room, method);
   if (memo) return done(memo, 429, { memo: true });
   const headers = new Headers(request.headers);
   headers.set("x-relay-ip", request.headers.get("cf-connecting-ip") ?? "?");
   try {
-    if (request.method === "GET" && (request.headers.get("accept") ?? "").includes("text/event-stream")) {
+    if (sse) {
       headers.set("Upgrade", "websocket");
       const res = await stub.fetch(new Request(request.url, { headers }));
       noteThrottle(room, res);
       return done(sseOverSocket(res), res.status === 101 ? 200 : res.status, { throttle: res.headers.get(THROTTLE_HEADER) });
     }
+    const startedAt = Date.now();
     const res = await stub.fetch(new Request(request, { headers }));
     noteThrottle(room, res);
+    // the mark is in place before the writer gets its answer, so its next read (same colo) is fresh
+    if (marks) await edgeMarkWrite(cache, url, room, windowS);
+    if (cacheable && res.status === 200) {
+      const p = edgeStore(cache, url, request, res.clone(), windowS, startedAt);
+      try { ctx.waitUntil(p); } catch { await p; }
+    }
     return done(res, res.status, { throttle: res.headers.get(THROTTLE_HEADER) });
   } catch (e) {
     return done(unavailable(e));

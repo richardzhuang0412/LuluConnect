@@ -60,6 +60,13 @@ final class SettingsWindow: NSWindow {
         /// v0.30 「👗 打开造型衣橱…」 in 通用 (造型 section); nil = no row.
         var openWardrobe: (() -> Void)? = nil
         var deleteHostedData: (() -> Void)? = nil
+        /// Multi-pair: the 「配对」 page; nil = no such page.
+        var pairs: PairsSettingsModel? = nil
+        /// Multi-pair: 一个人 is offered only while the profile has at most one pair (情侣 / 朋友 only with more).
+        var soloAllowed: Bool = true
+        /// Multi-pair: 我的角色 is the profile's, every pair follows it (couple seats move, asked first). false = cancelled
+        /// (the picker goes back). nil = no pair yet: the character is part of the 通用 config as before.
+        var setCharacter: ((PetCharacter) -> Bool)? = nil
     }
 
     struct LocalCacheStats: Sendable {
@@ -89,35 +96,65 @@ final class SettingsWindow: NSWindow {
     nonisolated(unsafe) static var demoCustomReminders = false
     /// Hidden `--demo-settings-storage`: open on the 存储 page (snapshots).
     nonisolated(unsafe) static var demoStoragePage = false
+    /// Hidden `--demo-settings-pairs`: open on the 配对 page (snapshots).
+    nonisolated(unsafe) static var demoPairsPage = false
+
+    /// The page shown (kept when the window is rebuilt for another current pair).
+    private var page: SettingsPage = SettingsWindow.demoStickersPage ? .stickers : SettingsWindow.demoToolsPage ? .tools
+        : SettingsWindow.demoStoragePage ? .storage : SettingsWindow.demoPairsPage ? .pairs : .general
+    private let defaultRole: Role
 
     /// `warning` (e.g. why the connection failed) is shown as a soft banner at the top.
     init(initial: AppConfig?, defaultRole: Role, warning: String? = nil, prefs: Prefs) {
+        self.defaultRole = defaultRole
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 380),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // our panels are drawn light (cream / orange); keep them light in Dark Mode
         title = "噜噜桌宠 · 设置"
-        let model = ShortcutPrefsModel(prefs)
-        prefsModel = model
         isReleasedWhenClosed = false
         setLuluLevel(.normal)   // --offscreen: below the desktop picture, no mouse
+        install(initial: initial, warning: warning, prefs: prefs)
+        center()
+    }
+
+    /// Multi-pair: the current pair (or the number of pairs) changed while the window is open. The 通用 page edits
+    /// the current pair, so it starts again from that pair's config (an edit of the old one is dropped, never saved
+    /// onto another pair); the page shown stays.
+    func reload(initial: AppConfig?, warning: String?, prefs: Prefs) {
+        prefsModel?.cancelRecording()
+        let top = frame.maxY, left = frame.minX
+        install(initial: initial, warning: warning, prefs: prefs)
+        setFrameTopLeftPoint(NSPoint(x: left, y: top))
+    }
+
+    private func install(initial: AppConfig?, warning: String?, prefs: Prefs) {
+        let model = ShortcutPrefsModel(prefs)
+        prefsModel = model
         let draft = PairingDraft(initial: initial, defaultRole: defaultRole)
         self.draft = draft
         let view = SettingsView(
             draft: draft,
             warning: warning,
             firstLaunch: initial?.isComplete != true,
+            initialPage: page,
             prefs: model,
             tools: prefs.tools.map { ToolsPrefsModel($0) },
             stickers: prefs.stickers,
             storage: prefs.storage,
             group: prefs.group,
+            pairs: prefs.pairs,
+            soloAllowed: prefs.soloAllowed,
+            setCharacter: prefs.setCharacter,
             applyMode: prefs.applyMode,
             confirmSeatMove: prefs.confirmSeatMove,
             city: prefs.city,
             deleteHostedData: prefs.deleteHostedData,
             openFeedback: prefs.openFeedback,
             openWardrobe: prefs.openWardrobe,
-            onPageChange: { [weak self] in self?.fitToContent() },
+            onPageChange: { [weak self] page in
+                if let page { self?.page = page }
+                self?.fitToContent()
+            },
             onSave: { [weak self] config in
                 self?.onSave?(config)
                 self?.close()
@@ -126,7 +163,6 @@ final class SettingsWindow: NSWindow {
         let host = NSHostingView(rootView: view)
         contentView = host
         setContentSize(host.fittingSize)
-        center()
     }
 
     /// v0.10: after switching 通用 / 小工具 resize to the new page, keeping the top-left corner where it is.
@@ -174,6 +210,12 @@ private struct SettingsView: View {
     let storage: SettingsWindow.StorageAccess?
     /// groups P1: 「群」 page; nil = no such page.
     let group: GroupSettingsModel?
+    /// Multi-pair: 「配对」 page; nil = no such page.
+    let pairs: PairsSettingsModel?
+    /// Multi-pair: 一个人 in the 模式 picker (at most one pair).
+    let soloAllowed: Bool
+    /// Multi-pair: 我的角色 goes to every pair (nil = no pair yet); false = cancelled.
+    let setCharacter: ((PetCharacter) -> Bool)?
     /// v0.11: mode / character picker changed.
     let applyMode: (AppConfig) -> Void
     /// v0.11 couple: changing 我的角色 moves the seat; false = cancelled.
@@ -186,14 +228,40 @@ private struct SettingsView: View {
     let openFeedback: (() -> Void)?
     /// v0.30 「👗 打开造型衣橱…」; nil = no row.
     let openWardrobe: (() -> Void)?
-    /// The page changed: the window fits itself to the new page.
-    var onPageChange: () -> Void = {}
+    /// The page changed (nil: only its height): the window fits itself to the new page.
+    var onPageChange: (SettingsPage?) -> Void = { _ in }
     let onSave: (AppConfig) -> Void
 
     @State private var revertingCharacter = false
-    @State private var page: Page = SettingsWindow.demoStickersPage ? .stickers : SettingsWindow.demoToolsPage ? .tools : SettingsWindow.demoStoragePage ? .storage : .general
+    @State private var page: SettingsPage
 
-    private enum Page { case general, tools, stickers, storage, group }
+    init(draft: PairingDraft, warning: String?, firstLaunch: Bool, initialPage: SettingsPage, prefs: ShortcutPrefsModel,
+         tools: ToolsPrefsModel?, stickers: StickerSettingsAccess?, storage: SettingsWindow.StorageAccess?,
+         group: GroupSettingsModel?, pairs: PairsSettingsModel?, soloAllowed: Bool, setCharacter: ((PetCharacter) -> Bool)?,
+         applyMode: @escaping (AppConfig) -> Void, confirmSeatMove: @escaping (PetCharacter) -> Bool, city: CityAccess?,
+         deleteHostedData: (() -> Void)?, openFeedback: (() -> Void)?, openWardrobe: (() -> Void)?,
+         onPageChange: @escaping (SettingsPage?) -> Void, onSave: @escaping (AppConfig) -> Void) {
+        _draft = StateObject(wrappedValue: draft)
+        self.warning = warning
+        self.firstLaunch = firstLaunch
+        self.prefs = prefs
+        self.tools = tools
+        self.stickers = stickers
+        self.storage = storage
+        self.group = group
+        self.pairs = pairs
+        self.soloAllowed = soloAllowed
+        self.setCharacter = setCharacter
+        self.applyMode = applyMode
+        self.confirmSeatMove = confirmSeatMove
+        self.city = city
+        self.deleteHostedData = deleteHostedData
+        self.openFeedback = openFeedback
+        self.openWardrobe = openWardrobe
+        self.onPageChange = onPageChange
+        self.onSave = onSave
+        _page = State(initialValue: initialPage)
+    }
 
     private static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
 
@@ -202,14 +270,15 @@ private struct SettingsView: View {
     private var petName: String { draft.character.displayName }
 
     var body: some View {
-        if tools != nil || stickers != nil || storage != nil || group != nil {
+        if tools != nil || stickers != nil || storage != nil || group != nil || pairs != nil {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("", selection: $page) {
-                    Text("通用").tag(Page.general)
-                    if tools != nil { Text("小工具").tag(Page.tools) }
-                    if stickers != nil { Text("表情").tag(Page.stickers) }
-                    if group != nil { Text("群").tag(Page.group) }
-                    if storage != nil { Text("存储").tag(Page.storage) }
+                    Text("通用").tag(SettingsPage.general)
+                    if pairs != nil { Text("配对").tag(SettingsPage.pairs) }
+                    if tools != nil { Text("小工具").tag(SettingsPage.tools) }
+                    if stickers != nil { Text("表情").tag(SettingsPage.stickers) }
+                    if group != nil { Text("群").tag(SettingsPage.group) }
+                    if storage != nil { Text("存储").tag(SettingsPage.storage) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -223,13 +292,15 @@ private struct SettingsView: View {
                     GroupSettingsPage(model: group)
                 } else if page == .storage, let storage {
                     StoragePage(access: storage)
+                } else if page == .pairs, let pairs {
+                    PairsSettingsPage(model: pairs)
                 } else {
                     generalScrolling
                 }
             }
             .frame(width: 420)
             .tint(Self.accent)
-            .onChange(of: page) { _, _ in onPageChange() }
+            .onChange(of: page) { _, p in onPageChange(p) }
         } else {
             generalScrolling
         }
@@ -252,7 +323,7 @@ private struct SettingsView: View {
             .onPreferenceChange(GeneralHeightKey.self) { h in
                 guard abs(h - generalHeight) > 0.5 else { return }
                 generalHeight = h
-                onPageChange()   // the window follows (shorter content → shorter window)
+                onPageChange(nil)   // the window follows (shorter content → shorter window)
             }
             Divider()
             HStack {
@@ -290,7 +361,7 @@ private struct SettingsView: View {
 
             section("模式") {
                 Picker("", selection: $draft.mode) {
-                    ForEach(PairMode.allCases, id: \.self) { Text(PairingDraft.modeTitle($0)).tag($0) }
+                    ForEach(PairMode.allCases.filter { soloAllowed || $0 != .solo }, id: \.self) { Text(PairingDraft.modeTitle($0)).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -420,6 +491,14 @@ private struct SettingsView: View {
         .onChange(of: draft.mode) { _, _ in modeOrCharacterChanged() }
         .onChange(of: draft.character) { old, new in
             if revertingCharacter { revertingCharacter = false; return }
+            // Multi-pair: the profile's character, every pair follows (the app asks once if a couple seat moves).
+            if let setCharacter, draft.mode != .solo {
+                if !setCharacter(new) {
+                    revertingCharacter = true
+                    draft.character = old
+                }
+                return
+            }
             // Couple with a running pairing: the character IS the seat, so confirm first (cancel = back to the old one).
             if draft.mode == .couple, !firstLaunch, config.isComplete, !confirmSeatMove(new) {
                 revertingCharacter = true
@@ -1081,3 +1160,6 @@ private struct StoragePage: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+/// The Settings pages (the segmented control at the top).
+enum SettingsPage { case general, pairs, tools, stickers, storage, group }

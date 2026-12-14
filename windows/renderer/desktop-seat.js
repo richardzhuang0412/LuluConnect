@@ -53,11 +53,11 @@ export function devicesShowMac(node) {
 }
 
 /** The web client's rule (web/js/core/seat.js adoptIdentity), unchanged. */
-function copyIdentity(presence, seat, defaultOutfits) {
-  const character = presence?.character ?? seat;
+function copyIdentity(presence, seat, defaultOutfits, defaults = {}) {
+  const character = presence?.character ?? defaults.character ?? seat;
   return {
     character,
-    mode: presence?.mode ?? "couple",
+    mode: presence?.mode ?? defaults.mode ?? "couple",
     outfit: presence?.outfit ?? defaultOutfits[character] ?? null,
     place: presence?.place ?? null,
   };
@@ -68,12 +68,12 @@ function copyIdentity(presence, seat, defaultOutfits) {
  * `macOnSeat`: true (a Mac has written this seat) | false (checked: never) | null (not known yet).
  * Only `false` lets the local Windows settings (`local` = {character?, mode?, place?}) win.
  */
-export function windowsIdentity({ presence, seat, defaultOutfits = {}, local, macOnSeat }) {
-  if (macOnSeat !== false || isMacDevice(presence?.device)) return copyIdentity(presence, seat, defaultOutfits);
-  const character = CHARACTERS.includes(local?.character) ? local.character : (presence?.character ?? seat);
+export function windowsIdentity({ presence, seat, defaultOutfits = {}, defaults = {}, local, macOnSeat }) {
+  if (macOnSeat !== false || isMacDevice(presence?.device)) return copyIdentity(presence, seat, defaultOutfits, defaults);
+  const character = CHARACTERS.includes(local?.character) ? local.character : (presence?.character ?? defaults.character ?? seat);
   return {
     character,
-    mode: MODES.includes(local?.mode) ? local.mode : (presence?.mode ?? "couple"),
+    mode: MODES.includes(local?.mode) ? local.mode : (presence?.mode ?? defaults.mode ?? "couple"),
     outfit: presence?.outfit ?? defaultOutfits[character] ?? null,
     place: local?.place ?? presence?.place ?? null,
   };
@@ -156,10 +156,13 @@ function readLocalWinIdentity() {
   return readJSON(globalThis.localStorage, "lulupet.winIdentity");
 }
 
-export function adoptIdentity(presence, seat, defaultOutfits = {}) {
+export function adoptIdentity(presence, seat, defaultOutfits = {}, defaults = {}) {
+  // 多个配对：主配对以外的配对（defaults.extra）和网页版一样照抄座位、用加配对时选的模式；本机「设置 → 我」的身份和
+  // 「座位上有没有 Mac」只属于主配对（lulupet.config），所以不读 winIdentity，也不喂给 tracker。
+  if (defaults.extra) return copyIdentity(presence, seat, defaultOutfits, defaults);
   tracker ??= createMacTracker();
   const { mac } = tracker.observe(presence);
-  return windowsIdentity({ presence, seat, defaultOutfits, local: readLocalWinIdentity(), macOnSeat: mac });
+  return windowsIdentity({ presence, seat, defaultOutfits, defaults, local: readLocalWinIdentity(), macOnSeat: mac });
 }
 
 /**

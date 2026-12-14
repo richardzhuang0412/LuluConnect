@@ -544,6 +544,25 @@ input.cr-interval { width: 5em; font-variant-numeric: tabular-nums; }
 .wd-thumb { position: relative; display: block; background-repeat: no-repeat; border-radius: 8px; flex: none; }
 .wd-thumb.none { background: var(--paper-2); }
 .wd-loading .wd-thumb:not(.none) { background-color: var(--paper-2); }
+
+/* 发给谁？ / 去找谁串门？ (js/ui/recipient-picker.js): one row per pair — picture, name, online dot, 情侣 / 朋友 tag */
+.sheet-card.rp-sheet { max-width: 360px; }
+.rp-list { display: flex; flex-direction: column; gap: 4px; }
+.rp-row {
+  appearance: none; display: grid; grid-template-columns: 40px 1fr auto auto; align-items: center; gap: 10px;
+  min-height: 52px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: var(--card); text-align: left; cursor: pointer;
+}
+.rp-row:hover { background: var(--accent-wash); }
+.rp-row[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.rp-row .wd-thumb { max-height: 44px; overflow: hidden; }
+.rp-avatar { width: 40px; text-align: center; font-size: 22px; line-height: 1; }
+.rp-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.rp-dot.on { background: var(--ok); }
+.rp-tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; color: #fff; background: #4f86c6; }
+.rp-row[data-tag="情侣"] .rp-tag { background: var(--pink); }
+.rp-hint { font-size: 11.5px; color: var(--ink-3); text-align: center; }
 .wd-anim { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--card-2); border-radius: 8px; }
 .wd-card.current .wd-anim { background: transparent; }
 .wd-label { font-size: 12.5px; font-weight: 700; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }

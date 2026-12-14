@@ -2,11 +2,11 @@
 // The browser's push subscription is stored at /pairs/{code}/push/{seat}/{subId}; Cloud Functions (functions/) push
 // TA's messages and my eye drops to it while I'm away from the Mac / this page. sw.js shows them.
 //
-//   const push = createPush({config, deviceId, store});
+//   const push = createPush({config, deviceId, store, keyId});   // keyId: the pair's key record ("pair" = primary)
 //   push.support()             → "ok" | "no-key" | "ios-install" | "unsupported" | "app"
 //   push.status()              → {on, prefs}
 //   await push.enable(prefs?)  → needs a user gesture (permission prompt); throws Error with a Chinese message
-//   await push.disable()
+//   await push.disable({keepSubscription})   // keepSubscription: another pair still uses the browser's subscription
 //   await push.setPrefs(patch)
 //   await push.refresh()       → at startup: re-stores a renewed subscription, forgets a lost one ("lost" | "ok" | "off")
 //   push.watchVisibility()     → phones only: `vis` = {hidden, at} so the server pushes while the page is frozen
@@ -121,11 +121,13 @@ export async function fetchRelayPushKey({ relayURL, store, fetch = globalThis.fe
   }
 }
 
-export function createPush({ config, deviceId, store, fetch, key = VAPID_PUBLIC_KEY, nav = globalThis.navigator, now = () => Date.now(), idb = globalThis.indexedDB }) {
+export function createPush({ config, deviceId, store, fetch, key = VAPID_PUBLIC_KEY, nav = globalThis.navigator, now = () => Date.now(), idb = globalThis.indexedDB,
+  keyId = "pair" }) {
   const fb = createPairDb(config, { fetch });
   const hosted = isHostedConfig(config);
-  // 噜噜中转: sw.js opens the sealed pushes with the pair key (kept only while push is on)
-  const keepKey = () => (hosted ? savePairKey(config, idb).catch(() => false) : Promise.resolve(false));
+  // 噜噜中转: sw.js opens the sealed pushes with the pair key (kept only while push is on), one record per pair
+  const keepKey = () => (hosted ? savePairKey(config, idb, keyId).catch(() => false) : Promise.resolve(false));
+  const dropKey = () => clearPairKey(idb, keyId);
   const path = (id) => `push/${config.seat}/${id}`;
   const saved = () => { const s = store.get(STORE_KEY, null); return s && typeof s.subId === "string" ? s : null; };
   const save = (s) => (s ? store.set(STORE_KEY, s) : store.remove(STORE_KEY));
@@ -183,12 +185,21 @@ export function createPush({ config, deviceId, store, fetch, key = VAPID_PUBLIC_
       this.watchVisibility();
     },
 
-    async disable() {
+    /** keepSubscription: only this pair stops (its room record and key go); the browser's subscription stays for the others. */
+    async disable({ keepSubscription = false } = {}) {
       const s = saved();
       save(null);
-      try { const reg = await registration(); await (await reg.pushManager.getSubscription())?.unsubscribe(); } catch { /* gone already */ }
+      // Nothing stored for this pair (push never on here): no subscription to undo, so no wait for the service worker
+      // (解除 of such a pair is instant). Otherwise the existing registration, if any (getRegistration, never `.ready`).
+      if (!keepSubscription && s) {
+        try {
+          const sw = nav?.serviceWorker;
+          const reg = typeof sw?.getRegistration === "function" ? await sw.getRegistration() : await registration();
+          await (await reg?.pushManager?.getSubscription())?.unsubscribe();
+        } catch { /* gone already */ }
+      }
       if (s) await fb.del(path(s.subId)).catch(() => {});
-      if (hosted) await clearPairKey(idb);
+      if (hosted) await dropKey();
     },
 
     async setPrefs(patch) {
@@ -210,7 +221,7 @@ export function createPush({ config, deviceId, store, fetch, key = VAPID_PUBLIC_
         if (!sub) {
           save(null);
           await fb.del(path(s.subId)).catch(() => {});
-          if (hosted) await clearPairKey(idb);
+          if (hosted) await dropKey();
           return "lost";
         }
         await keepKey();

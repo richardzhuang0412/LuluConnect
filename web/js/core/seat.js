@@ -23,13 +23,13 @@ export function seatYield({ mine, myDevice, now }) {
 
 /**
  * The identity the web publishes for my seat (§4.3): character / mode / outfit / place copied from the seat's presence;
- * never written → character = the seat's namesake, mode "couple", outfit = `defaultOutfits[character]` (or null), no place.
+ * never written → character = `defaults.character` else the seat's namesake, mode = `defaults.mode` else "couple", outfit = `defaultOutfits[character]` (or null), no place.
  */
-export function adoptIdentity(presence, seat, defaultOutfits = {}) {
-  const character = presence?.character ?? seat;
+export function adoptIdentity(presence, seat, defaultOutfits = {}, defaults = {}) {
+  const character = presence?.character ?? defaults.character ?? seat;
   return {
     character,
-    mode: presence?.mode ?? "couple",
+    mode: presence?.mode ?? defaults.mode ?? "couple",
     outfit: presence?.outfit ?? defaultOutfits[character] ?? null,
     place: presence?.place ?? null,
   };

@@ -13,7 +13,8 @@ final class PersonalToolsController {
     /// What the controller needs from the app (closures, so it stays free of AppDelegate's private state).
     struct Environment {
         var pet: () -> PetWindow?
-        var channel: () -> PairChannel?
+        /// Every pair's channel (multi-pair: my focus round goes out to all of them).
+        var channels: () -> [PairChannel]
         var character: () -> Role?
         /// v0.18: my own pet's bubble. The app picks the window: personal reminders are never held by 勿扰 / 专注.
         var showBubble: (BubbleItem) -> Void
@@ -124,7 +125,8 @@ final class PersonalToolsController {
         observers.append(nc.addObserver(forName: PersonalToolsNotification.didSnooze, object: nil, queue: .main) { [weak self] n in
             let kind = (n.userInfo?["kind"] as? String).flatMap(ReminderKind.init(rawValue:))
             let ackOf = n.userInfo?["ackOf"] as? String
-            MainActor.assumeIsolated { if let kind { self?.partnerReminderSnoozed(kind, ackOf: ackOf) } }
+            let pair = n.userInfo?["pair"] as? String   // multi-pair: the pair the reminder came from
+            MainActor.assumeIsolated { if let kind { self?.partnerReminderSnoozed(kind, ackOf: ackOf, pair: pair) } }
         })
 
         launching = true
@@ -137,9 +139,14 @@ final class PersonalToolsController {
         DispatchQueue.main.async { [weak self] in self?.refreshPet() }
     }
 
-    /// The channel was (re)created: publish the current focus round on it.
+    /// The channels were (re)created: publish the current focus round on each.
     func syncFocus() {
-        env.channel()?.setFocus(pomodoro.focusStatus)
+        env.channels().forEach(syncFocus(on:))
+    }
+
+    /// One channel was built: publish the current focus round on it.
+    func syncFocus(on channel: PairChannel) {
+        channel.setFocus(pomodoro.focusStatus)
     }
 
     // MARK: Housekeeping
@@ -467,12 +474,12 @@ final class PersonalToolsController {
         resetReminder(kind)
     }
 
-    private func partnerReminderSnoozed(_ kind: ReminderKind, ackOf: String?) {
+    private func partnerReminderSnoozed(_ kind: ReminderKind, ackOf: String?, pair: String?) {
         NSLog("[lulu] tools: partner %@ reminder snoozed", kind.rawValue)
         guard isEnabled(kind) else { return }
         snoozed(kind)
         // v0.14.4: remember that this snooze came from TA's reminder, so 「喝了」 on the re-reminder can say so.
-        if let ackOf { store.setRemindSnooze(RemindSnoozeOrigin(ackOf: ackOf, at: wall), for: kind) }
+        if let ackOf { store.setRemindSnooze(RemindSnoozeOrigin(ackOf: ackOf, at: wall, pair: pair), for: kind) }
     }
 
     /// 「喝了 / 好的」 on the local re-reminder: if it came from a partner-remind 「等会儿」 (≤ 2 h ago), tell TA.
@@ -481,8 +488,9 @@ final class PersonalToolsController {
         store.setRemindSnooze(nil, for: kind)
         guard RemindReply.isWithinLateWindow(snoozedAt: o.at, now: wall) else { return }
         NSLog("[lulu] tools: %@ done after all (snoozed %.0f s ago): telling TA", kind.rawValue, wall - o.at)
-        NotificationCenter.default.post(name: PersonalToolsNotification.didCompleteLate, object: nil,
-                                        userInfo: ["kind": kind.rawValue, "ackOf": o.ackOf])
+        var info: [String: Any] = ["kind": kind.rawValue, "ackOf": o.ackOf]
+        if let pair = o.pair { info["pair"] = pair }   // multi-pair: the receipt goes back to this pair only
+        NotificationCenter.default.post(name: PersonalToolsNotification.didCompleteLate, object: nil, userInfo: info)
     }
 
     private func addCup() {

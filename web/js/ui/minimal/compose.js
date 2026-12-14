@@ -11,7 +11,7 @@ import { icon } from "./icons.js";
 
 const MAX = 500;
 
-/** send({kind, …}); act("heart" | "water" | "stand"). */
+/** send({kind, …}) → anything, or false when nothing went out (a cancelled 发给谁？); act("heart" | "water" | "stand"). */
 export function createMiniCompose({ send, act }) {
   let intimate = true;
   let friendFirst = false;   // v0.26 friend mode: intimate stickers listed last
@@ -60,19 +60,27 @@ export function createMiniCompose({ send, act }) {
     const t = text.value.trim();
     if (!t) return;
     if (len() > MAX) { showNote(`太长啦：最多 ${MAX} 个字`); return; }
-    send({ kind: "text", text: clampText(t) });
-    text.value = "";
-    update();
+    // The box empties once the text went out. A send that did not (Esc in 发给谁？) leaves the draft where it is.
+    Promise.resolve(send({ kind: "text", text: clampText(t) })).then((sent) => {
+      if (sent === false || text.value.trim() !== t) return;   // cancelled, or the box was changed meanwhile
+      text.value = "";
+      update();
+    });
   }
 
   function sendSticker(s) {
-    const c = bar.counts();
-    c[s.id] = (c[s.id] || 0) + 1;
-    store.set("stickerSendCounts", c);
-    store.set("stickerRecent", stickerRules.recorded(s.id, Date.now(), bar.recent()));
-    send({ kind: "sticker", stickerId: s.id, label: s.label });
+    // The list closes and the text box has the keys BEFORE the send: with 2+ pairs the send opens 发给谁？, which takes
+    // the keys from here (Enter / ↑↓ answer it) and gives them back to the text box when it closes.
     togglePicker(false);
     text.focus({ preventScroll: true });
+    // The quick bar counts a sticker only once it went out.
+    Promise.resolve(send({ kind: "sticker", stickerId: s.id, label: s.label })).then((sent) => {
+      if (sent === false) return;
+      const c = bar.counts();
+      c[s.id] = (c[s.id] || 0) + 1;
+      store.set("stickerSendCounts", c);
+      store.set("stickerRecent", stickerRules.recorded(s.id, Date.now(), bar.recent()));
+    });
   }
 
   function nameChip(s, on) {

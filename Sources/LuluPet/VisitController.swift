@@ -36,11 +36,26 @@ final class VisitController {
         var seed: Int64 = 0
         /// v0.26: an intimate sticker the user chose (抱抱, 亲亲…): friend mode may play an intimate couple clip for it.
         var intimate = false
+        /// Multi-pair: the pair the message came from (its partner's character and content policy); nil = `identity()`.
+        var sender: Sender? = nil
+    }
+
+    /// Multi-pair: who a visit comes from. The visitor draws `character` and plays what `policy` allows.
+    struct Sender {
+        var pairId: String
+        var character: PetCharacter
+        var policy: ContentPolicy
     }
 
     enum VisitorState: String { case absent, entering, meeting, staying, leaving }
 
-    private(set) var visitorState = VisitorState.absent
+    private(set) var visitorState = VisitorState.absent {
+        didSet { if visitorState == .absent { visitorSender = nil } }
+    }
+    /// Multi-pair: the sender of the visit in progress (set when its visitor is prepared, cleared when it is gone).
+    private var visitorSender: Sender?
+    /// The pair the visitor in progress came from (nil = none, or a local / demo visit).
+    var visitorPair: String? { visitorSender?.pairId }
     /// v0.6: where our own pet is (home / leaving / away / returning) and the current trip (LuluCore).
     private(set) var location = PetLocation()
     var homeState: HomePlace { location.place }
@@ -197,18 +212,18 @@ final class VisitController {
 
     // MARK: v0.11 partner character + content policy
 
-    /// The character of the visiting pet: the partner's as far as known (never changes during a visit), else the
-    /// character that isn't ours.
+    /// The character of the visiting pet: the partner's as far as known (never changes during a visit; multi-pair:
+    /// the sender's), else the character that isn't ours.
     var visitorCharacter: PetCharacter {
         if visitorState != .absent, let look = visitorLook { return PetCharacter(look.0) }
-        return identity?().visitor ?? hostCharacter.map { PetCharacter($0).other } ?? .lumei
+        return visitorSender?.character ?? identity?().visitor ?? hostCharacter.map { PetCharacter($0).other } ?? .lumei
     }
     /// The sprite catalog / sounds / reactions still key characters by `Role` (same raw values).
     private var visitorRole: Role { Role(rawValue: visitorCharacter.rawValue) ?? .lumei }
 
     /// Which two-person clips and sounds may play with this partner (couple default when nobody told us).
     var policy: ContentPolicy {
-        if let p = identity?().policy { return p }
+        if let p = visitorSender?.policy ?? identity?().policy { return p }
         let me = hostCharacter.map(PetCharacter.init) ?? .lulu
         return ContentPolicy(myMode: .couple, partnerMode: .couple, me: me, partner: me.other)
     }
@@ -266,8 +281,16 @@ final class VisitController {
             Self.log("\(e.kind.rawValue) queued: home pet is out (\(homeState.rawValue))")
             return
         }
-        guard let host, host.isVisible, let visitor = prepareVisitor(outfit: e.outfit) else {
+        // Multi-pair: one visitor at a time; another pair's message shows on the home pet (phase 3 queues it).
+        if !e.local, visitorState != .absent, e.sender?.pairId != visitorPair {
+            Self.log("\(e.kind.rawValue): visitor busy with another pair: showing on the home pet")
+            onNoVisitor?(e)
+            return
+        }
+        if visitorState != .absent, let s = e.sender { visitorSender = s }   // the same pair: its latest policy
+        guard let host, host.isVisible, let visitor = prepareVisitor(outfit: e.outfit, sender: e.sender) else {
             Self.log("no visitor sprites for \(visitorCharacter.rawValue), showing \(e.kind.rawValue) on the home pet")
+            if visitorState == .absent { visitorSender = nil }
             onNoVisitor?(e)
             return
         }
@@ -388,8 +411,9 @@ final class VisitController {
     }
 
     /// The visitor window, dressed (when it isn't on screen) in `requested` (the message's outfit) if
-    /// this app has it, else the partner character's preferred outfit.
-    private func prepareVisitor(outfit requested: String?) -> PetWindow? {
+    /// this app has it, else the partner character's preferred outfit. A visitor not on screen yet comes from `sender`.
+    private func prepareVisitor(outfit requested: String?, sender: Sender?) -> PetWindow? {
+        if visitorState == .absent { visitorSender = sender }
         let partner = visitorRole
         guard hostCharacter != nil,
               let outfit = OutfitRules.visitorOutfit(requested: requested, available: sprites.outfits(for: partner),
@@ -736,11 +760,13 @@ final class VisitController {
 
     // MARK: v0.6 every send is a delivery visit (docs/superpowers/specs/2026-09-28-visits-design.md §12)
 
-    /// What a partner message does given where our pet is (LuluCore `PetLocation.incoming`).
-    func incomingAction(for m: Message) -> IncomingAction {
-        let action = location.incoming(m)
+    /// What a partner message does given where our pet is (LuluCore `PetLocation.incoming`). `fromTripTarget`: the
+    /// message came from the pair our trip went to (only that one can collide with it).
+    func incomingAction(for m: Message, fromTripTarget: Bool = true) -> IncomingAction {
+        let action = location.incoming(m, fromTripTarget: fromTripTarget)
         if homeState != .home {
             Self.log("incoming \(m.kind.rawValue) ts \(m.ts) trip \(m.trip ?? "(none)") while \(homeState.rawValue)"
+                     + (fromTripTarget ? "" : " from another pair")
                      + "\(location.bouncing ? " (bounce)" : ""), my trip ts \(location.tripTs.map(String.init) ?? "-")"
                      + " → \(action.rawValue)")
         }
@@ -938,7 +964,7 @@ final class VisitController {
                 nextStep()
             }
         case .hostVisitor:
-            guard let host, var e = danceEvent, let visitor = prepareVisitor(outfit: e.outfit) else {
+            guard let host, var e = danceEvent, let visitor = prepareVisitor(outfit: e.outfit, sender: e.sender) else {
                 // No sprites for the partner's pet: its message shows on the home pet instead of vanishing (B17).
                 if let e = danceEvent { danceEvent?.bubble = nil; onNoVisitor?(e) }
                 nextStep()
@@ -1020,7 +1046,7 @@ final class VisitController {
     /// Winner: our pet runs home from the edge it left by, the partner's pet alongside; meeting #2 here,
     /// then the visitor stays and leaves by the usual rules (its bubble is shown as usual).
     private func comeHomeWithVisitor() {
-        guard let host, let e = danceEvent, let visitor = prepareVisitor(outfit: e.outfit) else {
+        guard let host, let e = danceEvent, let visitor = prepareVisitor(outfit: e.outfit, sender: e.sender) else {
             if let e = danceEvent { danceEvent?.bubble = nil; onNoVisitor?(e) }   // B17: show it on the home pet
             runHome { [weak self] in self?.nextStep() }
             return

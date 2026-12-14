@@ -158,7 +158,7 @@ Node 版：`node node/server.mjs --vapid-file ~/LuluPet-keys/relay-vapid.json`�
 | 房间类型 | `pairs` / `groups` / `-` | 路径 |
 | 客户端 | `mac b<build>`（URLSession 默认 UA：`LuluPet/<CFBundleVersion> CFNetwork/…`，build = 构建时的 git 提交数，日报换算成版本）、`windows 0.28.1` / `linux 0.28.1`（Electron 默认 UA 里的 `<名字>/<版本> Chrome/… Electron/…`，版本是打包时写进 package.json 的 VERSION）、`android app`（WebView `; wv)`）、`ios app`（WKWebView：iPhone / iPad 而没有 `Safari/`）、`web` / `web mobile`（浏览器）；不是 App 的：`bot`、`script <curl\|node\|python\|…>`、`unknown cfnetwork` / `unknown empty` / `unknown`（v0.29.1 之前都是 `other`）。v0.29.1 起客户端自己报平台 + 版本，有就优先用：Mac 的 `X-LuluPet-Client: mac/0.29.1` 头，网页 / Windows / Linux / 安卓 socket 地址上的 `?c=windows-0.29.1` → `mac 0.29.1`、`windows 0.29.1`、`web 0.29.1`、`android app 0.29.1`… | 客户端标签（只有平台 + 版本），否则 User-Agent；只取这一个标签 |
 | 做什么 | `<rest\|sse\|ws>.<r\|w\|sub>.<区>`：区 = messages / presence / read / tools / devices / push / meta / members，另有 `room`（群的 `presence/<位>/room`，客厅位置）、`wipe`（删整个房间）、`root`；还有 `ws.open`、`ws.unsub`、`ws.ping`、`ws.bad`、`preflight`、`health`、`invalid` | 方法 + 路径；socket 帧按 op + path |
-| 结果 | `2xx`（101 也算）、`3xx`、`4xx`、`429`、`429room` / `429writes`（房间请求桶 / 写桶，`X-Relay-Throttle`）、`429memo`（Worker 自己重复的 429）、`5xx` | 状态码 |
+| 结果 | `2xx`（101 也算）、`2xxedge`（v0.30.3：旧客户端的小工具读取由 Worker 边缘缓存回答，没进 DO）、`3xx`、`4xx`、`429`、`429room` / `429writes`（房间请求桶 / 写桶，`X-Relay-Throttle`）、`429memo`（Worker 自己重复的 429）、`5xx` | 状态码 |
 | 国家 / 地区 | 两个字母（Cloudflare 的 `cf.country`；Node 版没有） | Cloudflare |
 
 一个小时一行：`stats_hours(day, hour, x, cc)`，`x` = `{"<区>|<客户端>|<做什么>|<结果>": 次数}`，`cc` = `{"CN": 次数}`。
@@ -168,6 +168,10 @@ Node 版：`node node/server.mjs --vapid-file ~/LuluPet-keys/relay-vapid.json`�
 `SHA-256("lulupet-stats:<r|d>:<id>")` 的前 16 字节，统计对象收到后再算 `HMAC(当天的随机盐, 它)` 取前 8 字节存进 `stats_seen`。
 **盐每天一个、随机生成**，当天 D 的盐和哈希在 D + 2 天删掉（只留下数字，进 `stats_days`），所以跨天认不出同一台设备，统计库里也从来
 没有原始 id。计数保留 90 天。
+
+**单台设备的请求量（v0.30.3，`sources`）**：来源 = 同一个房间里的同一个客户端标签（≈ 一台设备）。每个来源当天的请求 + 帧和它做得最多的
+几种事，按 `HMAC(当天的盐, SHA-256("lulupet-stats:s:<房间>|<客户端>"))` 存在 `stats_src`，和盐一起在 D + 2 天删掉（只留不带哈希的
+汇总）。接口只给汇总：来源个数、中位数、p90、最大值、直方图，和量最大的 10 个（客户端、次数、主要在做什么、当天哈希的前 8 位）。
 
 ### 怎么数（省钱）
 
@@ -190,9 +194,11 @@ UA 正则，presence 写入多读一次很小的 body。真的嫌多就把 `STAT
 GET /_relay/stats?day=2026-12-10            Authorization: Bearer <STATS_TOKEN>
 → {"v":1, "tz":"Asia/Shanghai", "day":"2026-12-10",
    "hours":{"20":{"x":{"pairs|windows 0.25.0|rest.w.presence|429memo":190, …}, "cc":{"CN":1234}}, …},
-   "distinct":{"rooms":{"pairs":54,"groups":7}, "devices":84, "devicesByClient":{"mac b1234":20, …}, "final":false}}
+   "distinct":{"rooms":{"pairs":54,"groups":7}, "devices":84, "devicesByClient":{"mac b1234":20, …}, "final":false},
+   "sources":{"count":90, "total":…, "median":1200, "p90":…, "max":36000, "hist":{"1-9":…, "10-99":…, "100-999":…, "1k-9.9k":…, "10k+":…},
+              "top":[{"h":"0a1b2c3d", "client":"windows 0.25.2", "n":36000, "kinds":{"rest.r.tools":31000, …}}, …]}}   （没有数据 = null）
 
-GET /_relay/stats?days=7[&until=2026-12-10]   → {"v":1, "tz", "until", "days":[{"day", "hours":<有数据的小时数>, "x", "cc", "distinct"}, …]}（旧 → 新）
+GET /_relay/stats?days=7[&until=2026-12-10]   → {"v":1, "tz", "until", "days":[{"day", "hours":<有数据的小时数>, "x", "cc", "distinct", "sources"}, …]}（旧 → 新）
 ```
 
 `final: true` = 这天的哈希已经删了，数字是删之前存下的。令牌比对是常数时间（两边先 SHA-256 再逐字节比）；没令牌、令牌不对、方法不对都回和

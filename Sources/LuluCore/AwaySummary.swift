@@ -10,6 +10,11 @@ public struct AwaySummary: Equatable, Sendable {
     }
 
     public static let title = "你不在的时候，TA来过～"
+    /// The card title when some of what came was from another pair: names those pairs' partners. The caller
+    /// passes `[]` when every queued message is from the current pair.
+    public static func title(senders: [String]) -> String {
+        senders.isEmpty ? title : "你不在的时候，\(senders.joined(separator: "、"))来过～"
+    }
     /// At most this many sticker lines; the rest collapse into one "还有 N 个表情" line.
     public static let maxStickerLines = 3
 

@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createChannel } from "../js/net/channel.js";
 import { createMemoryStore } from "../js/net/store.js";
+import { lockNameFor } from "../js/core/pairs.js";
 import {
   startFake, testPairCode, rest, makeEventSource, makeSilentEventSource, faultyFetch, waitFor, sleep, record, FAST, macMsg,
 } from "./net.helpers.mjs";
@@ -11,11 +12,11 @@ before(async () => { fake = await startFake(); });
 after(async () => { await fake?.stop(); });
 
 const open = [];
-function make({ seat = "lulu", code = testPairCode(), store = createMemoryStore(), fetch, ES, timing = {}, deviceId = "web-test-" + Math.random().toString(36).slice(2, 8), lock = false, lockName, defaultOutfits } = {}) {
+function make({ seat = "lulu", code = testPairCode(), store = createMemoryStore(), fetch, ES, timing = {}, deviceId = "web-test-" + Math.random().toString(36).slice(2, 8), lock = false, lockName, defaultOutfits, identityDefaults } = {}) {
   const ch = createChannel({
     config: { databaseURL: fake.url, pairCode: code, seat }, store, deviceId,
     fetch, EventSource: ES ?? makeEventSource(), timing: { ...FAST, ...timing, feed: { ...FAST.feed, ...(timing.feed ?? {}) } },
-    lock, lockName, lifecycle: false, isHidden: () => false, defaultOutfits,
+    lock, lockName, lifecycle: false, isHidden: () => false, defaultOutfits, identityDefaults,
   });
   open.push(ch);
   return { ch, code, store, deviceId, log: record(ch), r: rest(fake.url, code) };
@@ -423,4 +424,35 @@ test("polling fallback through the channel: state polling, sends still go out, r
   await waitFor(() => log.of("message").length === 1, { what: "live via poll" });
   ch.send({ kind: "text", text: "z", v: 1 });
   await waitFor(() => log.of("parked").length === 1, { what: "403 parked while polling works" });
+});
+
+test("identityDefaults: heartbeat into an empty seat carries {character: \"lumei\", mode: \"friend\"}", async () => {
+  const f = faultyFetch();
+  const { ch, log, r } = make({ seat: "lulu", fetch: f, identityDefaults: { character: "lumei", mode: "friend" } });
+  await ch.start();
+  await connected(log);
+  const beats = () => f.calls.filter((c) => c.method === "PUT" && c.url.includes("/presence/lulu.json"));
+  await waitFor(() => beats().length >= 1, { what: "heartbeat" });
+  const body = JSON.parse(beats()[0].body);
+  assert.equal(body.character, "lumei");
+  assert.equal(body.mode, "friend");
+  const p = await r.get("presence/lulu");
+  assert.equal(p.character, "lumei");
+  assert.equal(p.mode, "friend");
+});
+
+test("primary keeps the legacy lock name; extras lock \"lulupet-channel:<id>\"", async () => {
+  const names = [];
+  const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: { request: (name, opts, cb) => { names.push(name); return Promise.resolve(cb(opts?.ifAvailable ? {} : undefined)); } } } });
+  try {
+    for (const [id, primary] of [["pid1", true], ["pid2", false]]) {
+      const { ch } = make({ lock: true, lockName: lockNameFor(id, primary) });
+      await ch.start();
+      ch.stop();
+    }
+  } finally {
+    if (real) Object.defineProperty(globalThis, "navigator", real); else delete globalThis.navigator;
+  }
+  assert.deepEqual(names, ["lulupet-channel", "lulupet-channel:pid2"]);
 });

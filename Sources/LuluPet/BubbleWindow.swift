@@ -21,10 +21,12 @@ struct BubbleItem {
     var content: Content
     /// The source message, marked read once this bubble is dismissed (nil for local demo items).
     var message: Message?
+    /// Multi-pair: the pair `message` came from (marked read there, replies go back to it); nil = a local / demo item.
+    var pair: String? = nil
     /// Dismisses itself this many seconds after it is shown (e.g. a visit's greeting); nil = stays until clicked.
     var autoHide: TimeInterval? = nil
-    /// More messages this bubble stands for (a summary card), marked read with it.
-    var alsoRead: [Message] = []
+    /// More messages this bubble stands for (a summary card), marked read with it in their pairs.
+    var alsoRead: [(Message, String)] = []
     /// A card's button (the bubble is dismissed first).
     var action: (() -> Void)? = nil
     /// v0.10 text bubbles with up to two buttons (「喝了 ✓」「等会儿」…); such a bubble has no「收到 ❤️」.
@@ -68,6 +70,8 @@ final class BubbleWindow: NSPanel {
     private var current: BubbleItem? { items.current }
     /// The bubble on screen now (for its anchor).
     var currentItem: BubbleItem? { items.current }
+    /// The bubble on screen and the ones waiting behind it, in order (test hooks).
+    var queuedItems: [BubbleItem] { items.all }
     private var anchor: NSRect = .zero
     private let bubbleView = BubbleView(frame: .zero)
     private var autoHideWork: DispatchWorkItem?

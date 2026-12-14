@@ -171,7 +171,7 @@ test("web notify.js: with the Windows bridge every kind goes to the main process
     assert.deepEqual(msg.actions, []); assert.equal(msg.sticky, false); assert.equal(msg.silent, true);
     assert.equal(pomo.sticky, false); assert.equal(pomo.silent, false);
     assert.equal(grp.show, false, "a group click opens the 客厅, not the pet"); assert.equal(grp.silent, true);
-    assert.deepEqual(JSON.parse(own.route), { kind: "own-remind", key: null, remind: "water", slot: null });
+    assert.deepEqual(JSON.parse(own.route), { kind: "own-remind", key: null, remind: "water", slot: null, pair: null });
 
     const got = [];
     notify.onAction((x) => got.push(x));
@@ -206,7 +206,7 @@ test("web notify.js: no bridge → the service worker path as before (browser un
     const o = shown[0].o;
     assert.deepEqual(o.actions, [{ action: "done", title: "喝了" }, { action: "later", title: "等会儿" }]);
     assert.equal(o.tag, "own-water"); assert.equal(o.renotify, true); assert.equal(o.requireInteraction, true);
-    assert.deepEqual(o.data, { kind: "own-remind", key: null, remind: "water", slot: null });
+    assert.deepEqual(o.data, { kind: "own-remind", key: null, remind: "water", slot: null, pair: null });
   } finally {
     if (swDesc) Object.defineProperty(globalThis.navigator, "serviceWorker", swDesc); else delete globalThis.navigator.serviceWorker;
     globalThis.window = saved.window; globalThis.Notification = saved.Notification;
@@ -215,11 +215,37 @@ test("web notify.js: no bridge → the service worker path as before (browser un
 
 test("renderer: a click on TA's message opens 传话 on Windows only; the group click opens the 客厅 through notify.js", () => {
   const app = readFileSync(resolve(HERE, "../js/app.js"), "utf8");
-  assert.match(app, /if \(action === "open"\) \{\s*if \(desktopBridge && data\.kind === "message" && can\.compose\) showPanel\("compose", \{ compact: true \}\);\s*return;/);
+  // (which pair it opens for: multi-pair-app.test.mjs)
+  assert.match(app, /if \(action === "open"\) \{\s*if \(!\(desktopBridge && data\.kind === "message" && can\.compose\)\) return;/);
+  assert.match(app, /const open = \(\) => showPanel\("compose", \{ compact: true \}\);/);
   const mini = readFileSync(resolve(HERE, "../js/ui/minimal/run.js"), "utf8");
-  assert.match(mini, /if \(window\.luluDesktop\?\.isDesktop && data\.kind === "message"\) compose\.focus\(\);/);
+  assert.match(mini, /if \(action === "open"\) \{\s*if \(!\(window\.luluDesktop\?\.isDesktop && data\.kind === "message"\)\) return;/);
+  assert.match(mini, /if \(to === cur\(\)\) compose\.focus\(\);/);
   const gf = readFileSync(resolve(HERE, "../js/ui/lounge/group-feature.js"), "utf8");
   assert.match(gf, /notify\.onAction\?\.\(\(\{ data \}\) => \{ if \(data\?\.kind === "group"\) openRoom\(\{\}\); \}\);/);
   assert.match(gf, /notify\.notify\("group", note\)/);
   assert.doesNotMatch(gf, /notifyGroup\(note\)/);
+});
+
+test("parseRoute keeps pair; notify writes data.pair", async () => {
+  const saved = { window: globalThis.window, Notification: globalThis.Notification };
+  const sent = [];
+  globalThis.window = { Notification: {}, luluDesktop: { isDesktop: true, notify: (n) => sent.push(n), onNotification() {} } };
+  globalThis.Notification = { permission: "granted" };
+  const swDesc = Object.getOwnPropertyDescriptor(globalThis.navigator, "serviceWorker");
+  Object.defineProperty(globalThis.navigator, "serviceWorker", { configurable: true, value: { addEventListener() {} } });
+  try {
+    const notify = await import("../js/ui/notify.js?pair");
+    const pair = "abcdefghijklmnopqrstuvwxyz234567";
+    await notify.notify("partner-remind", { title: "小王说：", body: "喝水啦", key: "m1", remind: "water", pair });
+    await notify.notify("message", { title: "噜妹说：", body: "在吗", key: "m2" });
+    assert.deepEqual(JSON.parse(sent[0].route), { kind: "partner-remind", key: "m1", remind: "water", slot: null, pair });
+    assert.equal(JSON.parse(sent[1].route).pair, null, "no pair given → null");
+    assert.deepEqual(notify.parseRoute(sent[0].route), { kind: "partner-remind", key: "m1", remind: "water", slot: null, pair });
+    assert.equal(notify.parseRoute(JSON.stringify({ kind: "message", key: "k" })).pair, null);
+    assert.equal(notify.parseRoute(JSON.stringify({ kind: "message", key: "k", pair: 7 })).pair, null, "not a string → null");
+  } finally {
+    if (swDesc) Object.defineProperty(globalThis.navigator, "serviceWorker", swDesc); else delete globalThis.navigator.serviceWorker;
+    globalThis.window = saved.window; globalThis.Notification = saved.Notification;
+  }
 });

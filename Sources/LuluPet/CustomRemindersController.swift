@@ -313,6 +313,23 @@ final class CustomRemindersController {
 
     // MARK: Sync
 
+    /// The primary pair's room (eye drops and custom reminders never follow the current pair).
+    private static func syncKey(_ cfg: AppConfig) -> String {
+        "\(cfg.effectiveServer.rawValue)|\(cfg.normalizedDatabaseURL)|\(cfg.pairCode)|\(cfg.role.rawValue)"
+    }
+
+    /// `remove` promoted another pair to primary: the list stays and is merged into (and uploaded to) the new room by the
+    /// next refresh; only the occurrence writes meant for the old room are dropped.
+    func primaryPromoted() {
+        if let cfg = env.config(), cfg.effectiveMode != .solo, cfg.isComplete {
+            syncData = syncData.retargeted(to: Self.syncKey(cfg))
+            store.customRemindersSync = syncData
+        }
+        nextRefresh = 0
+        NSLog("[lulu] custom: primary changed, list re-published")
+        refreshSoon(reason: "primary")
+    }
+
     private func updateSyncTarget() {
         guard let cfg = env.config(), cfg.effectiveMode != .solo, cfg.isComplete else {
             if syncKey != nil { NSLog("[lulu] custom: local only (solo)") }
@@ -321,7 +338,7 @@ final class CustomRemindersController {
             status = .solo
             return
         }
-        let key = "\(cfg.effectiveServer.rawValue)|\(cfg.normalizedDatabaseURL)|\(cfg.pairCode)|\(cfg.role.rawValue)"
+        let key = Self.syncKey(cfg)
         guard key != syncKey else { return }
         syncKey = key
         sync = CustomRemindersSync(client: FirebaseClient.forConfig(cfg, defaults: store.defaults), seat: cfg.role)

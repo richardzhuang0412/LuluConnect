@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as M from "../js/ui/minimal/logic.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 test("minimal: prefs decode with defaults (off, chime on, thumbs / hideContent / discreet off)", () => {
   assert.deepEqual(M.decodePrefs(null), { on: false, chime: true, thumbs: false, hideContent: false, discreet: false, chosen: false });
@@ -100,4 +102,63 @@ test("minimal: a backlog never re-raises a reminder I already answered (here or 
   assert.ok(answered.has(key(remindA)));
   // answered earlier in this browser (stored set) → also skipped
   assert.deepEqual(settleBacklog([remindB], "lulu", new Set([key(remindB)]), key), []);
+});
+
+// ---- multi-pair (phase 1), checked on the source of run.js like multi-pair-app.test.mjs does for app.js ----
+const run = readFileSync(fileURLToPath(new URL("../js/ui/minimal/run.js", import.meta.url)), "utf8");
+/** The `{…}` block that starts at the first "{" at or after `from`. */
+function blockAt(src, from) {
+  const start = src.indexOf("{", from);
+  let depth = 0;
+  for (let i = start; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth === 0) return src.slice(start, i + 1);
+  }
+  throw new Error("unbalanced");
+}
+const fnText = (name) => { const at = run.indexOf(`function ${name}(`); assert.ok(at >= 0, `function ${name}`); return blockAt(run, run.indexOf(")", at)); };
+const onPairText = (type) => { const at = run.indexOf(`onPair("${type}",`); assert.ok(at >= 0, `onPair ${type}`); return blockAt(run, run.indexOf("=>", at)); };
+
+test("run.js: one runtime of pairs; tools sync and eye drops on rt.primary()", () => {
+  assert.match(run, /createPairsRuntime\(\{/);
+  assert.match(run, /createToolsSync\(\{ config: rt\.primary\(\)\.config/, "tools sync on the primary pair");
+  assert.doesNotMatch(run, /createChannel\(\{ config,/, "no single hard-wired channel");
+});
+
+test("run.js: my seat / outfit follow the primary; every pair's presence and connection are heard", () => {
+  const body = onPairText("mySeat");
+  const guard = body.search(/if \(!pair\.primary\) return;/);
+  assert.ok(guard > 0);
+  for (const w of [/state\.mine = /, /state\.identity = /, /outfits\.setSeat\(/]) assert.ok(body.search(w) > guard, `${w} after the primary check`);
+  assert.match(onPairText("partner"), /pair === cur\(\)/, "the header follows the current pair only");
+  assert.match(onPairText("connection"), /pair\.primary/, "another tab holding the primary steps this one aside");
+});
+
+test("run.js: 和谁玩 only with 2+ pairs, choosing runs rt.setCurrent", () => {
+  const menu = fnText("moreMenu");
+  const at = menu.indexOf("和谁玩");
+  assert.ok(at > 0);
+  assert.match(menu.slice(Math.max(0, at - 80), at), /rt\.count\(\) >= 2/);
+  assert.match(menu.slice(at), /rt\.setCurrent\(/);
+});
+
+test("run.js: a message from a pair that is not current → notices.add with 去看看, which switches to it", () => {
+  const body = onPairText("message");
+  assert.match(body, /pair !== cur\(\)|pair === cur\(\)/);
+  const notice = fnText("otherPairNotice");
+  assert.match(notice, /notices\.add\(/);
+  assert.match(notice, /去看看/);
+  assert.match(notice, /rt\.setCurrent\(pair\.id\)/);
+  assert.match(notice, /\$\{[^}]*\}：\$\{/, "「name：line」");
+  assert.match(run, /notify\.notify\(kind, \{[^}]*pair: pair\.id/, "the system notification keeps its pair id");
+});
+
+test("run.js: 记录 is the current pair's database; replies go back to the pair a message came from", () => {
+  assert.match(run, /createHistoryTab\(\{[^]*?dbName: cur\(\)\.dbName/);
+  const reply = fnText("reply");
+  assert.match(reply, /pairOf\(msg\)/);
+  assert.ok(reply.indexOf("if (!pair)") >= 0 && reply.indexOf("if (!pair)") < reply.indexOf("channel.send("), "a removed pair is dropped before anything is sent");
+  assert.match(run, /pairForId\(rt, msg\?\.via\?\.pairId, cur\)/, "no recorded pair = the current one, a removed one = null");
+  assert.match(fnText("handleAction"), /remindOwner\(\{ pairs: rt\.list\(\), get: rt\.get, recorded: data\.pair/);
+  assert.match(run, /pairOfRemind/, "the 等会儿 follow-up answers the pair that sent the reminder");
 });

@@ -1,6 +1,11 @@
 // 设置 → 「手机 / 后台提醒」 (Web Push, spec docs/superpowers/specs/2026-10-22-web-push.md §4). Self-contained:
 // settings-tab.js calls initPush once at start (re-stores a renewed subscription, phones report page visibility)
 // and pushSection(rerender) while it renders.
+//
+// Every pair (multi-pair phase 1): a browser holds one push subscription with one applicationServerKey, and each pair's
+// room needs its own record of it (push/{seat}/{subId}). So one switch, driven by the primary pair, fans out to every
+// pair whose pushes come from the same sender (the same relay key / the same Firebase); a pair on another server gets
+// a note instead (no background pushes for it; the open page still tells you).
 
 import { h, toast } from "./dom.js";
 import { store, deviceId } from "./store.js";
@@ -9,36 +14,111 @@ import { segmented } from "./settings-tab.js";
 import { createPush, fetchRelayPushKey } from "../net/push.js";
 import { PUBLIC_SITE } from "../site.js";
 
-let push = null;
+let members = [];   // [{pair, push}]: the primary's first, then each pair on the same push sender
+let skipped = [];   // pairs on another push sender
+let fan = null;     // the switch (below), once the primary's push is made
+let started = null;
 let busy = false;
 let publicSiteNote = false;
 let hosted = false;
 
-function start(config, key) {
-  try {
-    push = createPush({ config, deviceId: deviceId(), store, ...(key !== undefined ? { key } : {}) });
-    if (push.support() === "ok") push.refresh().then((r) => { if (r === "lost") toast("手机 / 后台提醒断开了，到 设置 里重新打开", 6000); });
-  } catch (e) {
-    console.warn("[lulu] push", e);
-    push = null;
+const keyIdOf = (pair) => (pair.primary ? "pair" : "pair:" + pair.id);
+const pushable = (pair) => !!pair?.config?.pairCode && (pair.config.seat === "lulu" || pair.config.seat === "lumei");
+
+/**
+ * Who sends a pair's pushes: hosted → the relay, by its VAPID key (fetched, cached); self-hosted → its own Cloud
+ * Functions, which sign with this deployment's key (none on the public copy). Pairs share the subscription only when
+ * this matches the primary's.
+ */
+async function senderOf(pair, fetchKey) {
+  if (pair.config.server === "hosted") {
+    const key = await fetchKey({ relayURL: pair.config.databaseURL, store });
+    return { key, id: "relay " + key };
+  }
+  return { key: undefined, id: PUBLIC_SITE ? null : "firebase " + pair.config.databaseURL };
+}
+
+/** The switch: the primary's status; enable / setPrefs / refresh go to every pair in order, disable the extras first. */
+const fanOut = {
+  support: () => members[0].push.support(),
+  status: () => members[0].push.status(),
+  notes: () => skipped.map((p) => `${p.name()}：这一对收不到后台推送（不在同一个服务器上）`),
+  async enable(prefs) {
+    await members[0].push.enable(prefs);
+    await eachExtra((push) => push.enable(extraPrefs(fanOut.status().prefs)));
+  },
+  async disable() {
+    await eachExtra((push) => push.disable({ keepSubscription: true }));
+    await members[0].push.disable();
+  },
+  async setPrefs(patch) {
+    await members[0].push.setPrefs(patch);
+    await eachExtra((push) => push.setPrefs(extraPrefs(patch)));
+  },
+  /** At start; a pair added while push was on is signed up here (no prompt: only with permission already granted). */
+  async refresh() {
+    const r = await members[0].push.refresh();
+    const on = fanOut.status().on;
+    await eachExtra((push) => (on && !push.status().on && globalThis.Notification?.permission === "granted"
+      ? push.enable(extraPrefs(fanOut.status().prefs)) : push.refresh()));
+    return r;
+  },
+};
+/** Eye drops are the primary pair's only (its tools room): never pushed from another pair's room. */
+const extraPrefs = (prefs) => ({ ...prefs, eyedrops: false });
+/** An extra pair that fails is logged and left off (the next start signs it up again); the primary's error is shown. */
+async function eachExtra(fn) {
+  for (const { push } of members.slice(1)) {
+    try { await fn(push); } catch (e) { console.warn("[lulu] push", e); }
   }
 }
 
 /**
- * Once per page: needs the pair config (paired modes only). 噜噜中转 (v0.30, §40): the relay sends the pushes with its
- * own key, fetched from it (cached); works on any copy of the web app. `onReady` re-renders once the key is known.
+ * Once per page, with the page's pairs (pairs-runtime pairs: {id, primary, config, store, name}; paired modes only).
+ * 噜噜中转 (v0.30, §40): the relay sends the pushes with its own key, fetched from it (cached); works on any copy of
+ * the web app. `onReady` re-renders once the keys are known. Resolves to the switch (null when there is none).
  */
-export function initPush(config, onReady = () => {}) {
-  if (push || !config?.pairCode || (config.seat !== "lulu" && config.seat !== "lumei")) return;
-  if (config.server === "hosted") {
-    hosted = true;
-    fetchRelayPushKey({ relayURL: config.databaseURL, store }).then((key) => { if (!push) { start(config, key); onReady(); } });
-    return;
-  }
+export function initPush(pairsList, onReady = () => {}, { make = createPush, fetchKey = fetchRelayPushKey } = {}) {
+  if (started) return started;
+  const pairs = (Array.isArray(pairsList) ? pairsList : []).filter(pushable);
+  const primary = pairs.find((p) => p.primary);
+  if (!primary) return (started = Promise.resolve(null));
+  hosted = primary.config.server === "hosted";
   // The public copy (site.js): a self-hosted pair's pushes come from its own Cloud Functions with its own VAPID key,
   // which cannot sign for subscriptions made here — explain instead of offering a switch that would never ring.
-  if (PUBLIC_SITE) { publicSiteNote = true; return; }
-  start(config);
+  if (!hosted && PUBLIC_SITE) { publicSiteNote = true; return (started = Promise.resolve(null)); }
+  const ordered = [primary, ...pairs.filter((p) => p !== primary)];
+  started = (async () => {
+    try {
+      const senders = await Promise.all(ordered.map((p) => senderOf(p, fetchKey)));
+      ordered.forEach((pair, i) => {
+        if (i > 0 && senders[i].id !== senders[0].id) { skipped.push(pair); return; }
+        const key = senders[i].key;
+        const push = make({ config: pair.config, deviceId: deviceId(), store: pair.store, keyId: keyIdOf(pair), ...(key !== undefined ? { key } : {}) });
+        members.push({ pair, push });
+      });
+      fan = fanOut;
+      if (fan.support() === "ok") fan.refresh().then((r) => { if (r === "lost") toast("手机 / 后台提醒断开了，到 设置 里重新打开", 6000); });
+    } catch (e) {
+      console.warn("[lulu] push", e);
+      members = []; skipped = []; fan = null;
+    }
+    onReady();
+    return fan;
+  })();
+  return started;
+}
+
+/**
+ * A pair is removed from this device: its room record and key record go. `keepSubscription` while another pair still
+ * uses the browser's subscription.
+ */
+export async function stopPairPush(pair, { keepSubscription = true, make = createPush } = {}) {
+  skipped = skipped.filter((p) => p.id !== pair.id);
+  const i = members.findIndex((m) => m.pair.id === pair.id);
+  const push = i >= 0 ? members.splice(i, 1)[0].push : make({ config: pair.config, deviceId: deviceId(), store: pair.store, keyId: keyIdOf(pair) });
+  if (!members.length) fan = null;
+  await push.disable({ keepSubscription });
 }
 
 export const PUBLIC_SITE_NOTE = "这个公共网页版收不到手机 / 后台推送：自己的 Firebase 的推送要用你们自己部署的网页版和 Cloud Functions（见 GitHub 上的「网页版」说明）。页面开着时的提醒照常。";
@@ -51,6 +131,7 @@ const NOTES = {
 };
 
 export function pushSection(rerender) {
+  const push = fan;
   if (!push) {
     return publicSiteNote ? h("section.set-section", h("h3.set-title", "手机 / 后台提醒"), h("div.set-note", PUBLIC_SITE_NOTE)) : null;
   }
@@ -75,6 +156,7 @@ export function pushSection(rerender) {
         : hosted
           ? "打开后，TA 的消息、TA 叫你喝水，页面关着时也会推到这台设备（手机要先添加到主屏幕）。推送由噜噜中转发出，内容仍然是加密的，只有这台设备能解开。"
           : "打开后，TA 的消息、TA 叫你喝水，还有眼药水提醒，页面关着时也会推到这台设备（手机要先添加到主屏幕）。"),
+      push.notes().map((n) => h("div.set-note", n)),
       st.on ? [
         check("TA 的消息（文字、表情、爱心）", p.messages, pref("messages")),
         check("TA 叫我喝水 / 起来动动，和 TA 的回复", p.reminders, pref("reminders")),

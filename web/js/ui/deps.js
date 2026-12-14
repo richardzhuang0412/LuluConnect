@@ -29,9 +29,13 @@ import { fetchCurrent } from "../net/weather-client.js";
 import { createLocalStore } from "../net/store.js";
 export { createScheduler } from "../net/scheduler.js";
 export { createToolsSync } from "../net/tools-sync.js";
-export { openHistory, messagesFetcher, deleteHistory } from "../net/history-db.js";
+export { openHistory, messagesFetcher, deleteHistory, moveHistory } from "../net/history-db.js";
 /** 一个人用 (no pair): core/solo.js. */
 export { isSolo, tabsFor, tabFor, pairFeatures, saveSolo, SoloChannel } from "../core/solo.js";
+/** A seat written by a web / Windows client (not a Mac): core/seat.js. */
+export { isWebDevice } from "../core/seat.js";
+/** 发给谁？ (multi-pair phase 2): core/recipients.js. */
+export { needsPicker, pickerTitle, recipientRows, sendsDirect } from "../core/recipients.js";
 
 const params = new URLSearchParams(location.search);
 /** Dev only: "fake" / "pip" run the scripted fake channel (js/ui/dev, not deployed). */
@@ -151,6 +155,8 @@ export const makeDeviceId = () => config.makeDeviceId(crypto.randomUUID());
 export const awayParts = (msgs, now, me) => away.summaryParts(away.summarize(msgs, now, me));
 export const isStaleAway = (m, now) => away.isStale(m, now);
 export const allowsIntimate = (myMode, partnerMode) => policy.allowsIntimate(myMode, partnerMode);
+/** The mode a pair plays in: "friend" when either side is a friend, else "couple" ("solo" when I am solo). */
+export const effectiveMode = (myMode, partnerMode) => policy.effectiveMode(myMode, partnerMode);
 /** v0.26: couple only — automatic choices (meeting pools, voice lines) may be intimate. */
 export const allowsIntimateAutomatically = (myMode, partnerMode) => policy.allowsIntimateAutomatically(myMode, partnerMode);
 /** v0.26 「朋友动作优先」: friend mode. */

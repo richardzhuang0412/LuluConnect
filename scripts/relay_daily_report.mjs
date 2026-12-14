@@ -26,6 +26,20 @@ const TZ_OFFSET_MS = 8 * 3_600_000;
 /** 「旧版」：这个版本及以前（0.25.x 不认 Retry-After、presence 写得勤，docs/upgrade-compat.md §27–§29）。 */
 export const OLD_VERSION = [0, 25, 99];
 
+/**
+ * Workers Paid 每月含量和超出部分的单价（美元）。这是 2026 年的公开价目（list price），**以 Cloudflare 后台为准**：
+ * Workers & Pages → Plans / Billing 里能看到实际含量和单价，变了就改这里。
+ */
+export const PLAN = {
+  workerIncluded: 10_000_000,   // Worker 请求 / 月
+  doIncluded: 1_000_000,        // Durable Object 请求 / 月
+  workerPerMillion: 0.30,       // 超出的 Worker 请求，每百万（list price，请在 Cloudflare 后台核对）
+  doPerMillion: 0.15,           // 超出的 DO 请求，每百万（list price，请在 Cloudflare 后台核对）
+};
+/** 「单台设备量异常」：一个来源一天的请求 + 帧超过中位数的这么多倍，且至少这么多次。 */
+export const ABNORMAL_FACTOR = 10;
+export const ABNORMAL_MIN = 1_000;
+
 // ---- 数据整理 ----
 
 const shanghaiDay = (ms) => new Date(ms + TZ_OFFSET_MS).toISOString().slice(0, 10);
@@ -99,7 +113,7 @@ const transport = (kind) => (kind.startsWith("ws.") ? "ws" : kind.startsWith("re
 
 /** 一天的计数（{x: {"sec|client|kind|status": n}}）→ 各维度的合计。 */
 export function digest(x, macVersions = []) {
-  const d = { total: 0, byClient: {}, byPlatform: {}, byCategory: {}, byStatus: {}, bySection: {}, byTransport: {}, clientTransport: {}, clientStatus: {}, kinds: {}, clientKinds: {}, push: {} };
+  const d = { total: 0, edge: 0, byClient: {}, byPlatform: {}, byCategory: {}, byStatus: {}, bySection: {}, byTransport: {}, clientTransport: {}, clientStatus: {}, kinds: {}, clientKinds: {}, push: {} };
   for (const [k, n] of Object.entries(x ?? {})) {
     const { section, client, kind, status } = parseKey(k);
     // v0.30 (§40): pushes the relay sent ("push.<service>" by status, "push.coalesced"): not client requests
@@ -110,15 +124,16 @@ export function digest(x, macVersions = []) {
     bump(d.byPlatform, platformOf(label), n);
     bump(d.byCategory, category(kind), n);
     bump(d.byStatus, status, n);
+    if (status === "2xxedge") d.edge += n;
     bump(d.bySection, section, n);
     bump(d.byTransport, transport(kind), n);
     bump(d.clientTransport, `${label}|${transport(kind)}`, n);
-    if (status !== "2xx") bump(d.clientStatus, `${label}|${status}`, n);
+    if (!status.startsWith("2xx")) bump(d.clientStatus, `${label}|${status}`, n);
     bump(d.kinds, kind, n);
     bump((d.clientKinds[label] ??= {}), kind, n);
   }
   // 计费估算（Workers Paid）：Worker 请求 = 除了长连接帧以外的一切；DO 请求 = 进了 Durable Object 的 HTTP / 升级（不含
-  // Worker 自己挡掉的 429memo 和无效请求、预检、健康检查）+ 帧 / 20
+  // Worker 自己挡掉的 429memo、边缘缓存答的 2xxedge 和无效请求、预检、健康检查）+ 帧 / 20
   let worker = 0, doReq = 0;
   for (const [k, n] of Object.entries(x ?? {})) {
     const { kind, status } = parseKey(k);
@@ -126,7 +141,7 @@ export function digest(x, macVersions = []) {
     const frame = kind.startsWith("ws.") && kind !== "ws.open";
     if (!frame) worker += n;
     if (frame) doReq += n / 20;
-    else if ((kind.startsWith("rest.") || kind.startsWith("sse.") || kind === "ws.open") && status !== "429memo") doReq += n;
+    else if ((kind.startsWith("rest.") || kind.startsWith("sse.") || kind === "ws.open") && status !== "429memo" && status !== "2xxedge") doReq += n;
   }
   d.billing = { worker, do: Math.round(doReq) };
   return d;
@@ -136,6 +151,71 @@ const devicesByLabel = (distinct, macVersions) => {
   for (const [c, n] of Object.entries(distinct?.devicesByClient ?? {})) bump(out, displayClient(c, macVersions), n);
   return out;
 };
+
+/**
+ * 报告那天和前 6 天（共 7 天，旧 → 新）的日活设备、活跃房间（配对 + 群）；没有数据的那天是 null。
+ * @param {{day: string, byDay: Map<string, object>}} p
+ */
+export function trendDays({ day, byDay }) {
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(day, -i);
+    const e = byDay.get(d);
+    const has = !!e && (e.hours > 0 || (e.distinct?.devices ?? 0) > 0);
+    const r = e?.distinct?.rooms ?? {};
+    out.push({
+      day: d, devices: has ? e.distinct?.devices ?? 0 : null, rooms: has ? (r.pairs ?? 0) + (r.groups ?? 0) : null,
+      pairs: has ? r.pairs ?? 0 : null, groups: has ? r.groups ?? 0 : null,
+    });
+  }
+  return out;
+}
+
+/** 一行小柱状图（▁…█，按这一行的最大值；null → 空格）。 */
+export function sparkline(values) {
+  const max = Math.max(0, ...values.filter((v) => v !== null));
+  return values.map((v) => (v === null ? " " : "▁▂▃▄▅▆▇█"[max ? Math.min(7, Math.floor((v / max) * 7.999)) : 0])).join("");
+}
+
+/**
+ * 本月用量预估：报告那天和前 6 天里有数据的天，Worker / DO 请求的日均 × 30，对比 PLAN 的含量。
+ * → {days, from, rows: [{name, perDay, month, included, over, cost}], cost, edge} 或 null（没有数据）。
+ */
+export function projection({ day, byDay, macVersions = [], today = null }) {
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDays(day, -i);
+    const e = byDay.get(d);
+    if (e && e.hours > 0) days.push({ d, g: d === day && today ? today : digest(e.x, macVersions) });
+  }
+  if (!days.length) return null;
+  const avg = (f) => days.reduce((a, x) => a + f(x.g), 0) / days.length;
+  const row = (name, perDay, included, perMillion) => {
+    const month = perDay * 30;
+    const over = Math.max(0, month - included);
+    return { name, perDay, month, included, over, cost: (over / 1_000_000) * perMillion };
+  };
+  const rows = [
+    row("Worker 请求", avg((g) => g.billing.worker), PLAN.workerIncluded, PLAN.workerPerMillion),
+    row("Durable Object 请求", avg((g) => g.billing.do), PLAN.doIncluded, PLAN.doPerMillion),
+  ];
+  return { days: days.length, from: days[0].d, rows, cost: rows[0].cost + rows[1].cost, edge: avg((g) => g.edge ?? 0) };
+}
+
+/**
+ * 单台设备量异常：中转的 per-source 统计（GET /_relay/stats 每天的 `sources`）→ 超过中位数 ABNORMAL_FACTOR 倍、且
+ * ≥ ABNORMAL_MIN 次的来源（只有前 10 名里的才看得到）。没有这项统计（老中转）→ null。
+ */
+export function abnormalSources(sources, macVersions = []) {
+  if (!sources || !sources.count) return null;
+  const median = Math.max(1, sources.median ?? 0);
+  const flagged = (sources.top ?? []).filter((t) => t.n >= ABNORMAL_FACTOR * median && t.n >= ABNORMAL_MIN).map((t) => {
+    const client = displayClient(t.client, macVersions);
+    const [kind, kn] = sorted(t.kinds ?? {})[0] ?? ["–", 0];
+    return { h: t.h ?? null, client, n: t.n, times: t.n / median, main: kind === "–" ? "–" : `${kind}（${category(kind)}，${pct(kn, t.n)}）` };
+  });
+  return { count: sources.count, median: sources.median, p90: sources.p90, max: sources.max, hist: sources.hist ?? {}, flagged };
+}
 
 // ---- 格式 ----
 
@@ -173,7 +253,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const dist = today.distinct ?? {};
   const rooms = (x) => (x?.rooms?.pairs ?? 0) + (x?.rooms?.groups ?? 0);
   const messages = (g) => g.byCategory["消息（发 / 删；串门、表情、提醒都在里面）"] ?? 0;
-  const errors = (g) => (g.total ? sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => s !== "2xx" && s !== "3xx"))) : 0);
+  const errors = (g) => (g.total ? sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => !s.startsWith("2xx") && s !== "3xx"))) : 0);
   const throttled = (g) => sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => s.startsWith("429"))));
 
   const L = [];
@@ -193,7 +273,29 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   row("出错（4xx / 429 / 5xx）", errors(D), P ? errors(P) : null, avg((_, g) => errors(g)));
   row("估算 Worker 请求", D.billing.worker, P?.billing.worker ?? null, avg((_, g) => g.billing.worker));
   row("估算 Durable Object 请求", D.billing.do, P?.billing.do ?? null, avg((_, g) => g.billing.do));
-  L.push("", `每台活跃设备每天约 ${fmt(D.total / Math.max(1, dist.devices ?? 0))} 次请求 / 帧（Workers Paid 每月含 1000 万 Worker 请求、100 万 DO 请求）。`, "");
+  L.push("", `每台活跃设备每天约 ${fmt(D.total / Math.max(1, dist.devices ?? 0))} 次请求 / 帧。`, "");
+
+  // 最近 7 天（日活、房间）
+  const trend7 = trendDays({ day, byDay });
+  L.push("## 最近 7 天", "", "| 日期 | 日活设备 | 活跃房间 | 配对 | 群 |", "|---|---:|---:|---:|---:|");
+  for (const t of trend7) L.push(`| ${t.day.slice(5)}${t.day === day ? "（当天）" : ""} | ${fmt(t.devices)} | ${fmt(t.rooms)} | ${fmt(t.pairs)} | ${fmt(t.groups)} |`);
+  L.push("", "```");
+  for (const [name, f] of [["日活设备", "devices"], ["活跃房间", "rooms"], ["　配对　", "pairs"], ["　群　　", "groups"]]) {
+    L.push(`${name}  ${sparkline(trend7.map((t) => t[f]))}  ${trend7.map((t) => (t[f] === null ? "–" : fmt(t[f]))).join(" → ")}`);
+  }
+  L.push("```", "（没有数据的那天是「–」；跨天的设备 / 房间不能对应，见上面的说明。）", "");
+
+  // 本月用量预估
+  const proj = projection({ day, byDay, macVersions, today: D });
+  L.push("## 本月用量预估（Workers Paid）", "");
+  if (!proj) L.push("（最近 7 天没有数据，算不出来）", "");
+  else {
+    L.push(`按最近 ${proj.days} 天（${proj.from.slice(5)} – ${day.slice(5)}）的日均 × 30：`, "",
+      "| | 日均 | 预计每月 | 每月含量 | 预计超出 | 估算超额费用 |", "|---|---:|---:|---:|---:|---:|");
+    for (const r of proj.rows) L.push(`| ${r.name} | ${fmt(r.perDay)} | ${fmt(r.month)} | ${fmt(r.included)} | ${r.over > 0 ? fmt(r.over) : "0"}（${pct(r.month, r.included)}） | $${r.cost.toFixed(2)} |`);
+    L.push("", `合计超额约 **$${proj.cost.toFixed(2)} / 月**（另加 Workers Paid 月费）。单价是 list price：Worker $${PLAN.workerPerMillion} / 百万、DO $${PLAN.doPerMillion} / 百万，**请在 Cloudflare 后台（Workers & Pages → Plans）核对**。估算不含 RelayStats 自己的请求和 DO 时长 / 存储。` +
+      (proj.edge ? ` 边缘缓存最近 ${proj.days} 天日均省下 ${fmt(proj.edge)} 个 DO 请求（Worker 请求照算）。` : ""), "");
+  }
   // v0.30 (§40): Web Push sent by the rooms' objects (each one = an outbound fetch, not a Worker / DO request)
   const pushes = Object.entries(D.push ?? {});
   if (pushes.length) {
@@ -283,7 +385,25 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
     L.push("### 小工具读取（REST GET …/tools/…）", "", `共 ${fmt(sum(toolsReads))} 次（${pct(sum(toolsReads), D.total)}），按 ${activeHours} 个有数据的小时算：`, "",
       "| 客户端 | 次数 | 每台设备每小时 |", "|---|---:|---:|");
     for (const [l, n] of sorted(toolsReads).slice(0, 8)) L.push(`| ${l}${isOld(l) ? " ⚠️旧版" : ""} | ${fmt(n)} | ${devs[l] ? (n / devs[l] / activeHours).toFixed(1) : "–"} |`);
+    const edgeTools = D.edge;   // only tools reads are ever answered from the edge cache
+    L.push("", `其中 **${fmt(edgeTools)} 次（${pct(edgeTools, sum(toolsReads))}）由 Worker 的边缘缓存直接回答**（只对 ≤ 0.25 的 Windows / Linux，20 秒窗口，没进 DO；docs/upgrade-compat.md §42）。`);
     L.push("", "约定：设置每 30 分钟读一次（≤ 0.25 每 10 分钟），提醒气泡开着时每分钟读一次当天打卡；Mac ≤ 0.29.0 每 10 分钟走 REST，v0.29.1 起走长连接（不再出现在这里）。", "");
+  }
+
+  // 单台设备量异常
+  const ab = abnormalSources(today.sources ?? dayData?.sources ?? null, macVersions);
+  if (ab) {
+    L.push("## 单台设备的请求量", "", `来源 = 同一个房间里的同一个客户端版本（大多数时候就是一台设备；按当天的随机盐哈希，跨天认不出）。共 ${fmt(ab.count)} 个来源，` +
+      `每个来源一天的请求 + 帧：中位数 ${fmt(ab.median)}、p90 ${fmt(ab.p90)}、最多 ${fmt(ab.max)}。分布：${Object.entries(ab.hist).map(([k, n]) => `${k} 次 ${fmt(n)} 个`).join("，")}。`, "");
+    if (ab.flagged.length) {
+      L.push(`⚠️ **${ab.flagged.length} 个来源超过中位数的 ${ABNORMAL_FACTOR} 倍**（且 ≥ ${fmt(ABNORMAL_MIN)} 次 / 天）：`, "",
+        "| 来源 | 客户端 | 请求 + 帧 | 每小时 | 中位数的倍数 | 占全部 | 主要在做什么 |", "|---|---|---:|---:|---:|---:|---|");
+      for (const f of ab.flagged) {
+        L.push(`| ${f.h ? `#${f.h}` : "–"} | ${f.client}${isOld(f.client) ? " ⚠️旧版" : ""} | ${fmt(f.n)} | ${fmt(f.n / activeHours)} | ${f.times.toFixed(0)}× | ${pct(f.n, D.total)} | ${f.main} |`);
+      }
+      L.push("", "多半是某个版本的循环没有退避（≤ 0.25 没有），或者一直开着某个界面；按客户端版本找原因，或者请这台设备升级。");
+    } else L.push(`没有超过中位数 ${ABNORMAL_FACTOR} 倍的来源。`);
+    L.push("");
   }
 
   // 行为
@@ -318,6 +438,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const expl = {
     "2xx": "成功", "3xx": "跳转", "4xx": "规则拒绝 / 不存在 / 412 抢位", "429": "某条消息桶、群位置桶、流数满",
     "429room": "房间请求桶空了", "429writes": "房间写入桶空了", "429memo": "Worker 自己重复的 429（没进 DO）", "5xx": "中转出错 / 超额",
+    "2xxedge": "成功，Worker 边缘缓存回答（旧版的小工具读取，没进 DO）",
   };
   for (const [s, n] of sorted(st)) L.push(`| ${s} | ${fmt(n)} | ${pct(n, D.total)} | ${expl[s] ?? ""} |`);
   const worst = sorted(Object.fromEntries(Object.entries(D.clientStatus).filter(([k]) => k.split("|")[1].startsWith("429"))))
@@ -336,7 +457,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   }
 
   // 建议
-  const tips = suggestions({ D, P, dist, devs, oldReq, oldDev, capableOld, capable, macVersions, activeHours });
+  const tips = suggestions({ D, P, dist, devs, oldReq, oldDev, capableOld, capable, macVersions, activeHours, abnormal: ab, projected: proj });
   L.push("## 优化建议（按数据自动给出）", "");
   tips.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   L.push("");
@@ -355,16 +476,31 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const summary = [
     `噜噜中转 ${day}：日活设备 ${fmt(dist.devices ?? 0)}（${delta(dist.devices ?? 0, prev ? prev.distinct?.devices ?? 0 : null)}），活跃房间 ${fmt(rooms(dist))}（配对 ${fmt(dist.rooms?.pairs ?? 0)} / 群 ${fmt(dist.rooms?.groups ?? 0)}）`,
     `请求 + 帧 ${fmt(D.total)}，长连接 ${pct(ws, ws + old)}，429 ${pct(throttled(D), D.total)}，5xx ${pct(st["5xx"] ?? 0, D.total)}；估算 Worker ${fmt(D.billing.worker)} / DO ${fmt(D.billing.do)}`,
-    `旧版（≤ 0.25）占请求 ${pct(oldReq, D.total)}；新反馈 ${feedback.length} 条`,
+    `旧版（≤ 0.25）占请求 ${pct(oldReq, D.total)}；新反馈 ${feedback.length} 条` + (ab?.flagged.length ? `；⚠️ ${ab.flagged.length} 个来源请求量异常` : ""),
+    ...(proj ? [`本月预估：Worker ${fmt(proj.rows[0].month)} / ${fmt(PLAN.workerIncluded)}，DO ${fmt(proj.rows[1].month)} / ${fmt(PLAN.doIncluded)}，超额约 $${proj.cost.toFixed(2)}`] : []),
     ...(tips.length ? [`建议：${tips[0].replace(/\*\*/g, "").slice(0, 120)}`] : []),
   ];
   return { markdown: L.join("\n") + "\n", summary };
 }
 
 /** 规则式建议（按影响排序，最多 4 条）。 */
-export function suggestions({ D, dist, devs, oldReq, oldDev, capableOld, capable, activeHours = 24 }) {
+export function suggestions({ D, dist, devs, oldReq, oldDev, capableOld, capable, activeHours = 24, abnormal = null, projected = null }) {
   const out = [];
   const total = Math.max(1, D.total);
+  for (const f of (abnormal?.flagged ?? []).filter((f) => f.n / total > 0.05).slice(0, 1)) {
+    out.push({
+      score: f.n / total + 0.05,
+      text: `**一台设备（${f.client}）一天 ${fmt(f.n)} 次请求，占全部的 ${pct(f.n, total)}**，是中位数的 ${f.times.toFixed(0)} 倍；主要是 ${f.main}。` +
+        (isOld(f.client) ? "≤ 0.25 没有退避：请这台设备升级最有效。" : "这个版本可能有不退避的循环：按「主要在做什么」查对应的同步代码。"),
+    });
+  }
+  if (projected && projected.cost >= 0.5) {
+    const [w, o] = projected.rows;
+    out.push({
+      score: Math.min(0.6, projected.cost / 20),
+      text: `**按最近 ${projected.days} 天，本月预计超出含量约 $${projected.cost.toFixed(2)}**（Worker ${pct(w.month, w.included)}、DO ${pct(o.month, o.included)} 的含量）。先看上面「单台设备的请求量」和量最大的行为。`,
+    });
+  }
   const perDev = (labels) => {
     let n = 0, d = 0;
     for (const l of labels) { n += D.byClient[l] ?? 0; d += devs[l] ?? 0; }

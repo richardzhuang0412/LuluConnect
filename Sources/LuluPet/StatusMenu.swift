@@ -56,6 +56,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let pinItem = NSMenuItem(title: "固定这套造型", action: #selector(togglePin), keyEquivalent: "")
     private let outfitBackItem = NSMenuItem(title: "换回上一个", action: #selector(outfitBack), keyEquivalent: "")
     let chooseOutfitItem = NSMenuItem(title: "选择造型", action: nil, keyEquivalent: "")
+    /// Multi-pair: 「和谁玩」 (only with ≥ 2 pairs): pick the current pair, or add one.
+    private let pairsItem = NSMenuItem(title: "和谁玩", action: nil, keyEquivalent: "")
+    private var pairRows: [PairMenuRow] = []
+    var onSelectPair: ((String) -> Void)?
+    var onAddPair: (() -> Void)?
     private let goVisitItem = NSMenuItem(title: "去找TA 🏃", action: #selector(goVisit), keyEquivalent: "")
     private let peekItem = NSMenuItem(title: "偷看 TA 👀", action: #selector(peek), keyEquivalent: "")
     private let composeItem = NSMenuItem(title: "传话…", action: #selector(compose), keyEquivalent: "")
@@ -157,6 +162,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(showItem)
         composeItem.target = self
         menu.addItem(composeItem)
+        pairsItem.isHidden = true
+        menu.addItem(pairsItem)
         goVisitItem.target = self
         goVisitItem.isEnabled = false
         menu.addItem(goVisitItem)
@@ -466,6 +473,39 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         composeItem.title = on ? "表情…" : "传话…"
         render()
     }
+
+    /// Multi-pair: the 「和谁玩」 rows (hidden with fewer than 2). A row reads 「噜妹 ●  3」 (online, 3 unread); the
+    /// current pair is checked.
+    func setPairs(_ rows: [PairMenuRow]) {
+        guard rows != pairRows else { return }
+        pairRows = rows
+        pairsItem.isHidden = rows.count < 2
+        guard rows.count >= 2 else { pairsItem.submenu = nil; return }
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        for r in rows {
+            let title = "\(r.title)\(r.online == true ? " ●" : "")\(r.unread > 0 ? "  \(r.unread)" : "")"
+            let item = NSMenuItem(title: title, action: #selector(selectPair(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = r.id
+            item.state = r.isCurrent ? .on : .off
+            sub.addItem(item)
+        }
+        sub.addItem(.separator())
+        let add = NSMenuItem(title: "添加配对…", action: #selector(addPair), keyEquivalent: "")
+        add.target = self
+        if rows.count >= PairsState.maxPairs {
+            add.isEnabled = false
+            add.toolTip = "最多 5 个配对"
+        }
+        sub.addItem(add)
+        pairsItem.submenu = sub
+    }
+
+    @objc private func selectPair(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { onSelectPair?(id) }
+    }
+    @objc private func addPair() { onAddPair?() }
 
     /// For logs / snapshots: the visible top-level rows.
     var visibleItemTitles: [String] { menu.items.filter { !$0.isHidden && !$0.isSeparatorItem }.map(\.title) }

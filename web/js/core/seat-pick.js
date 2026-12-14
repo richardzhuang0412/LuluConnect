@@ -18,7 +18,7 @@ import { classifyLink } from "./link.js";
 export const SEAT_UNVERIFIED_KEY = "seatUnverified";
 
 export const SEAT_NAME = Object.freeze({ lulu: "噜噜座", lumei: "噜妹座" });
-const CHAR_NAME = { lulu: "噜噜", lumei: "噜妹" };
+export const CHAR_NAME = { lulu: "噜噜", lumei: "噜妹" };
 
 /** Why the seats could not be read, as the setup page says it. `failures` = reads that failed in a row (≥ 1). */
 export function seatReadFailure(e, { hosted = false, online = true, failures = 1 } = {}) {

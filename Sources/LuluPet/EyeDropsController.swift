@@ -398,8 +398,18 @@ final class EyeDropsController: NSObject {
 
     // MARK: Sync
 
-    /// (Re)builds the `ToolsSync` for the current pair / seat; solo or a placeholder config = local only.
-    private func updateSyncTarget() {
+    /// (Re)builds the `ToolsSync` for the primary pair / seat; solo or a placeholder config = local only. A changed target
+    /// rebuilds the local mirror from the remote, except `republishing` (the primary was removed and the next pair promoted):
+    /// then the local copy is kept and written to the new room.
+    /// Which room / seat a config syncs with (a change rebuilds the `ToolsSync`).
+    static func syncKey(for cfg: AppConfig) -> String {
+        "\(cfg.effectiveServer.rawValue)|\(cfg.normalizedDatabaseURL)|\(cfg.pairCode)|\(cfg.role.rawValue)"
+    }
+
+    /// The room / seat synced with now (`syncKey(for:)`), nil = local only (test hooks).
+    var syncTarget: String? { syncKey }
+
+    private func updateSyncTarget(republishing: Bool = false) {
         guard let cfg = env.config(), cfg.effectiveMode != .solo, cfg.isComplete else {
             if syncKey != nil { NSLog("[lulu] eyedrops: local only (solo)") }
             sync = nil
@@ -407,9 +417,9 @@ final class EyeDropsController: NSObject {
             syncState = .solo
             return
         }
-        let key = "\(cfg.effectiveServer.rawValue)|\(cfg.normalizedDatabaseURL)|\(cfg.pairCode)|\(cfg.role.rawValue)"
+        let key = Self.syncKey(for: cfg)
         guard key != syncKey else { return }
-        let rebuilding = syncKey != nil
+        let rebuilding = syncKey != nil && !republishing
         syncKey = key
         sync = ToolsSync(client: FirebaseClient.forConfig(cfg, defaults: store.defaults), seat: cfg.role)   // hosted: sealed leaves
         syncState = .unknown
@@ -424,6 +434,16 @@ final class EyeDropsController: NSObject {
             store.eyedropsPending = pending
             NSLog("[lulu] eyedrops: sync target changed, mirror rebuilt")
         }
+    }
+
+    /// `remove` promoted another pair to primary: its room has none of this Mac's eye-drop data. The local copy is
+    /// never rebuilt from that (empty) remote; every check-in and the settings are queued and written there.
+    func primaryPromoted() {
+        updateSyncTarget(republishing: true)
+        pending = EyeDrops.republishPending(settings: data.settings, days: data.days, existing: pending)
+        store.eyedropsPending = pending
+        NSLog("[lulu] eyedrops: primary changed, local copy re-published")
+        writeThrough(log: nil)
     }
 
     /// Writes what is pending now (no waiting for housekeeping); `log(remote)` after the attempt.

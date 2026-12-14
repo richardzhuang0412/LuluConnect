@@ -312,3 +312,50 @@ test("worker (hosted) v0.30 §40: Web Push from the Durable Object — sealed pa
     await new Promise((r) => fake.close(r));
   }
 });
+
+test("worker (hosted) v0.30.3: edge cache for a ≤ 0.25 client's tools reads (workerd's Cache API), per-source volume in the stats", { skip }, async () => {
+  const TOKEN = "stats-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const url = await startWorker("hosted", { STATS_TOKEN: TOKEN, STATS_FLUSH_S: "0", EDGE_CACHE_S: "3" });
+  const OLD = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) lulupet-windows/0.25.2 Chrome/140.0.7339.133 Electron/38.2.0 Safari/537.36";
+  const NEW = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) lulupet-windows/0.30.2 Chrome/140.0.7339.133 Electron/38.2.0 Safari/537.36";
+  const room = async () => `${url}/pairs/${(await derive(Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => CODE_ALPHABET[b & 31]).join(""))).routingId}`;
+  const base = await room(), other = await room();
+  const leaf = (c) => ({ n: "AAAAAAAAAAAAAAAA", c: c.repeat(64) });
+  const T = (b) => `${b}/tools/lulu/eyedrops/settings.json`;
+  const get = async (b, ua) => { const r = await fetch(T(b), { headers: { "user-agent": ua } }); return { r, v: await r.json() }; };
+  assert.equal((await fetch(T(base), { method: "PUT", headers: { "user-agent": NEW }, body: JSON.stringify(leaf("A")) })).status, 200);
+  assert.equal((await fetch(T(other), { method: "PUT", headers: { "user-agent": NEW }, body: JSON.stringify(leaf("Z")) })).status, 200);
+  const first = await get(base, OLD);
+  assert.deepEqual(first.v, leaf("A"));
+  assert.equal(first.r.headers.get("cache-control"), "no-store");
+  assert.equal(first.r.headers.get("access-control-allow-origin"), "*");
+  // the partner's newer client writes over its socket: the Worker cannot see it
+  const s = await socket(`${base}/ws`, { "user-agent": NEW });
+  s.ws.send(JSON.stringify({ op: "put", id: 1, path: "tools/lulu/eyedrops/settings", body: leaf("B") }));
+  assert.equal((await s.next((f) => f.id === 1, "ack")).status, 200);
+  s.ws.close();
+  const hit = await get(base, OLD);
+  assert.deepEqual(hit.v, leaf("A"), "the old client gets the edge cache's answer (≤ the window late)");
+  assert.equal(hit.r.headers.get("cache-control"), "no-store", "headers as the object sends them");
+  assert.equal(hit.r.headers.get("access-control-allow-origin"), "*");
+  assert.deepEqual((await get(base, NEW)).v, leaf("B"), "a newer client always reads the object");
+  assert.deepEqual((await get(other, OLD)).v, leaf("Z"), "another room never shares the entry");
+  await new Promise((r) => setTimeout(r, 3_200));
+  assert.deepEqual((await get(base, OLD)).v, leaf("B"), "fresh once the window is over");
+  // the old client's own REST write marks the room: its next read is fresh at once
+  assert.equal((await fetch(T(base), { method: "PUT", headers: { "user-agent": OLD }, body: JSON.stringify(leaf("C")) })).status, 200);
+  assert.deepEqual((await get(base, OLD)).v, leaf("C"), "read-your-own-write");
+  const day = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+  let body;
+  await waitFor(async () => {
+    body = await (await fetch(`${url}/_relay/stats?day=${day}`, { headers: { authorization: `Bearer ${TOKEN}` } })).json();
+    const x = {};
+    for (const h of Object.values(body.hours)) for (const [key, n] of Object.entries(h.x)) x[key] = (x[key] ?? 0) + n;
+    return x["pairs|windows 0.25.2|rest.r.tools|2xxedge"] === 1 && x["pairs|windows 0.25.2|rest.r.tools|2xx"] === 4;
+  }, { timeout: 15_000, what: "edge hits counted as 2xxedge" });
+  assert.ok(body.sources.count >= 3, "sources: old client × 2 rooms, the newer client …");
+  const old = body.sources.top.find((t) => t.client === "windows 0.25.2" && t.kinds["rest.r.tools"] === 4);
+  assert.ok(old, "the old client in the first room, with its main operation");
+  assert.match(old.h, /^[0-9a-f]{8}$/);
+  assert.ok(!JSON.stringify(body.sources).includes(base.split("/").pop()), "no room id in the statistics");
+});

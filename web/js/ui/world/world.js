@@ -10,13 +10,14 @@
 //   activity() · cheer() · playTool(kind) (ToolClips clip for my own reminders, else happy)
 //   incoming(msg, {live}) → Promise<"shown"|"queued"|"dropped"> · card(kind, msgs)
 //   goDeliver(msg, verdict) → Promise<"delivered"|"bounced"|"local"|"cooldown"> (sets msg.trip first)
-//   think(reason, scene) → bool · peek(scene)
+//   visitorHere() → bool · visitorPairId() → the visitor's pair id | null
+//   think(reason, scene) → bool · closeThink() · peek(scene)
 //   bubble({header, line, buttons, tag, replace, autoHide, sound, urgent}) → Promise<button index | null> · closeBubble(tag)
 //     (urgent = my own reminder: shown before TA's waiting bubbles, which come back right after)
 //   on(event, fn) → off: "pose" (raw pose word) · "clicked" · "dragged" ({x: 0…1}) · "scaled" (scale) ·
 //                        "wantThink" (reason: "idle" | "hover") · "collision" ({winner, steps})
 
-import { h, nameOf } from "./dom.js";
+import { h } from "./dom.js";
 import { createTimers } from "./timers.js";
 import { createCatalog } from "./catalog.js";
 import { Actor } from "./pet.js";
@@ -97,13 +98,13 @@ export function createWorld(opts = {}) {
       };
     },
     /** Plays the first key's tone, gated like SoundGate: hidden = silent; 勿扰 / 专注 = cards and reminders only. */
-    sound(keys, about) {
+    sound(keys, about, pol) {
       if (!sound) return;
       const key = Array.isArray(keys) ? keys[0] : keys;
       if (w.mood.hidden) return;
       if ((w.mood.dnd || w.mood.focus) && !ALWAYS_EVENTS.has(key)) return;
       if (awayOnlyUntil > Date.now() && key !== "awaySummary" && !ALWAYS_EVENTS.has(key)) return;
-      sound.play(keys, { visitor: about ?? null, intimateOK: w.policy().autoIntimate });   // intimate voice lines: couple only
+      sound.play(keys, { visitor: about ?? null, intimateOK: (pol ?? w.policy()).autoIntimate });   // intimate voice lines: couple only
     },
     changed() { bubbles.layout(); refreshPose(); },
     homeX: () => w.xFrac * w.width,
@@ -476,7 +477,7 @@ export function createWorld(opts = {}) {
       const reply = decodeReply(msg);
       if (reply) {
         me.playAction("happy");
-        bubbles.enqueue({ header: nameOf(visits.characterFor(msg)), text: replyLine(reply), atHome: true, autoHide: 4000, tag: msg.id });
+        bubbles.enqueue({ header: visits.nameFor(msg), text: replyLine(reply), atHome: true, autoHide: 4000, tag: msg.id });
         onRead?.(msg);
         resolve("shown");
         return;
@@ -598,7 +599,13 @@ export function createWorld(opts = {}) {
       thinker.close();
       return visits.goDeliver(msg, verdict).finally(() => { refreshPose(); scheduleIdle(); });
     },
+    /** A visitor is on my desk (arriving, meeting, staying or leaving): the same test goDeliver plans by. */
+    visitorHere: () => visits.state !== "absent",
+    /** The pair whose visitor is on my desk; null when there is none (or its message had no via). */
+    visitorPairId: () => visits.visitorPair ?? null,
     think,
+    /** The 想 TA cloud goes (the page switched to another pair). */
+    closeThink: () => thinker.close(),
     peek,
     bubble,
     closeBubble: (tag) => bubbles.close(tag),

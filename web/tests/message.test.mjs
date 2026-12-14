@@ -78,3 +78,9 @@ test("unknown sticker / kind display", () => {
   assert.equal(M.UNKNOWN_KIND_PLACEHOLDER, "［新版本消息，请升级噜噜桌宠查看］");
   assert.ok(M.isKnownKind("remind") && !M.isKnownKind("hug2"));
 });
+
+test("encodePayload drops the in-memory via", () => {
+  const m = { ...M.textMsg("hi", me, 1), via: { pairId: "p2", name: "小林" } };
+  assert.equal("via" in M.encodePayload(m), false);
+  assert.deepEqual(M.encodePayload(m), M.encodePayload(M.textMsg("hi", me, 1)));
+});

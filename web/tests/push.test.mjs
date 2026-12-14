@@ -52,7 +52,7 @@ function browser({ permission = "granted", endpoint = "https://push.example.inva
     getSubscription: async () => current,
     subscribe: async (opts) => { assert.equal(opts.userVisibleOnly, true); current = mkSub(endpoint); return current; },
   };
-  const nav = { ...IPHONE, serviceWorker: { ready: Promise.resolve({ pushManager }) } };
+  const nav = { ...IPHONE, serviceWorker: { ready: Promise.resolve({ pushManager }), getRegistration: async () => ({ pushManager }) } };
   globalThis.Notification = { permission, requestPermission: async () => permission };
   const fetch = async (url, init) => {
     calls.push({ method: init.method, path: new URL(url).pathname.replace(/^\/pairs\/[^/]+\//, ""), body: init.body ? JSON.parse(init.body) : undefined });
@@ -164,7 +164,7 @@ test("sw push: message / partner reminder / eye drops are shown like notify.js, 
   assert.equal(m.options.body, "在吗");
   assert.equal(m.options.tag, "msg-k1");
   assert.equal(m.options.actions.length, 0);
-  assert.deepEqual({ ...m.options.data }, { kind: "message", key: "k1", remind: null, slot: null, push: true });
+  assert.deepEqual({ ...m.options.data }, { kind: "message", key: "k1", remind: null, slot: null, pair: null, push: true });
   assert.deepEqual(r.options.actions.map((a) => a.title), ["马上", "等会儿"]);
   assert.equal(r.options.silent, true);
   assert.equal(r.options.data.remind, "water");
@@ -217,7 +217,7 @@ function fakeIDB() {
             const tx = {};
             const map = stores.get(s);
             const op = (fn) => { const r = {}; later(() => { r.result = fn(); r.onsuccess?.(); later(() => tx.oncomplete?.()); }); return r; };
-            tx.objectStore = () => ({ get: (k) => op(() => map.get(k)), put: (v, k) => op(() => { map.set(k, v); return k; }), delete: (k) => op(() => { map.delete(k); }) });
+            tx.objectStore = () => ({ get: (k) => op(() => map.get(k)), put: (v, k) => op(() => { map.set(k, v); return k; }), delete: (k) => op(() => { map.delete(k); }), getAll: () => op(() => [...map.values()]), getAllKeys: () => op(() => [...map.keys()]) });
             return tx;
           },
         };
@@ -278,10 +278,11 @@ test("hosted: the relay's push key is fetched once a day and cached; 404 = no pu
 const SW_KEY = "R1ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 /** sw.js with IndexedDB holding the pair key the page stored (push-keys.js), and real WebCrypto. */
-async function loadHostedSW({ storeKey = true } = {}) {
+async function loadHostedSW({ storeKey = true, records = null } = {}) {
   const { savePairKey } = await import("../js/net/push-keys.js");
   const idb = fakeIDB();
-  if (storeKey) await savePairKey({ server: "hosted", pairCode: SW_KEY }, idb);
+  if (records) for (const [id, code] of records) await savePairKey({ server: "hosted", pairCode: code }, idb, id);
+  else if (storeKey) await savePairKey({ server: "hosted", pairCode: SW_KEY }, idb);
   const listeners = {};
   const shown = [];
   const self = {
@@ -317,7 +318,9 @@ test("sw: a relay push is opened with the stored pair key and shown like the own
   assert.equal(m.title, "噜噜说：");
   assert.equal(m.options.body, "今晚吃火锅吗？");
   assert.equal(m.options.tag, "msg-k1");
-  assert.deepEqual({ ...m.options.data }, { kind: "message", key: "k1", remind: null, slot: null, push: true });
+  const { derive, parseHostedCode } = await import("../js/core/e2e.js");
+  const pair = (await derive(parseHostedCode(SW_KEY))).routingId;
+  assert.deepEqual({ ...m.options.data }, { kind: "message", key: "k1", remind: null, slot: null, pair, push: true });
   assert.equal(r.options.body, "噜噜叫你喝水啦 💧");
   assert.deepEqual(r.options.actions.map((a) => a.title), ["马上", "等会儿"]);
   assert.equal(r.options.data.remind, "water");
@@ -336,6 +339,7 @@ test("sw: no key / tampered / missing envelope → the relay's content-free line
     assert.equal(s.title, "噜噜桌宠");
     assert.equal(s.options.body, "TA 给你发了一条消息");
     assert.doesNotMatch(JSON.stringify(s), /秘密/);
+    assert.equal(s.options.data.pair, null, "nothing opened: no pair");
   }
   assert.equal(bad.shown[1].options.body, "TA 回复了你的提醒");
   assert.equal(bad.shown[1].options.tag, "msg-k3");
@@ -386,4 +390,116 @@ test("hosted device activity: written only while the seat has a push subscriptio
   subs = false;
   assert.equal(await gate.allowed(), false);
   assert.equal(asked, 3);
+});
+
+test("pair key records: primary under \"pair\", extras under \"pair:<id>\", readPairKeys lists both", async () => {
+  const { savePairKey, clearPairKey, readPairKey, readPairKeys } = await import("../js/net/push-keys.js");
+  const idb = fakeIDB();
+  const OTHER = { server: "hosted", databaseURL: "http://127.0.0.1:9", pairCode: "R1ZYXWVUTSRQPNMLKJHGFEDCBA", seat: "lulu" };
+  assert.equal(await savePairKey(HOSTED, idb), true);
+  assert.equal(await savePairKey(OTHER, idb, "pair:abc123"), true);
+  const all = await readPairKeys(idb);
+  assert.deepEqual(all.map((r) => r.id).sort(), ["pair", "pair:abc123"]);
+  assert.ok(all.every((r) => r.routingId && r.key));
+  assert.notEqual(all[0].routingId, all[1].routingId);
+  assert.equal((await readPairKey(idb)).routingId, all.find((r) => r.id === "pair").routingId, "readPairKey is still the primary");
+  await clearPairKey(idb, "pair:abc123");
+  assert.deepEqual((await readPairKeys(idb)).map((r) => r.id), ["pair"], "clearing an extra keeps the primary");
+  await clearPairKey(idb);
+  assert.deepEqual(await readPairKeys(idb), []);
+  assert.deepEqual(await readPairKeys(null), []);
+});
+
+// ---- multi-pair (phase 1): every pair's push ----
+
+test("sw opens a sealed push with the second key record and tags data.pair = its routing id", async () => {
+  const { derive, parseHostedCode } = await import("../js/core/e2e.js");
+  const OTHER_CODE = "R1ZYXWVUTSRQPNMLKJHGFEDCBA";
+  const sw = await loadHostedSW({ records: [["pair", OTHER_CODE], ["pair:extra", SW_KEY]] });
+  const now = Date.now();
+  await sw.fire(await sealedPush({ from: "lulu", kind: "remind", remind: "water", ts: now, v: 1 }, "r9", { p: "r" }));
+  const [n] = sw.shown;
+  assert.equal(n.options.body, "噜噜叫你喝水啦 💧", "opened with the extra pair's key");
+  assert.equal(n.options.data.pair, (await derive(parseHostedCode(SW_KEY))).routingId);
+  assert.notEqual(n.options.data.pair, (await derive(parseHostedCode(OTHER_CODE))).routingId);
+  assert.equal(n.options.data.remind, "water");
+  assert.equal(n.options.data.key, "r9");
+});
+
+test("disable({keepSubscription: true}) deletes the room record but never unsubscribes", async () => {
+  const { savePairKey, readPairKeys } = await import("../js/net/push-keys.js");
+  const b = browser();
+  const idb = fakeIDB();
+  await savePairKey({ server: "hosted", pairCode: "R1ZYXWVUTSRQPNMLKJHGFEDCBA" }, idb);   // the primary's record
+  const push = createPush({ config: HOSTED, deviceId: "web-phone", store: b.store, fetch: b.fetch, key: KEY, nav: b.nav, idb, keyId: "pair:extra" });
+  await push.enable();
+  assert.deepEqual((await readPairKeys(idb)).map((r) => r.id).sort(), ["pair", "pair:extra"], "the key goes under keyId");
+  const id = await subIdFor("https://push.example.invalid/sub-1");
+  await push.disable({ keepSubscription: true });
+  assert.deepEqual([b.calls.at(-1).method, b.calls.at(-1).path], ["DELETE", `push/lumei/${id}.json`]);
+  assert.equal(push.status().on, false);
+  assert.ok(await b.pushManager.getSubscription(), "the browser's shared subscription stays");
+  assert.deepEqual((await readPairKeys(idb)).map((r) => r.id), ["pair"], "only this pair's key record goes");
+});
+
+test("initPush: mixed servers → second pair skipped with the note", async () => {
+  globalThis.location ??= new URL("http://localhost/");
+  const { initPush } = await import("../js/ui/push-section.js");
+  const made = [];
+  const make = ({ config, store, keyId, key }) => {
+    const log = [];
+    let on = false;
+    const p = {
+      config, store, keyId, key, log,
+      support: () => "ok",
+      status: () => ({ on, prefs: cleanPrefs(null) }),
+      enable: async (prefs) => { log.push(["enable", prefs ?? null]); on = true; },
+      disable: async (o) => { log.push(["disable", o ?? null]); on = false; },
+      setPrefs: async (patch) => { log.push(["setPrefs", patch]); },
+      refresh: async () => { log.push(["refresh"]); return on ? "ok" : "off"; },
+    };
+    made.push(p);
+    return p;
+  };
+  const RELAY_A = "https://a.relay.example.invalid", RELAY_B = "https://b.relay.example.invalid";
+  const KEY_B = "B" + "x".repeat(86);
+  const fetchKey = async ({ relayURL }) => (relayURL === RELAY_A ? KEY : KEY_B);
+  const pairOf = (id, primary, databaseURL, name) => ({ id, primary, name: () => name, store: { tag: id },
+    config: { server: "hosted", databaseURL, pairCode: "R1ABCDEFGHJKLMNPQRSTUVWXYZ", seat: "lulu" } });
+  const pairs = [pairOf("p1", true, RELAY_A, "噜妹"), pairOf("p2", false, RELAY_B, "小王"), pairOf("p3", false, RELAY_A, "小李")];
+  let readied = 0;
+  const fan = await initPush(pairs, () => { readied++; }, { make, fetchKey });
+  assert.equal(readied, 1);
+  assert.deepEqual(made.map((p) => [p.config.databaseURL, p.keyId, p.store.tag, p.key]),
+    [[RELAY_A, "pair", "p1", KEY], [RELAY_A, "pair:p3", "p3", KEY]], "one push per pair on the primary's server");
+  assert.deepEqual(fan.notes(), ["小王：这一对收不到后台推送（不在同一个服务器上）"]);
+  const [main, extra] = made;
+  assert.deepEqual(main.log, [["refresh"]]);
+  await fan.enable();
+  assert.deepEqual(main.log.at(-1), ["enable", null]);
+  assert.deepEqual(extra.log.at(-1), ["enable", { ...cleanPrefs(null), eyedrops: false }], "every pair in order");
+  await fan.setPrefs({ messages: false });
+  assert.deepEqual([main.log.at(-1), extra.log.at(-1)], [["setPrefs", { messages: false }], ["setPrefs", { messages: false, eyedrops: false }]], "eye drops stay the primary's");
+  const order = [];
+  main.disable = async (o) => { order.push(["main", o ?? null]); };
+  extra.disable = async (o) => { order.push(["extra", o ?? null]); };
+  await fan.disable();
+  assert.deepEqual(order, [["extra", { keepSubscription: true }], ["main", null]], "extras keep the subscription, then the primary");
+});
+
+test("disable with nothing stored / no service worker resolves at once, never waiting for .ready", async () => {
+  const b = browser();
+  let readAsked = 0;
+  const never = new Promise(() => {});
+  const nav = { ...IPHONE, serviceWorker: { get ready() { readAsked++; return never; }, getRegistration: async () => undefined } };
+  const push = createPush({ config: CONFIG, deviceId: "web-phone", store: b.store, fetch: b.fetch, key: KEY, nav });
+  const t0 = Date.now();
+  await push.disable();   // push never on for this pair
+  await push.disable({ keepSubscription: false });
+  b.store.set("push", { subId: "0123456789abcdef0123", endpoint: "https://push.example.invalid/x", key: KEY.slice(0, 16), prefs: {} });
+  await push.disable();   // stored, but no registration: nothing to unsubscribe, the room record still goes
+  assert.ok(Date.now() - t0 < 1000, "no 10 s wait");
+  assert.equal(readAsked, 0, "service worker .ready never awaited");
+  assert.deepEqual(b.calls.map((c) => [c.method, c.path]), [["DELETE", "push/lulu/0123456789abcdef0123.json"]]);
+  assert.equal(push.status().on, false);
 });

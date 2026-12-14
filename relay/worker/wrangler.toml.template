@@ -44,3 +44,6 @@ head_sampling_rate = 0.01   # request logs carry the URL, i.e. the routing id: k
 # pushed (and /_relay/push/key is a 404) until they are installed; scripts/relay_push_setup.sh prints the commands:
 #   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
 # PUSH_FAKE_ORIGIN (tests only, http://127.0.0.1:<port>) sends every push to a local fake push service instead.
+
+# v0.30.3 edge cache for ≤ 0.25 clients' tools reads (worker/src/edge-cache.js, docs/upgrade-compat.md §42): on by
+# default with a 20 s window; EDGE_CACHE_S = "0" turns it off (seconds, at most 60). No binding needed (Cache API).

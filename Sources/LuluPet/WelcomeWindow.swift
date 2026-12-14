@@ -303,8 +303,16 @@ struct FirebaseGuideNote: View {
 /// First launch (no usable config, no mode yet): 一个人 / 情侣 / 朋友 → which character → (paired modes) the
 /// pairing fields. Calls `onFinish` with the finished config; closing the window without finishing leaves the
 /// app without a pet (the menu 设置… still works).
+/// Multi-pair 添加配对 (`.addPair`): 情侣 / 朋友 → the pairing fields (+ an optional 备注); the character is the
+/// profile's, the city step is skipped.
 final class WelcomeWindow: NSWindow {
-    var onFinish: ((AppConfig) -> Void)?
+    enum Purpose {
+        case firstLaunch
+        case addPair(character: PetCharacter)
+    }
+
+    /// The finished config, and (添加配对 only) the alias typed, nil = none.
+    var onFinish: ((AppConfig, _ alias: String?) -> Void)?
     /// v0.12: the city picked on the extra step (called just before `onFinish`; not called when skipped).
     var onPlaceChosen: ((WeatherPlace) -> Void)?
 
@@ -315,26 +323,31 @@ final class WelcomeWindow: NSWindow {
     private var draft: PairingDraft?
     private var finish: ((AppConfig) -> Void)?
 
-    init(sprites: SpriteCatalog, defaultRole: Role, citySearch: @escaping CitySearch = { _ in [] }) {
+    init(sprites: SpriteCatalog, defaultRole: Role, citySearch: @escaping CitySearch = { _ in [] }, purpose: Purpose = .firstLaunch) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 440, height: 420),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)
-        title = "欢迎来到噜噜桌宠"
         isReleasedWhenClosed = false
         setLuluLevel(.normal)   // --offscreen: below the desktop picture, no mouse
         let draft = PairingDraft(initial: nil, defaultRole: defaultRole)
+        var addingPair = false
+        if case .addPair(let character) = purpose {
+            addingPair = true
+            draft.character = character   // the profile's; a couple seat follows it
+        }
+        title = addingPair ? "添加配对" : "欢迎来到噜噜桌宠"
         let portraits = Dictionary(uniqueKeysWithValues: PetCharacter.allCases.map { c in
             (c, Self.portrait(sprites, c))
         })
-        let finish: (AppConfig, WeatherPlace?, Bool) -> Void = { [weak self] cfg, place, launchAtLogin in
+        let finish: (AppConfig, String?, WeatherPlace?, Bool) -> Void = { [weak self] cfg, alias, place, launchAtLogin in
             if let place { self?.onPlaceChosen?(place) }
             if launchAtLogin { LoginItem.set(true) }   // v0.16: the final step's 开机自动打开 checkbox (no-op in test instances)
-            self?.onFinish?(cfg)
+            self?.onFinish?(cfg, alias)
             self?.close()
         }
         self.draft = draft
-        self.finish = { finish($0, nil, false) }
-        let view = WelcomeView(draft: draft, portraits: portraits, citySearch: citySearch, onFinish: finish)
+        self.finish = { finish($0, nil, nil, false) }
+        let view = WelcomeView(draft: draft, portraits: portraits, citySearch: citySearch, addingPair: addingPair, onFinish: finish)
         let host = NSHostingView(rootView: view)
         contentView = host
         setContentSize(host.fittingSize)
@@ -386,22 +399,32 @@ private struct WelcomeView: View {
     @ObservedObject var draft: PairingDraft
     let portraits: [PetCharacter: NSImage?]
     let citySearch: CitySearch
-    let onFinish: (AppConfig, WeatherPlace?, Bool) -> Void
+    /// 添加配对: only 情侣 / 朋友, then straight to the pairing step (with a 备注 field).
+    let addingPair: Bool
+    let onFinish: (AppConfig, String?, WeatherPlace?, Bool) -> Void
 
     @State private var launchAtLogin = true   // v0.16: offered (checked) on the final step
     @State private var step: Int = WelcomeWindow.demoStep ?? 1   // 1 mode, 2 character, 3 city (v0.12), 4 pairing
     @State private var place: WeatherPlace?
+    @State private var alias = ""
 
     private static let accent = PairingFields.accent
     private static let cream = Color(red: 1.0, green: 0.97, blue: 0.93)
 
-    init(draft: PairingDraft, portraits: [PetCharacter: NSImage?], citySearch: @escaping CitySearch,
-         onFinish: @escaping (AppConfig, WeatherPlace?, Bool) -> Void) {
+    init(draft: PairingDraft, portraits: [PetCharacter: NSImage?], citySearch: @escaping CitySearch, addingPair: Bool,
+         onFinish: @escaping (AppConfig, String?, WeatherPlace?, Bool) -> Void) {
         self.draft = draft
         self.portraits = portraits
         self.citySearch = citySearch
+        self.addingPair = addingPair
         self.onFinish = onFinish
         if WelcomeWindow.demoStep != nil { draft.mode = WelcomeWindow.demoMode }
+    }
+
+    /// 「1 / 4」, or 「1 / 2」 while adding a pair (mode, pairing).
+    private var stepLabel: String {
+        if addingPair { return "\(step == 1 ? 1 : 2) / 2" }
+        return "\(step) / \(draft.mode.isPaired || step == 1 ? 4 : 3)"
     }
 
     var body: some View {
@@ -409,11 +432,11 @@ private struct WelcomeView: View {
             HStack(spacing: 8) {
                 Text("🍊").font(.system(size: 26))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("欢迎来到噜噜桌宠").font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(addingPair ? "添加配对" : "欢迎来到噜噜桌宠").font(.system(size: 17, weight: .bold, design: .rounded))
                     Text(subtitle).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Text("\(step) / \(draft.mode.isPaired || step == 1 ? 4 : 3)")
+                Text(stepLabel)
                     .font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.secondary).monospacedDigit()
             }
             switch step {
@@ -430,7 +453,7 @@ private struct WelcomeView: View {
 
     private var subtitle: String {
         switch step {
-        case 1: return "你想怎么用？之后可以在设置里随时改"
+        case 1: return addingPair ? "和谁配对？对象选情侣，朋友选朋友" : "你想怎么用？之后可以在设置里随时改"
         case 2: return draft.mode == .solo ? "选一只陪着你的宠物" : "选你桌面上住的角色"
         case 3: return "用来显示天气，宠物也会跟着天气换样子；可以跳过"
         default:
@@ -443,10 +466,10 @@ private struct WelcomeView: View {
 
     private var modeStep: some View {
         HStack(spacing: 10) {
-            ForEach(PairMode.allCases, id: \.self) { m in
+            ForEach(PairMode.allCases.filter { !addingPair || $0.isPaired }, id: \.self) { m in
                 Button {
                     draft.mode = m
-                    step = 2
+                    step = addingPair ? 4 : 2   // adding a pair: the character is the profile's, no city step
                 } label: {
                     VStack(spacing: 8) {
                         Text(PairingDraft.modeEmoji(m)).font(.system(size: 38))
@@ -525,7 +548,7 @@ private struct WelcomeView: View {
                 Spacer()
                 // Solo: this is the last step, so it is always 开始 (not 跳过, which reads as "skip the whole setup").
                 Button(draft.mode.isPaired ? (place == nil ? "跳过" : "下一步") : "开始") {
-                    if draft.mode.isPaired { step = 4 } else { onFinish(draft.config, place, launchAtLogin) }
+                    if draft.mode.isPaired { step = 4 } else { onFinish(draft.config, nil, place, launchAtLogin) }
                 }
                 .keyboardShortcut(.defaultAction)
             }
@@ -545,13 +568,24 @@ private struct WelcomeView: View {
     private var pairStep: some View {
         VStack(alignment: .leading, spacing: 16) {
             PairingFields(draft: draft)   // the Firebase guide link is inside, under 自己的 Firebase
-            launchToggle
+            if addingPair {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("备注（可以不填）").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Self.accent)
+                    TextField("比如 小C、室友；空着就用 TA 的角色名", text: $alias)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12))
+                }
+            } else {
+                launchToggle
+            }
             HStack {
-                Button("返回") { step = 3 }
+                Button("返回") { step = addingPair ? 1 : 3 }
                 Spacer()
-                Button("开始") { onFinish(draft.config, place, launchAtLogin) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!draft.config.isComplete)
+                Button(addingPair ? "添加" : "开始") {
+                    if addingPair { onFinish(draft.config, alias, nil, false) } else { onFinish(draft.config, nil, place, launchAtLogin) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!draft.config.isComplete)
             }
         }
     }

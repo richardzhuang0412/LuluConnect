@@ -84,13 +84,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const err = (o) => Object.assign(new Error("x"), o);
 
 /** A setup form whose seat reads answer from `answers` (an Error = that read fails), in order. */
-function form({ current = null, answers, online = true, hosted = true } = {}) {
+function form({ current = null, answers, online = true, hosted = true, ...more } = {}) {
   mem.clear();
   const saved = [];
   let n = 0;
   const next = async () => { const a = answers[Math.min(n++, answers.length - 1)]; if (a instanceof Error) throw a; return a; };
   const { el } = createSetup({ current, onSave: (cfg) => saved.push(cfg), isOnline: () => online,
-    hostedSeatsReader: next, seatsReader: next });
+    hostedSeatsReader: next, seatsReader: next, ...more });
   if (hosted) {
     const code = el.querySelector("input#rcode");
     code.value = R1;
@@ -130,7 +130,7 @@ for (const [name, e, expect] of [
     assert.equal(f.confirm().disabled, true, "first run, character unknown: nothing preselected");
     f.radios()[1].dispatch("change");
     assert.equal(f.confirm().disabled, false, "开始 enabled once a seat is picked");
-    f.confirm().click();
+    f.confirm().click(); await tick();
     assert.equal(f.saved.length, 1);
     assert.equal(f.saved[0].seat, "lumei");
     assert.deepEqual(store.get("seatUnverified"), { seat: "lumei", character: null }, "the app checks the pick later");
@@ -158,7 +158,7 @@ test("一个人用 → 和 TA 配对: the solo character is preselected when the
   assert.deepEqual(f.radios().map((r) => r.checked), [false, true]);
   assert.equal(f.confirm().disabled, false);
   assert.equal(f.confirm().textContent, "开始", "solo → pair is a new pair");
-  f.confirm().click();
+  f.confirm().click(); await tick();
   assert.deepEqual(store.get("seatUnverified"), { seat: "lumei", character: "lumei" });
 });
 
@@ -175,7 +175,7 @@ test("「再读一次」 that works: labels get presence / 最后在线 / too-ol
   assert.doesNotMatch(text, /暂时看不到/);
   assert.equal(f.btn("再读一次"), undefined, "no retry once read");
   assert.deepEqual(f.radios().map((r) => r.checked), [false, true], "the pick survived");
-  f.confirm().click();
+  f.confirm().click(); await tick();
   assert.equal(f.saved[0].seat, "lumei");
   assert.equal(store.get("seatUnverified"), null, "seats were seen: nothing to check later");
 });
@@ -207,6 +207,61 @@ test("editing a saved pair (same code) keeps its seat preselected even when the 
   f.btn("下一步：选座位").click(); await tick();
   assert.deepEqual(f.radios().map((r) => r.checked), [false, true]);
   assert.equal(f.confirm().textContent, "保存");
+});
+
+// ---- 添加配对 (settings-tab → 配对): the same form, saved through a hook ----
+
+test("persist hook replaces the lulupet.config write; askMode adds 情侣 / 朋友 and passes mode", async () => {
+  const persisted = [];
+  const f = form({ answers: [err({ status: 503 })], askMode: true, persist: async (cfg, o) => { persisted.push([cfg, o]); } });
+  f.btn("下一步：选座位").click(); await tick();
+  const modes = f.box().querySelectorAll("input").filter((i) => i.attrs.name === "mode");
+  assert.deepEqual(modes.map((m) => [m.value, m.checked]), [["couple", true], ["friend", false]], "情侣 by default");
+  assert.match(f.box().shown, /情侣/);
+  assert.match(f.box().shown, /朋友/);
+  assert.deepEqual([...new Set(f.box().querySelectorAll("input").map((i) => i.attrs.name))], ["seat", "mode"], "the character is never asked");
+  modes[1].dispatch("change");
+  f.radios()[0].dispatch("change");
+  f.confirm().click(); await tick();
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0][0].seat, "lulu");
+  assert.deepEqual(persisted[0][1], { seatUnverified: { seat: "lulu", character: null }, mode: "friend" });
+  assert.equal(f.saved.length, 1, "onSave after persist");
+  assert.equal(store.get("config"), null, "lulupet.config untouched");
+  assert.equal(store.get("seatUnverified"), null, "the flag goes to the hook, not the legacy key");
+
+  // without askMode: no mode radios, today's form
+  const g = form({ answers: [SEATS] });
+  g.btn("下一步：选座位").click(); await tick();
+  assert.equal(g.box().querySelectorAll("input").filter((i) => i.attrs.name === "mode").length, 0);
+  assert.doesNotMatch(g.box().shown, /朋友/);
+});
+
+test("exists → \"已经和这个配对码配对了\", nothing saved", async () => {
+  const persisted = [];
+  const asked = [];
+  const f = form({ answers: [SEATS], askMode: true, exists: async (cfg) => { asked.push(cfg.seat); return true; },
+    persist: async (cfg) => { persisted.push(cfg); } });
+  f.btn("下一步：选座位").click(); await tick();
+  f.radios()[1].dispatch("change");
+  f.confirm().click(); await tick();
+  assert.deepEqual(asked, ["lumei"]);
+  assert.match(f.box().shown, /已经和这个配对码配对了/);
+  assert.equal(persisted.length, 0);
+  assert.equal(f.saved.length, 0);
+  assert.equal(store.get("config"), null);
+  assert.equal(f.confirm().disabled, false, "can pick another code / try again");
+});
+
+test("persist failing (full / duplicate / other) says so and does not call onSave", async () => {
+  for (const [why, text] of [["full", "最多 5 个配对"], ["duplicate", "已经和这个配对码配对了"], ["x", "没保存上"]]) {
+    const f = form({ answers: [SEATS], askMode: true, persist: async () => { throw new Error(why); } });
+    f.btn("下一步：选座位").click(); await tick();
+    f.radios()[0].dispatch("change");
+    f.confirm().click(); await tick();
+    assert.match(f.box().shown, new RegExp(text), why);
+    assert.equal(f.saved.length, 0);
+  }
 });
 
 // ---- pure parts ----
@@ -262,11 +317,14 @@ test("createSeatCheck: waits for both reads, uses the first read of my seat, hin
 
 test("both app shells feed the check; no 「网络断开」 left in the setup texts", () => {
   const src = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
-  for (const f of ["../js/app.js", "../js/ui/minimal/run.js"]) {
-    const s = src(f);
-    assert.match(s, /const blindSeat = watchBlindSeat\(config\);/, f);
-    assert.match(s, /blindSeat\.mySeat\(presence\);/, f);
-    assert.match(s, /blindSeat\.partner\(presence\);/, f);
-  }
+  const mini = src("../js/ui/minimal/run.js");
+  // both shells: one check per pair, over that pair's own keys
+  assert.match(mini, /watchBlindSeat\(pair\.config, pair\.store\)/);
+  assert.match(mini, /blindSeatOf\(pair\)\.mySeat\(presence\);/);
+  assert.match(mini, /blindSeatOf\(pair\)\.partner\(presence\);/);
+  const app = src("../js/app.js");
+  assert.match(app, /watchBlindSeat\(pair\.config, pair\.store\)/);
+  assert.match(app, /blindSeatOf\(pair\)\.mySeat\(presence\);/);
+  assert.match(app, /blindSeatOf\(pair\)\.partner\(presence\);/);
   assert.doesNotMatch(src("../js/ui/setup.js"), /网络断开/);
 });

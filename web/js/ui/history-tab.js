@@ -14,10 +14,11 @@ const hhmm = (ts) => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute:
 
 /** stickerThumbs() = false (极简模式): stickers as 「［表情］名字」 text, no thumbnail atlas download. */
 /** thumbPx < 64: a small thumbnail with 「［表情］名字」 beside it. */
+/** `dbName`: the pair's history database; `archiveDb`: the primary's archived one (openHistory's `archive`). */
 /** v0.26: `unsent()` → ids of my messages that did not go out (「没发出去 · 重发」 → `onResend(id)`); `helperFor(id)` →
  * {trouble, hosted} when that line carries the one-per-session helper (ui/unsent.js). */
 export function createHistoryTab({ config, me, partnerName, stickerThumbs = () => true, thumbPx = 64,
-  unsent = () => new Set(), onResend = null, helperFor = () => null }) {
+  unsent = () => new Set(), onResend = null, helperFor = () => null, dbName = "lulupet", archiveDb = null }) {
   const list = h("div.history-list", { role: "log", "aria-label": "聊天记录" });
   const older = h("button.pill-btn.older", { type: "button", hidden: true, onclick: () => loadOlder() }, "更早的 ↑");
   const status = h("div.history-status", { role: "status" });
@@ -31,7 +32,7 @@ export function createHistoryTab({ config, me, partnerName, stickerThumbs = () =
   const fetcher = messagesFetcher(config);
   const pending = [];     // messages that arrived before the db opened
 
-  const ready = openHistory({ pairCode: config.pairCode, seat: config.seat }).then((d) => {
+  const ready = openHistory({ pairCode: config.pairCode, seat: config.seat }, { name: dbName, archive: archiveDb ?? undefined }).then((d) => {
     db = d;
     complete = d.meta?.oldestComplete ?? false;
     if (pending.length) return db.put(pending.splice(0));
@@ -132,6 +133,8 @@ export function createHistoryTab({ config, me, partnerName, stickerThumbs = () =
   return {
     el,
     open,
+    /** Another pair took over 记录, or this pair is being removed: let go of its database (nothing stored after). */
+    close() { ready.then(() => { db?.close?.(); db = null; }); },
     /** Re-draw (e.g. 「显示表情小图」 changed, a message did not go out). */
     refresh: () => { if (opened) render(list.scrollHeight - list.scrollTop); },
     /** v0.26 「重发」: the old copy of a message that did not go out leaves the record. */

@@ -41,9 +41,10 @@ export async function requestPermission() {
  * - "eyedrops": {title, body, slot} → buttons 滴了 / 等会儿; tag "eyedrops" (the 2nd / 3rd nag replaces it)
  * - "pomodoro": {title, body} → no buttons
  * - "group": {title, body, key} → no buttons, silent (Windows: @me / 开黑集合 while the 客厅 is closed; a click opens it)
+ * `pair` (TA's message / reminder): the id of the pair it came from, kept in `data.pair` so a click answers that pair.
  * My own reminders make the system sound (they fire in 勿扰 / 专注 too — user decision); TA's messages are silent.
  */
-export async function notify(kind, { title, body, key, remind, comply, slot, icon: iconURL }) {
+export async function notify(kind, { title, body, key, remind, comply, slot, pair, icon: iconURL }) {
   if (permission() !== "granted") return false;
   const own = kind === "own-remind" || kind === "eyedrops" || kind === "pomodoro";
   const actions = kind === "partner-remind" ? [{ action: "now", title: "马上" }, { action: "later", title: "等会儿" }]
@@ -52,7 +53,7 @@ export async function notify(kind, { title, body, key, remind, comply, slot, ico
         : [];
   const tag = kind === "own-remind" ? "own-" + remind : kind === "eyedrops" ? "eyedrops" : kind === "pomodoro" ? "pomodoro" : key ? "msg-" + key : undefined;
   const requireInteraction = kind !== "message" && kind !== "pomodoro" && kind !== "group";
-  const data = { kind, key: key ?? null, remind: remind ?? null, slot: slot ?? null };
+  const data = { kind, key: key ?? null, remind: remind ?? null, slot: slot ?? null, pair: pair ?? null };
   const d = desktop();
   if (d) {
     // a click on the body brings the pet / panel up first (main process); a group one opens the 客厅 window instead
@@ -115,7 +116,7 @@ export function parseRoute(route) {
   let p;
   try { p = JSON.parse(route); } catch { return null; }
   if (!p || typeof p !== "object" || !KINDS.includes(p.kind)) return null;
-  return { kind: p.kind, key: field(p.key), remind: field(p.remind), slot: field(p.slot) };
+  return { kind: p.kind, key: field(p.key), remind: field(p.remind), slot: field(p.slot), pair: field(p.pair) };
 }
 
 /** A click that happened while no page was open (sw.js stored it, then opened us). Taken once. */

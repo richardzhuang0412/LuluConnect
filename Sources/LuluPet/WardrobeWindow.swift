@@ -24,7 +24,7 @@ final class WardrobeModel: ObservableObject {
     private let state: () -> (character: Role, input: WardrobeInput, today: Date)?
     private let perform: (WardrobeIntent) -> Void
     private let randomizeAction: () -> Void
-    private var thumbs: [String: NSImage] = [:]
+    private var thumbs: OutfitThumbnails
 
     /// Five cards per row (the keyboard navigation uses the same number).
     static let columns = 5
@@ -32,13 +32,14 @@ final class WardrobeModel: ObservableObject {
     init(sprites: SpriteCatalog, state: @escaping () -> (character: Role, input: WardrobeInput, today: Date)?,
          perform: @escaping (WardrobeIntent) -> Void, randomize: @escaping () -> Void) {
         self.sprites = sprites; self.state = state; self.perform = perform; self.randomizeAction = randomize
+        thumbs = OutfitThumbnails(sprites: sprites)
         reload()
         focusRequest = input?.current
     }
 
     func reload() {
         guard let s = state() else { character = nil; input = nil; sections = []; return }
-        if s.character != character { thumbs = [:]; preview.stop() }
+        if s.character != character { thumbs = OutfitThumbnails(sprites: sprites); preview.stop() }
         character = s.character
         input = s.input
         today = s.today
@@ -61,18 +62,8 @@ final class WardrobeModel: ObservableObject {
     }
 
     func thumbnail(_ name: String) -> NSImage? {
-        if let t = thumbs[name] { return t }
         guard let character else { return nil }
-        let img: NSImage?
-        if let url = sprites.thumbnailURL(character, outfit: name) {
-            img = NSImage(contentsOf: url)
-        } else if let url = sprites.clip(character, outfit: name, action: .idle)?.frames.first {
-            img = ClipPreview.decode(url, maxPixels: 240).map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-        } else {
-            img = nil
-        }
-        thumbs[name] = img
-        return img
+        return thumbs.image(character, outfit: name)
     }
 
     func wear(_ card: WardrobeCard) {

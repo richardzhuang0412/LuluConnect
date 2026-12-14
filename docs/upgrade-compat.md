@@ -691,6 +691,24 @@ WebSocket（v0.27 §30，55 秒保活和退避都是网页版自己的代码）�
     REST：每台 Mac 每小时约 6 个 Worker + 6 个 DO 请求 → 6 个帧 = 0.3 个 DO 请求）。路径、封装、内容一个字节都没变。
   - Worker 把它认出来的客户端标签放进转给 Durable Object 的升级请求（`x-relay-client`，和 `x-relay-ip` 一样会覆盖客户端自己发的），
     socket 的帧按它记；没有标签的 socket（统计开启前就连着的）记为 `unknown socket`（以前混在 `other` 里）。
+- **v0.30.3 补充（只改中转和日报，客户端不变）**：
+  - **新的结果类 `2xxedge`**：≤ 0.25 客户端的小工具读取由 Worker 的边缘缓存回答（§42「边缘缓存」），照样算一个请求、照样记它的
+    客户端和 `rest.r.tools`，只是结果记成 `2xxedge`（像 `429memo` 一样表示「没进 DO」）。日报：算成功、不算出错；算 Worker 请求、
+    不算 DO 请求。老日报脚本不认识它也不会坏（只会把它当成一种非 2xx 列出来）。
+  - **新字段 `sources`（单台设备的请求量）**：`GET /_relay/stats?day=` 的顶层、`?days=N` 每天里都有（没有数据 = `null`）：
+    `{count, total, median, p90, max, hist: {"1-9", "10-99", "100-999", "1k-9.9k", "10k+"}, top: [{h, client, n, kinds}]}`。
+    「来源」= 同一个房间里的同一个客户端标签（大多数时候就是一台设备）；`n` = 它当天的请求 + socket 帧（HTTP 由 Worker 的
+    isolate 数，帧由 socket 自己数；房间 id 认不得的 404 不算），`kinds` = 它最多的 3 种「做什么」，`top` 是量最大的 10 个，
+    `h` = 当天加盐哈希的前 8 位十六进制。存法和日活设备一样：发出去前先 `SHA-256("lulupet-stats:s:<房间>|<客户端>")`，统计对象里再
+    `HMAC(当天的盐, …)`，存进新表 `stats_src(day, h, label, n, k)`（`CREATE TABLE IF NOT EXISTS`，不用迁移）；盐 D + 2 天删掉时这些
+    行一起删，只把汇总（不带 `h`）存进 `stats_days`。所以**跨天认不出同一个来源**，统计库里没有房间 id、设备 id、IP。`distinct`
+    的格式不变。
+  - 费用：每次发统计多写「这一分钟里出现过的来源」各 1 行（主要是还在走 REST 的旧客户端；几十个来源 → 每天约 1–3 万行，远在
+    5000 万行 / 月的含量以内），不多任何 DO 请求。
+  - 日报（`scripts/relay_daily_report.mjs`）多了「最近 7 天」（日活设备、活跃房间、配对、群，表 + 小柱状图）、「本月用量预估」
+    （最近 7 天里有数据的日子的日均 × 30，对比 Workers Paid 每月 1000 万 Worker 请求、100 万 DO 请求；超出按 list price
+    Worker $0.30 / 百万、DO $0.15 / 百万估，常量 `PLAN`，以 Cloudflare 后台为准）、「单台设备的请求量」（超过中位数 10 倍且
+    ≥ 1000 次 / 天的来源：客户端版本、每小时、主要在做什么），小工具读取里列出边缘缓存答了多少次。
 
 ## 39. 造型衣橱：outfits.json 的 `since`、`outfitRotationExclude`、`Resources/OutfitThumbs`（Mac v0.30）
 
@@ -843,3 +861,125 @@ WebSocket（v0.27 §30，55 秒保活和退避都是网页版自己的代码）�
   `web/tests/eyedrops.test.mjs`（向量）、`ui.eyedrops.test.mjs`（每天一次、413 马上清且不连着重试）、`net.v2.test.mjs`（假 Firebase 上的线上格式）、
   `eyedrops-prune.net.test.mjs`（Node 中转 hosted：封口树的 key 能列、能删，剩下的照样能开）；`LuluCoreTests` 的 `EyeDropsPruneTests.swift`
   （向量、`listDays` / `deleteDays` 的请求，自己的 Firebase 和中转各一遍）。
+- **v0.30.3「边缘缓存」：旧客户端的小工具读取（只改中转的 Worker，`relay/worker/src/edge-cache.js`）**。
+  - **为什么**：一台 Windows 0.25.2 每小时约 1,500 次 REST `GET …/tools/…`（老版本的重试循环，≤ 0.25 没有退避），占全中转约 22 %；
+    每次都是 1 个 Worker 请求 + 1 个 DO 请求。
+  - **做什么**：**只对认出来是 ≤ 0.25 的客户端**（`windows 0.25.x`、`linux 0.25.x` 等，按 §38 的客户端标签 / User-Agent；Mac ≤ 0.29.0
+    只报 build 号，不算），**只对配对的 `tools/…` 的 REST GET**（不含 SSE、群、别的区），**只缓存 200**：同一个读 20 秒内再来，
+    Worker 用这个机房的 Cache API 直接回答，不进 DO。键 = 中转自己的域名 + 保留前缀 + 完整路径（含房间 id）+ 查询参数 + 有没有
+    `X-Firebase-ETag`，房间、路径、查询都不会串。内容就是 DO 的回答原样（hosted 模式下是封口的密文）；头照原样还原
+    （`Content-Type`、`Cache-Control: no-store`、CORS、`ETag`），客户端看到的回答和以前一样。新客户端（≥ 0.26，以及认不出版本的网页
+    / 安卓 / iOS / Mac）**从来拿不到缓存**，每次都进 DO，所以总能读到自己刚写的（REST 或 socket 都一样）。
+  - **失效**：Cache API 是每个机房各一份，Worker 没法全网清。所以任何客户端经 REST 写这个配对的 `tools/…`（或整个配对）时，Worker
+    在回答写请求**之前**在本机房留一个「这间房 x 时写过」的标记；在那之前开始的读存下的缓存一律当作没命中。≤ 0.25 只走 REST（没有
+    socket），读写都在同一个机房，所以**旧客户端写完马上读一定是新的**。
+  - **时效上限**：Worker 看不到的写（对方新客户端走 socket 的写、别的机房的 REST 写）最多晚 **20 秒**到旧客户端。旧客户端自己最快
+    每 60 秒才读一次（提醒气泡开着时的当天打卡；设置 10 分钟），所以 20 秒不到它自己轮询间隔的三分之一。为什么 20 秒：那个循环约
+    2.4 秒一次，20 秒把每小时约 1,500 个 DO 请求降到 ≤ 180（−88 %）；30 秒也只是 −92 %，却要多 50 % 的延迟。
+  - **开关**：Worker 变量 `EDGE_CACHE_S`（秒，默认 20，最多 60，`0` = 关）。没有 Cache API 的运行环境（Node 版中转）不缓存。
+  - **统计**：缓存回答的请求照样记，结果类是 `2xxedge`（§38 v0.30.3 补充）；日报的小工具读取里写着缓存答了多少次。
+  - **兼容**：线上格式、规则、限额都没变；客户端一个字节没改；回滚 Worker 就是回到以前（缓存条目 20 秒后自然过期）。
+  - 测试：`relay/test/edgecache.test.mjs`（命中不进 DO、房间 / 路径 / 查询不串、新客户端写完马上读、旧客户端自己写完马上读、
+    看不到的写 ≤ 窗口、慢读不会把旧值存成新的、统计里的 `2xxedge`）；`npm run test:worker`（本地 workerd 真的 Cache API）。
+
+## 43. 多个配对：`pairs`、个人角色 `character`、每个配对自己的记录（Mac，多个配对第 1 期）
+
+**做了什么**：一个 profile 最多 5 个配对（`PairsState.maxPairs`），每个配对仍是原来那个房间、原来的消息 / 在线状态 / 座位。
+**线上格式和中转都没变**，对面不管是哪个版本都不受影响。「客厅」（群）不动。只有一个配对时界面跟以前一样，唯一新增的是设置里的「配对」页；
+有 2 个以上才出现「和谁玩」子菜单。
+
+- **新的偏好键**（每个 profile 一份，`ConfigStore`）：
+  - `pairs`：`{"v":1,"current":"<id>","items":[{"id","config","alias"?,"addedAt"}]}`。最多 5 个；`items[0]` 是**主配对**；
+    `config` 就是旧的 `AppConfig`（字段一个没改）。读的时候宽松：某一项读不出来就跳过，`alias` / `addedAt` 缺了用默认。
+    写入非空列表时，如果 `config` 键里的值跟主配对不同，会把主配对的 config 同步写回 `config`；相同就不动（字节不变）。
+  - `character`：这个 profile 的「我的角色」，对所有配对生效；情侣配对的座位跟着它走（`setCharacter`）。
+  - 每个**额外**配对自己的 `pairs/<id>/lastReadTs`、`pairs/<id>/upgradeNudgedFor`、`pairs/<id>/upgradePingSent`
+    （对应旧键 `lastReadTs`、`upgradeNudgedFor`、`upgradePingSent`，只有主配对用旧键）。
+- **新目录**：额外配对的本地文件在 `<profile 目录>/pairs/<id>/`（`history.jsonl`、`history.pruned.json`、`outbox.json`）；
+  主配对的还是 profile 根目录下原来那三个文件，路径和内容都不变。
+  晋升（见下）用的日志是 `<profile 目录>/pairs/promote.json`，做完就删。
+- **配对 `id`**：噜噜中转 = 路由 id（`PairKeys.routingId`）；自己的 Firebase = `fb` + 30 位十六进制，取自
+  SHA-256(`lulupet/pair-id/v1|<数据库地址>|<配对码>`) 的前 30 位。**id 永远不是配对码**（也推不回配对码）；
+  日志里一律写 `Redact.pairId`（`pair-` + 6 位哈希），不写 id、配对码或地址。
+- **迁移 `schemaVersion` 2**（`ConfigStore.migrations = [.pairsV1]`）：已有的 `config` 变成唯一的主配对（`config` 的字节不动），
+  `current` 指它，`character` 取自它；一个人（solo）或没配完的 config → **零个配对**，`character` 照样写。
+  只加数据，不删任何东西，不动历史。启动时迁移之后还会跑一遍 `reconcilePairs`（见降级）。
+- **主配对永远保留旧键和旧文件**：`config`、`lastReadTs`、`upgradeNudgedFor`、`upgradePingSent` 和根目录的 `history.jsonl` /
+  `history.pruned.json` / `outbox.json`。眼药水、自定义提醒（`tools/{座位}`）和它们的同步也只跟主配对，不跟「当前配对」。
+- **降级**（回到不认识 `pairs` 的老版本）：老版本只读 `config` / 根目录文件 = 只看到主配对和它完整的历史；
+  其他配对的房间在它那里只是安静了（没人再在那边上线、收发）。`pairs/<id>/` 下的东西老版本不碰，也不会被删。
+  - 老版本期间如果改了 `config`（重新配对、换了座位，或选了「一个人」），下次升级时 `reconcilePairs` **以旧 `config` 为准**：
+    主配对换成新的 config（id 变了就跟着换；它跟另一个已有配对撞了就合并成一个）；选了「一个人」就把主配对拿掉；
+    一个配对都没有、而 `config` 是完整的情侣 / 朋友配对（一个人迁移之后老版本又配了对），就把它收为唯一的主配对，不会让人看到「配对没了」。
+    主配对被换掉的那一步里，如果原来的第二个配对成了新主配对，走下面同一套「晋升」。
+  - 老版本只有一个配对时没有区别；`character` 老版本不读（它用 `config` 里的 `character`）。
+- **解除一个配对**（设置 → 配对，或 🍊 菜单；只有 1 个配对时就是原来的「解除配对」，回欢迎页）：
+  - **解除额外配对**：先在中转 / 对面那边下线（座位发「空了」），停掉它的通道，从 `pairs` 里拿掉；它的 `pairs/<id>/…` 偏好键删掉。
+    **本地聊天记录默认留在 `pairs/<id>/`，不删**；只有用户勾了「同时删掉这台电脑上和…的聊天记录」才会把那个目录里的记录清空（`prune`，永久）。
+    勾了「同时删除我们在中转上的数据」（噜噜中转）时先删云端，删失败就什么都不改、让它继续跑。
+  - **解除主配对（还有别的配对）**：下一个配对**晋升**为主配对。顺序是：先把新的 `pairs` 存下来，再记日志 `pairs/promote.json`，
+    再搬文件（崩溃后下次启动 `PairFiles.resumePromotion` 接着做，可重放）：
+    1. 旧主配对的三个文件**归档**到 `pairs/<旧 id>/`（不删）；它的 `lastReadTs` / `upgradeNudgedFor` / `upgradePingSent` 先搬到 `pairs/<旧 id>/…` 键，随后跟其他被解除的配对一样**删掉**（只留文件，不留这三个键）；
+    2. 晋升配对的键和 `pairs/<新 id>/` 下的文件搬到旧键 / 根目录，那个空目录删掉；晋升配对原来没有记录就给它一个空的 `history.jsonl`，
+       不会把旧主配对的消息当成它的；
+    3. `config` 跟着换成新主配对的（`pairs` 的 setter 同步）。
+    旧主配对的记录留在 `pairs/<旧 id>/`，只有勾了这个框才清空（同样是 `prune`）。
+  - **解除最后一个配对**：跟以前一样回欢迎页：`config` 键删掉、`pairs` 存成空列表、`lastReadTs` 清零；
+    **根目录的聊天记录留着**（没勾删除的话），之后重新配对还在。`pairs/<id>/` 下归档的记录也都留着。
+  - 解除后，这个配对已经排队、还没显示的消息会丢掉（不会以别的配对的名字出现）。
+- **晋升后眼药水 / 自定义提醒怎么办**：它们只跟主配对，新主配对的房间里没有这台 Mac 的数据。
+  眼药水：本地的打卡和设置**不**用新房间的（空的）内容重建，而是整份排队写到新房间（`EyeDrops.republishPending`）；
+  自定义提醒：列表保留，重新指向新房间，下一次刷新合并并上传，写给旧房间的出现记录丢掉。
+  日志只记「primary changed, … re-published」，没有 id。
+- **「等会儿」的记录多了可选字段 `pair`**（`PersonalToolsStore` 的 `remindSnooze.<kind>`，`RemindSnoozeOrigin`）：
+  记下是哪个配对来的提醒，之后补发「终于喝啦 / 终于起来动啦」回执时回给**那个配对**；老记录没有这个字段（解码是可选的），
+  老版本读新记录时多出的字段忽略。回给谁：记了配对且它还在 → 它；它已经被解除 → **不发**（绝不发给别人）；
+  没记 → 用 `ackOf` 去各配对的历史里找；找不到时只有 ≤ 1 个配对才发给当前配对，多个配对就不发。
+- **多个配对时的行为**（Mac）：每个配对一条自己的通道（一个配对一个 WebSocket，最多 5 + 群 1 个），都一直收、一直发自己的在线状态，
+  收到的消息 / 串门 / 提醒在主界面照常出现，带上是哪个配对来的；自动行为（串门、天气、提醒的发送）只跟当前配对；
+  手动发送去当前配对，**回复**一条气泡 / 提醒去它来的那个配对。未读数每个配对各记各的（🍊 N 是总数，「和谁玩」里各配对有自己的数）。
+  同时来两个配对的访客是第 3 期的事，第 1 期把第二个的事件放在家里的宠物上。退出时各配对的下线并行做（5 个配对也在 2.5 秒内）。
+- **旧版对面不受影响**：线上的房间 / 路径 / 座位 / 消息格式都没变，对面是任何旧版本都照常。网页 / Windows / Linux / 安卓这一期不变
+  （它们的多配对另见网页分支的那一节）。
+- 测试：`LuluCoreTests` 的 `PairsTests.swift`（id、上限、重复、迁移、`reconcilePairs`、`PairFiles.promote` 与崩溃重放、未读）和 `main.swift`（`pair` 字段与回执去向）；
+  端到端用 `--profile tmp-*` 的离屏实例走了迁移、添加、切换、回复、晋升和全新安装（`PairHooks`）。
+
+## 44. 多个配对（网页版 / Windows / Linux / 安卓）（phase 1）
+
+一个浏览器档案（Windows / Linux / 安卓的壳是同一份网页）可以同时有最多 5 个配对（`MAX_PAIRS = 5`）。第一个叫主配对，沿用所有旧名字；
+其余的配对用带配对 id 的新名字。**房间路径、线上格式、中转都没改**，伙伴用旧版本照样正常；除了今天就会写的东西（在线状态 / 消息 / 推送 / 设备 / 工具），
+没有任何新东西写进房间。配对 id 是中转的 routingId（中转）或 `f` + url 加配对码的 32 位哈希（自己的 Firebase），不是配对码。
+
+- **localStorage**：
+  - `lulupet.pairs` = `{v: 1, current: <id>|null, items: [{id, config, alias?, mode?, addedAt}]}`，`config` 和 `lulupet.config` 是同一个存储形式（`storedConfig()`）；
+    `items[0]` 是主配对；`mode`（`couple` / `friend`）只有网页自己加的配对才存（Mac 的座位决定的不动）。
+  - `lulupet.config` **始终等于 `items[0].config`**（单人档案继续是 `{server:"solo", character}`，没有配对）。
+  - `lulupet.character`（`lulu` / `lumei`）= 档案的角色，加配对时不再问。
+  - 其余的配对每对一份：`lulupet.pair.<id>.<键>`，键是 `lastReadTs`、`outbox`、`sentKeys`、`answeredReminds`、`seatUnverified`、`push`。
+    `lulupet.remindPairs`（「等会儿」的提醒是哪个配对发的）是整个档案一份，删掉或提升主配对时不动；没记下配对、又有 2 个以上配对时不替你回。
+    主配对仍用原来不带前缀的 `lulupet.<键>`。眼药水、自定义提醒、`tools/{座位}`、座位让位（造型跟着 Mac）只属于主配对，没有每对一份。
+- **IndexedDB**：主配对的聊天记录仍在 `lulupet`；其余配对每对一个库 `lulupet-pair-<id>`。`lulupet-push` / `keys` 里主配对的记录 id 仍是 `"pair"`
+  （`sw.js` 和旧版读的就是它），其余配对是 `"pair:<id>"`；`sw.js` 读出 `lulupet-push` / `keys` 里所有记录（主配对的排第一），按推送里的 `routingId` 找能打开这条推送的那把钥匙。
+- **Web Locks**：主配对 `lulupet-channel`（和旧版同名，所以新旧标签页不会同时占着主配对的通道）；其余配对 `lulupet-channel:<id>`。每个配对一把，同一个配对同一时间只有一个标签页连着。
+  其余配对的通道只在这个标签页占着主配对的锁时才连（显示「在别的标签页打开」的标签页一个配对都不连、也不排队等锁）。
+  另一个标签页加 / 删 / 提升 / 改备注后（`lulupet.pairs` / `lulupet.config` 的 `storage` 事件，前后有 2 个以上配对时），这个标签页停掉所有通道并重新加载；
+  删主配对（提升）时，先用 `{steal: true}` 拿住 `lulupet-channel` 直到重新加载，等着的标签页不会拿着旧配置连上。
+- **提升**：删掉主配对时，下一个配对「升」成主配对：旧主配对的记录先从 `lulupet` 复制到 `lulupet-pair-<旧 id>`（留在这台设备上，和 Mac 把它挪到
+  `pairs/<旧 id>/` 一样），再把新主配对 `lulupet-pair-<id>` 里的记录搬进 `lulupet`、删掉那个库；它的 `lulupet.pair.<id>.*` 搬回 `lulupet.*`，
+  推送钥匙 `"pair:<id>"` 改成 `"pair"`，`lulupet.config` 跟着换。
+  只剩的一个配对被删时，档案回到没有配对，本地记录保留在 `lulupet`（和今天解除配对一样）。
+- **删掉的配对的聊天记录留在本机（存档）**：删掉其余配对时它的 `lulupet-pair-<id>` 库不删；删掉主配对时如上复制过去。存档库只在 IndexedDB 里，
+  不在 `lulupet.pairs` 里，所以不开通道、不拿锁、不收发。以后再加回同一个配对（配对 id 由配对码 / 地址算出，所以不变）：作为其余配对直接用这个库；
+  作为主配对（比如在欢迎页重新配对）时，`lulupet` 里不是它的记录、存档里是（配对码和座位都对得上），就把存档复制进 `lulupet`（存档原样留着）。
+  座位或配对码对不上的存档不用，照旧从空开始。
+- **推送**：一个浏览器只有一个推送订阅（一把 VAPID 密钥），在每个配对的房间里各记一份（`push/{座位}/{订阅 id}`）。设置里一个开关管所有配对，
+  但只覆盖和主配对推送发送方相同的配对（同一个中转 / 同一套 Firebase）；在另一台服务器上的配对没有后台推送（页面开着时照常提示）。
+  通知里带的配对决定回复发给谁；有 2 个以上配对又认不出是哪一个时，点通知只打开页面，不替你回。
+- **清除本机设置**：除了 `lulupet.*` 和 `lulupet` 库，其余配对的 `lulupet-pair-<id>` 库、浏览器列得出的所有 `lulupet-pair-*` 库（删掉的配对的存档）
+  和 `lulupet-push` 里所有 `"pair:<id>"` 记录也一起删，其余配对的推送先关掉；主配对的推送记录和以前一样不动。只有一个配对、也没有存档时和以前完全一样。
+- **Windows / Linux**：`lulupet.winIdentity`（「设置 → 我」）和「座位上有没有 Mac」只属于主配对；其余配对（`identityDefaults.extra`）和网页版一样照抄座位、用加配对时选的模式。
+- **降级**：旧版只认 `lulupet.config`，也就是主配对和它的记录（`lulupet` 库、`lulupet.<键>`、`lulupet-channel`、`"pair"` 钥匙），其余的 `lulupet.pairs` / `lulupet.pair.*` /
+  `lulupet-pair-*` / `"pair:<id>"` / `lulupet-channel:<id>` 都不认识、不会碰，所以只是看不到别的配对；再升级回来，一切还在。
+  旧版里换了配对（改 `lulupet.config`）后再升级，启动时 `reconcilePairs` 会让 `lulupet.pairs` 的主配对跟上 `lulupet.config`。
+- **每个配对的行为**：每个配对的消息、贴纸、声音、来访都完整播放并写上发送者的名字（备注，否则角色名）；天气、「TA 在线」、世界里的思考 / 欢呼只跟着当前配对。
+- 测试：`web/tests/pairs.test.mjs`、`pairs-runtime.test.mjs`、`pairs-section.test.mjs`、`multi-pair-app.test.mjs`、`windows-pairs.test.mjs`；e2e `tools/e2e_multi_pair.mjs`（迁移、三个配对、锁、贴纸进各自的库、提升（旧主配对的记录存档）、删掉的配对再加回来找回记录、降级后的 `lulupet.config`、第二个标签页、清除本机设置）。

@@ -321,7 +321,7 @@ public struct ConfigStore: @unchecked Sendable {
     }
 
     /// Ordered list of migrations shipped with the app. Append new ones with increasing versions.
-    public static let migrations: [Migration] = []
+    public static let migrations: [Migration] = [.pairsV1]
 
     /// Version of the locally stored data; absent means 1 (every install before migrations existed).
     public var schemaVersion: Int {

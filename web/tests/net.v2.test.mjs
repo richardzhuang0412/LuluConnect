@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createChannel } from "../js/net/channel.js";
 import { createMemoryStore } from "../js/net/store.js";
 import { createFirebase, FirebaseError } from "../js/net/firebase.js";
-import { openHistory, createMemoryBackend, messagesFetcher, backfillQuery } from "../js/net/history-db.js";
+import { openHistory, createMemoryBackend, messagesFetcher, backfillQuery, moveHistory } from "../js/net/history-db.js";
 import { createToolsSync, slotLeaf } from "../js/net/tools-sync.js";
 import { startFake, testPairCode, rest, makeEventSource, faultyFetch, waitFor, sleep, record, FAST, macMsg } from "./net.helpers.mjs";
 
@@ -382,4 +382,48 @@ test("tools-sync: errors reject (http / timeout); non-object bodies read as noth
   await rest(fake.url, code).put("tools/lulu/eyedrops/settings", 7);
   assert.equal(await createToolsSync({ config: cfg, deviceId: "web-x" }).getSettings(), null);
   assert.throws(() => createToolsSync({ config: { ...cfg, seat: "x" }, deviceId: "web-x" }));
+});
+
+const liveMsg = (id, ts) => ({ id, from: "lumei", kind: "text", text: "hi", ts, v: 1 });
+
+test("extra pair history never touches the primary database", async () => {
+  const A = createMemoryBackend();
+  const B = createMemoryBackend();
+  const primary = await openHistory({ pairCode: "AAAAAAAAAAAAAAAAAAAAAAAA", seat: "lulu" }, { backend: A });
+  await primary.put([liveMsg("a1", 1000), liveMsg("a2", 2000)]);
+  const rowsBefore = [...A.shared.rows.keys()].sort();
+  const metaBefore = structuredClone(A.shared.meta);
+  const extra = await openHistory({ pairCode: "BBBBBBBBBBBBBBBBBBBBBBBB", seat: "lumei" }, { backend: B });
+  await extra.put([liveMsg("b1", 3000)]);
+  assert.deepEqual([...A.shared.rows.keys()].sort(), rowsBefore);
+  assert.deepEqual(A.shared.meta, metaBefore);
+  assert.deepEqual([...B.shared.rows.keys()], ["b1"]);
+});
+
+test("moveHistory copies rows + meta and clears the source", async () => {
+  const from = createMemoryBackend();
+  const to = createMemoryBackend();
+  const who = { pairCode: "BBBBBBBBBBBBBBBBBBBBBBBB", seat: "lumei" };
+  const src = await openHistory(who, { backend: from });
+  await src.put([liveMsg("b1", 1000), liveMsg("b2", 2000)]);
+  const meta = structuredClone(from.shared.meta);
+  const n = await moveHistory({ from, to, who });
+  assert.equal(n, 2);
+  assert.equal(from.shared.rows.size, 0);
+  assert.equal(from.shared.meta, null);
+  assert.deepEqual(to.shared.meta, meta);
+  const moved = await openHistory(who, { backend: to });
+  assert.deepEqual((await moved.page()).map((m) => m.id), ["b1", "b2"], "same pair and seat: nothing is cleared");
+});
+
+test("moveHistory: a source of another pair is not moved, the target is left alone", async () => {
+  const from = createMemoryBackend();
+  const to = createMemoryBackend();
+  const src = await openHistory({ pairCode: "CCCCCCCCCCCCCCCCCCCCCCCC", seat: "lulu" }, { backend: from });
+  await src.put([liveMsg("c1", 1000)]);
+  const dst = await openHistory({ pairCode: "AAAAAAAAAAAAAAAAAAAAAAAA", seat: "lulu" }, { backend: to });
+  await dst.put([liveMsg("a1", 500)]);
+  const n = await moveHistory({ from, to, who: { pairCode: "BBBBBBBBBBBBBBBBBBBBBBBB", seat: "lulu" } });
+  assert.equal(n, 0);
+  assert.deepEqual([...to.shared.rows.keys()], ["a1"]);
 });

@@ -718,7 +718,7 @@ do {
 // MARK: Schema migrations
 do {
     let ms = ConfigStore(profile: "test-\(UUID().uuidString)")
-    check(ms.schemaVersion == 1 && ms.runMigrations().isEmpty, "schema defaults to 1, no shipped migrations")
+    check(ms.schemaVersion == 1 && ms.runMigrations([]).isEmpty, "schema defaults to 1, no migrations in an empty list")
     nonisolated(unsafe) var order: [Int] = []
     let steps = [
         ConfigStore.Migration(version: 3) { _ in order.append(3) },
@@ -3772,6 +3772,25 @@ do {
     check(st.remindSnooze(.water) == RemindSnoozeOrigin(ackOf: "-R1", at: 5) && st.remindSnooze(.stand) == nil, "snooze origin: per kind")
     st.setRemindSnooze(nil, for: .water)
     check(st.remindSnooze(.water) == nil, "snooze origin: cleared")
+
+    // Multi-pair: the late 「终于做到了」 goes to the pair whose reminder was snoozed, never to someone else.
+    st.setRemindSnooze(RemindSnoozeOrigin(ackOf: "-R2", at: 6, pair: "fbA"), for: .stand)
+    check(st.remindSnooze(.stand)?.pair == "fbA", "snooze origin: keeps the pair")
+    let legacy = try! JSONDecoder().decode(RemindSnoozeOrigin.self, from: Data(#"{"ackOf":"-R0","at":3}"#.utf8))
+    check(legacy == RemindSnoozeOrigin(ackOf: "-R0", at: 3) && legacy.pair == nil, "snooze origin: an older record decodes with no pair")
+    typealias T = RemindSnoozeOrigin.LateTarget
+    func target(_ o: RemindSnoozeOrigin, _ pairs: [String], containing: String? = nil) -> T {
+        o.lateReceiptTarget(pairs: pairs, pairContainingAck: containing)
+    }
+    let rec = RemindSnoozeOrigin(ackOf: "-R", at: 0, pair: "fbB")
+    let old = RemindSnoozeOrigin(ackOf: "-R", at: 0)
+    check(target(rec, ["fbA", "fbB"]) == .pair("fbB"), "late receipt: recorded pair still there → that pair")
+    check(target(rec, ["fbA", "fbB"], containing: "fbA") == .pair("fbB"), "late receipt: the recorded pair wins over a history lookup")
+    check(target(rec, ["fbA"]) == .drop, "late receipt: recorded pair removed → dropped (never the current pair)")
+    check(target(old, ["fbA", "fbB"], containing: "fbB") == .pair("fbB"), "late receipt: legacy record, found in a pair's history → that pair")
+    check(target(old, ["fbA"]) == .current, "late receipt: legacy record, one pair → the current pair (unchanged)")
+    check(target(old, []) == .current, "late receipt: legacy record, no pair list → the current pair (unchanged)")
+    check(target(old, ["fbA", "fbB"]) == .drop, "late receipt: legacy record, 2+ pairs, not found → dropped")
 }
 // v0.15 stickers: 77-sticker manifest, 常用 / 更多表情 rules.
 do {
@@ -4362,6 +4381,20 @@ do {
     check(EyeDrops.decode(json: rt).settings == s && EyeDrops.decode(json: rt).days["2026-10-12"]?["0800"] == EyeDropsMark(done: 5, device: "web-a"), "eyedrops: node round trip through JSON")
     check(EyeDropsSettings(json: ["enabled": 1, "times": "08:00"])?.enabled == false && EyeDropsSettings(json: ["times": ["08:00", 7, "08:00"]])?.times == ["08:00"], "eyedrops: tolerant settings")
     check(EyeDrops.mergeSettings(local: s, remote: EyeDropsSettings(at: s.at + 1))?.times == [] && EyeDrops.mergeSettings(local: s, remote: EyeDropsSettings(at: s.at))?.times == s.times, "eyedrops: newer at wins, tie keeps local")
+    // multi-pair T10: a promoted primary gets the local copy re-published (every day's check-ins + the settings).
+    let mine = EyeDropsSettings(enabled: true, times: ["08:00"], notify: false, at: 5, device: "mac-1")
+    let t10days: EyeDropsDays = ["2026-10-11": ["0800": EyeDropsMark(done: 7, device: "mac-1")],
+                              "2026-10-12": ["0800": EyeDropsMark(done: 9, device: "web-a"), "1200": EyeDropsMark(done: 11, device: "mac-1")]]
+    let rp = EyeDrops.republishPending(settings: mine, days: t10days, existing: EyeDropsPending(undo: [.init(day: "2026-10-10", slot: "0800")]))
+    check(rp.settings == true && rp.done.count == 3 && rp.undo.count == 1, "eyedrops: republish marks settings and every check-in, keeps the pending undo")
+    check(rp.done.contains(.init(day: "2026-10-12", slot: "0800", done: 9, device: "web-a")), "eyedrops: republish keeps each check-in's own device and time")
+    check(EyeDrops.republishPending(settings: nil, days: [:], existing: EyeDropsPending()).isEmpty, "eyedrops: republish of nothing is nothing")
+    var oldPrimary = CustomRemindersSyncState(target: "hosted|OLD|lulu")
+    oldPrimary.tombstones["x"] = .init(updatedAt: 1, device: "mac")
+    oldPrimary.pendingOcc["y"] = CustomReminderRules.jsonValue(CustomReminderRules.occLeaf(.init(occ: 5, state: .done, device: "mac", at: 7)))
+    let moved = oldPrimary.retargeted(to: "hosted|NEW|lulu")
+    check(moved.target == "hosted|NEW|lulu" && moved.tombstones == oldPrimary.tombstones && moved.pendingOcc.isEmpty,
+          "custom reminder: promotion re-targets, keeps tombstones, drops occurrence writes meant for the old room")
     let n0 = t("2026-10-12", "08:05")
     check(EyeDropsNag(json: EyeDropsNag(slot: "2026-10-12/0800", shown: 2, next: n0 + 99 * 3_600_000).json, nowMs: n0)?.next == n0 + EyeDrops.nagEveryMs, "eyedrops: nag next clamped on read")
 
@@ -4728,6 +4761,9 @@ await runGroupSyncTests()   // 噜噜客厅 in LuluSync (GroupSyncTests.swift)
 await runRelayLoadTests()   // v0.25.1 relay load: write policy, backoff, throttle hold (RelayLoadTests.swift)
 await runRelayLinkTests()   // v0.26 relay busy wording, quick send tries, 「没发出去 · 重发」 (RelayLinkTests.swift)
 runWardrobeTests()   // v0.30 造型衣橱: sections, badges, seasons, pin / 自动换装, exclusions, keyboard nav, shipped thumbs (WardrobeTests.swift)
+runPairsTests()   // multi-pair phase 1: PairsState ids, add / remove / current, aliases, names, tolerant decoding (PairsTests.swift)
+runRecipientsTests()   // multi-pair phase 2: recipient picker rules (RecipientsTests.swift)
+await runPairsSyncTests()   // multi-pair phase 1: PairChannel scope + parallel sign-off (PairsTests.swift)
 await runFeedbackTests()   // v0.29 意见反馈: contract payload, validation, draft, stubbed answers (FeedbackTests.swift)
 await runRoomSocketTests()   // v0.27 room socket on 噜噜中转: frames vs relay/spec/ws-frames.json, Node relay round trip (RoomSocketTests.swift)
 // MARK: NoticePlacement (v0.27.1: the notice beside the pet never covers the pet window / its resize handle)

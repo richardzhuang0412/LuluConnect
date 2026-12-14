@@ -461,8 +461,9 @@ public struct PetLocation: Sendable {
     }
 
     /// Where a partner message goes. Only a message whose sender's pet really set off (`isDeliveryTrip`)
-    /// can collide with our own delivery.
-    public func incoming(_ m: Message) -> IncomingAction {
+    /// can collide with our own delivery, and only when the sender is the pair our trip went to
+    /// (`fromTripTarget`): another pair never saw it, so its message waits for the card instead.
+    public func incoming(_ m: Message, fromTripTarget: Bool = true) -> IncomingAction {
         if collision != nil { return .queueForCard }
         switch place {
         case .home:
@@ -474,7 +475,7 @@ public struct PetLocation: Sendable {
             return .holdUntilHome
         case .leaving, .away:
             // Their pet set off too (a delivery) while ours is out delivering: both pets are on the road.
-            return m.isDeliveryTrip && tripTs != nil ? .collision : .queueForCard
+            return fromTripTarget && m.isDeliveryTrip && tripTs != nil ? .collision : .queueForCard
         }
     }
 }

@@ -69,7 +69,10 @@ export function stickerSearch({ onInput, onEnter, onEscape, cls = "sticker-searc
   };
 }
 
-/** send({kind, …}); act("heart" | "visit" | "peek" | "water" | "stand"). */
+/**
+ * send({kind, …}) → may return a Promise<boolean>: false = nothing went out (发给谁？ cancelled), anything else = sent.
+ * act("heart" | "visit" | "peek" | "water" | "stand").
+ */
 export function createCompose({ send, act, onExpand }) {
   let allowIntimate = true;
   let friendFirst = false;   // v0.26 friend mode: intimate stickers listed last
@@ -128,20 +131,26 @@ export function createCompose({ send, act, onExpand }) {
     }
   });
 
+  // The box empties once the text went out. A send that did not (Esc in 发给谁？) leaves the draft where it is.
   function sendText() {
     const t = text.value.trim();
     if (!t || length() > MAX) return;
-    send({ kind: "text", text: clampText(t) });
-    text.value = "";
-    updateCounter();
+    Promise.resolve(send({ kind: "text", text: clampText(t) })).then((sent) => {
+      if (sent === false || text.value.trim() !== t) return;   // cancelled, or the box was changed meanwhile
+      text.value = "";
+      updateCounter();
+    });
   }
 
+  // The quick bar counts a sticker only once it went out.
   function sendSticker(s) {
-    const c = bar.counts();
-    c[s.id] = (c[s.id] || 0) + 1;
-    store.set("stickerSendCounts", c);
-    store.set("stickerRecent", stickerRules.recorded(s.id, Date.now(), bar.recent()));
-    send({ kind: "sticker", stickerId: s.id, label: s.label });
+    Promise.resolve(send({ kind: "sticker", stickerId: s.id, label: s.label })).then((sent) => {
+      if (sent === false) return;
+      const c = bar.counts();
+      c[s.id] = (c[s.id] || 0) + 1;
+      store.set("stickerSendCounts", c);
+      store.set("stickerRecent", stickerRules.recorded(s.id, Date.now(), bar.recent()));
+    });
     if (search.query()) { search.clear(); if (expanded) renderAll(); }
   }
 

@@ -17,6 +17,17 @@ import { emits as gasEmits } from "../../core/gas.js";
 const other = (c) => (c === "lumei" ? "lulu" : "lumei");
 const rollOf = (n) => Math.floor(Math.random() * n);
 
+/** The policy for one incoming message: its pair's (msg.via, attached in memory by app.js), else the world's. */
+export function policyFor(base, msg, myCharacter) {
+  const via = msg?.via;
+  if (!via) return base;
+  return {
+    ...base, partnerCharacter: via.character, partnerOutfit: via.outfit,
+    allowsIntimate: via.allowsIntimate, autoIntimate: via.autoIntimate,
+    allowsCoupleClips: base.allowsCoupleClips && via.character !== myCharacter,
+  };
+}
+
 export class Visits {
   /** w = the world context (see world.js). */
   constructor(w) {
@@ -26,6 +37,7 @@ export class Visits {
     this.visitor = null;
     this.visitorLook = null;        // "character/outfit"
     this.visitorCharacter = null;
+    this.visitorPair = null;        // the pair the visitor came from (its message's via.pairId); null when absent / no via
     this.plan = null;
     this.reset0();
     this.lastCouple = null;
@@ -69,6 +81,7 @@ export class Visits {
   set state(v) {
     const was = this._state !== "absent";
     this._state = v;
+    if (v === "absent") this.visitorPair = null;
     if (was !== (v !== "absent")) this.w.emit?.("visit", v !== "absent");
   }
 
@@ -90,15 +103,24 @@ export class Visits {
   characterFor(msg) {
     if (this.state !== "absent" && this.visitorCharacter) return this.visitorCharacter;
     if (msg?.character === "lulu" || msg?.character === "lumei") return msg.character;
-    const p = this.w.policy();
+    const p = this.policy(msg);
     return p.partnerCharacter === "lulu" || p.partnerCharacter === "lumei" ? p.partnerCharacter : other(this.w.myCharacter);
   }
+
+  /** The policy for `msg` (its pair's when it carries one). */
+  policy(msg) { return policyFor(this.w.policy(), msg, this.w.myCharacter); }
+
+  /** The sender's name: the pair's alias / character name when the message carries its pair, else by character. */
+  nameFor(msg) { return msg?.via?.name ?? nameOf(this.characterFor(msg)); }
+
+  /** A sound of the current visitor's message; an intimate voice line follows that message's pair. */
+  vsound(keys, about) { this.w.sound(keys, about, this.curMsg?.via ? this.policy(this.curMsg) : undefined); }
 
   // ---- messages → events -------------------------------------------------------------------------------------------
 
   /** The bubble a partner message shows (null for a poke). */
   bubbleItem(msg, onAnswered) {
-    const name = nameOf(this.characterFor(msg));
+    const name = this.nameFor(msg);
     const header = `${name}说：`;
     const base = { header, msg };
     switch (msg.kind) {
@@ -193,12 +215,13 @@ export class Visits {
 
   /** No visitor can be drawn: the message shows on my pet. */
   onNoVisitor(e) {
-    if (e.kind === "poke") { this.me.hearts(); this.w.sound(["poke"], this.characterFor(e.msg)); }
+    if (e.kind === "poke") { this.me.hearts(); this.curMsg = e.msg; this.vsound(["poke"], this.characterFor(e.msg)); }
     if (e.bubble) this.w.bubbles.enqueue({ ...e.bubble, atHome: true });
     e.done?.("shown");
   }
 
   load(e) {
+    this.curMsg = e.msg ?? null;
     if (e.bubble) this.pending.push(e.bubble);
     this.pendingDwell = dwellMs(e.kind);
     this.pendingMove = e.move;
@@ -222,7 +245,7 @@ export class Visits {
 
   prepareVisitor(e) {
     const character = this.characterFor(e?.msg);
-    const p = this.w.policy();
+    const p = this.policy(e?.msg);
     const cat = this.w.catalog;
     const outfit = cat.outfitOf(character, e?.outfit, p.partnerOutfit);
     const clips = cat.outfit(character, outfit);
@@ -260,6 +283,7 @@ export class Visits {
   startVisitor(e, plan, visitor) {
     this.plan = plan;
     this.state = "entering";
+    this.visitorPair = e.msg?.via?.pairId ?? null;
     this.pending = [];
     this.pendingDone = [];
     this.nextMeeting = null;
@@ -269,14 +293,14 @@ export class Visits {
     visitor.setRest("idle");
     visitor.setX(plan.entryX);
     visitor.setHidden(false);
-    this.w.sound(["arrive"], this.visitorCharacter);
+    this.vsound(["arrive"], this.visitorCharacter);
     this.log(`visitor entering from ${plan.entrySide}, stands ${plan.standSide} (${e.kind}, ${e.live ? "live" : "backlog"})`);
   }
 
   meet() {
     if (this.state !== "entering" || !this.visitor) return;
     this.state = "meeting";
-    const p = this.w.policy();
+    const p = this.policy(this.curMsg);
     const policy = { allowsCoupleClips: !!p.allowsCoupleClips && this.w.myCharacter !== this.visitorCharacter, allowsIntimate: !!p.allowsIntimate, autoIntimate: !!p.autoIntimate };
     const name = meetingCouple({ pool: this.pendingCouples, preferred: this.pendingMove, couples: this.w.catalog.couples, policy, last: this.lastCouple, roll: rollOf,
       explicit: this.pendingIntimate });
@@ -285,8 +309,8 @@ export class Visits {
     // v0.25 prank: no couple clip, no hearts, no happy sound — the prank clip (with its own bound sound) is the meeting.
     const prank = cc ? null : this.pendingPrank;
     this.pendingPrank = null;
-    if (!prank) this.w.sound(meetingKeys(this.pendingSounds, cc?.sound, this.pendingFallback, name), this.visitorCharacter);
-    else if (this.pendingSounds.length) this.w.sound(this.pendingSounds, this.visitorCharacter);
+    if (!prank) this.vsound(meetingKeys(this.pendingSounds, cc?.sound, this.pendingFallback, name), this.visitorCharacter);
+    else if (this.pendingSounds.length) this.vsound(this.pendingSounds, this.visitorCharacter);
     this.pendingSounds = [];
     this.pendingFallback = [];
     if (prank) {
@@ -342,7 +366,7 @@ export class Visits {
     this.after(VISITS.prankTimeoutMs, finish);
     if (act && actor.playNamed(act, finish)) {
       const key = actor.clips.named(act)?.sound;
-      if (key) this.w.sound([key], actorWho);
+      if (key) this.vsound([key], actorWho);
       // v0.25 gas puff: with the fart clip only (its bound sound), at the same moment as 「噗～」, from behind the farting
       // pet towards the other one. 噜妹's stomp has no gas.
       if (gasEmits(key)) {
@@ -372,7 +396,7 @@ export class Visits {
       this.afterMeeting = null;
       if (this.pendingVisitorClip) this.playVisitorClip(this.pendingVisitorClip);
       this.pendingVisitorClip = null;
-      if (this.pendingHearts) { v.hearts(); this.w.sound(["poke"], this.visitorCharacter); }
+      if (this.pendingHearts) { v.hearts(); this.vsound(["poke"], this.visitorCharacter); }
       this.pendingHearts = false;
       this.pending = [];
       next();
@@ -387,7 +411,7 @@ export class Visits {
     if (!(this.pendingVisitorClip && this.playVisitorClip(this.pendingVisitorClip, startNext)) && this.nextMeeting) this.after(800, startNext);
     if (this.nextMeeting) this.after(6000, startNext);
     this.pendingVisitorClip = null;
-    if (this.pendingHearts) { v.hearts(); this.w.sound(["poke"], this.visitorCharacter); }
+    if (this.pendingHearts) { v.hearts(); this.vsound(["poke"], this.visitorCharacter); }
     const items = this.pending;
     this.pending = [];
     this.pendingHearts = false;
@@ -406,7 +430,7 @@ export class Visits {
     const v = this.visitor;
     if (!v?.playNamed(name, done)) return false;
     const key = v.clips.named(name)?.sound;
-    if (key) this.w.sound([key], this.visitorCharacter);
+    if (key) this.vsound([key], this.visitorCharacter);
     return true;
   }
 
@@ -463,7 +487,7 @@ export class Visits {
     this.w.bubbles.layout();
     const go = this.cur(() => {
       if (this.state !== "leaving") return;
-      this.w.sound(["leave"], this.visitorCharacter);
+      this.vsound(["leave"], this.visitorCharacter);
       v.run(plan.entryX, this.speed, this.cur(() => {
         if (this.state !== "leaving") return;
         v.setHidden(true);
@@ -486,13 +510,13 @@ export class Visits {
     this.stayDeadline = this.now + this.w.visitorMaxStayMs;
     this.state = "meeting";
     this.pendingDwell = Math.max(VISITS.bubbleDwellMs, this.stayUntil - this.now);
-    const p = this.w.policy();
+    const p = this.policy(this.curMsg);
     const policy = { allowsCoupleClips: !!p.allowsCoupleClips && this.w.myCharacter !== this.visitorCharacter, allowsIntimate: !!p.allowsIntimate, autoIntimate: !!p.autoIntimate };
     const pool = ["hug", "kiss", "hug_sit", "kiss_sit"].filter((n) => this.w.catalog.couple(n));
     const name = meetingCouple({ pool, preferred: "hug", couples: this.w.catalog.couples, policy, last: this.lastCouple, roll: rollOf });
     this.lastCouple = name;
     const cc = name ? this.w.catalog.couple(name) : null;
-    this.w.sound(meetingKeys([], cc?.sound, [], name), this.visitorCharacter);
+    this.vsound(meetingKeys([], cc?.sound, [], name), this.visitorCharacter);
     this.log("merge: my pet dropped onto the visitor");
     const back = this.cur(() => this.w.slideMe(originX, this.cur(() => this.stay())));
     if (cc) this.couple(cc, back);
@@ -694,7 +718,7 @@ export class Visits {
     this.homeX = this.me.x;
     this.me.setHidden(false);
     this.location.leaveAgain(0);
-    this.w.sound(["leave"], this.visitorCharacter);
+    this.vsound(["leave"], this.visitorCharacter);
     let running = 2;
     const done = this.cur(() => {
       if (--running > 0) return;

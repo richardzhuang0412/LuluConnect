@@ -128,13 +128,16 @@ test("kindOf / statusClass: what a request does and how it ended", () => {
 test("describeRequest reads only a presence write's `device`; recordRequest counts rooms the relay knew", async () => {
   const req = (method, path, body, headers = {}) => new Request(`http://relay.test${path}`, { method, body, headers });
   const p = await describeRequest(req("PUT", `/pairs/${RID}/presence/lulu.json`, JSON.stringify({ lastSeen: 1, device: "mac-1", ...ENV }), { "user-agent": UA.mac }));
-  assert.deepEqual(p, { section: "pairs", client: "mac b1234", kind: "rest.w.presence", room: `pairs/${RID}`, device: "mac-1" });
+  assert.deepEqual(p, { section: "pairs", client: "mac b1234", kind: "rest.w.presence", room: `pairs/${RID}`, device: "mac-1", source: `pairs/${RID}` });
   const m = await describeRequest(req("POST", `/groups/${RID}/messages.json`, JSON.stringify({ device: "not-read" })));
   assert.equal(m.device, null, "only presence bodies are looked at");
   assert.equal(m.kind, "rest.w.messages");
   assert.equal((await describeRequest(req("GET", `/pairs/${RID}/messages.json`, undefined, { accept: "text/event-stream" }))).kind, "sse.messages");
   assert.equal((await describeRequest(req("GET", `/pairs/${RID}/ws`))).kind, "ws.open");
-  assert.equal((await describeRequest(req("OPTIONS", `/pairs/${RID}/presence.json`))).kind, "preflight");
+  const pre = await describeRequest(req("OPTIONS", `/pairs/${RID}/presence.json`));
+  assert.equal(pre.kind, "preflight");
+  assert.equal(pre.room, null, "a preflight is not an active room…");
+  assert.equal(pre.source, `pairs/${RID}`, "…but it is part of its source's volume");
   assert.equal((await describeRequest(req("GET", "/_relay/health"))).kind, "health");
   assert.equal((await describeRequest(req("GET", "/wp-login.php"))).kind, "invalid");
 
@@ -504,4 +507,59 @@ test("Worker: isolate counters reach RelayStats (memo 429s too); the endpoint is
   assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM stats_salts").get().n, 0);
   assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM stats_days").get().n, 1);
   assert.equal(addDays("2026-12-10", 0), "2026-12-10");
+});
+
+test("v0.30.3 per-source volume: counted per room + client, salted per day, top 10 + summary; only the summary survives the salt", async () => {
+  // the collector and a socket both count sources (requests and frames)
+  const c = new StatsCollector({ now: () => NOON });
+  for (let i = 0; i < 30; i++) recordRequest(c, { section: "pairs", client: "windows 0.25.2", kind: "rest.r.tools", room: `pairs/${RID}`, device: null, source: `pairs/${RID}` }, 200, { edge: i > 0 });
+  recordRequest(c, { section: "pairs", client: "web", kind: "rest.r.tools", room: "pairs/zz", device: null, source: "pairs/zz" }, 404);
+  recordRequest(c, { section: "-", client: "web", kind: "preflight", room: null, device: null, source: `pairs/${RID}` }, 204);
+  const raw = c.take();
+  assert.deepEqual(raw.sources["2026-12-10"].sort(), [
+    [`pairs/${RID}|web`, "web", 1, { preflight: 1 }],
+    [`pairs/${RID}|windows 0.25.2`, "windows 0.25.2", 30, { "rest.r.tools": 30 }],
+  ], "an unknown room (404) is no source");
+  const state = { root: "pairs", id: RID, st: { c: "web 0.30.2", cc: null, h: {}, d: [] } };
+  for (let i = 0; i < 3; i++) tallyFrame(state, { kind: "ws.w.presence", status: "2xx" }, NOON);
+  tallyFrame(state, { kind: "ws.r.tools", status: "2xx" }, NOON);
+  assert.deepEqual(socketBatch(state).sources, { "2026-12-10": [[`pairs/${RID}|web 0.30.2`, "web 0.30.2", 4, { "ws.w.presence": 3, "ws.r.tools": 1 }]] });
+  const sealed = await sealBatch(raw);
+  assert.ok(!JSON.stringify(sealed).includes(RID), "the room id never leaves in clear");
+
+  const adapter = sqliteAdapter();
+  let now = NOON;
+  const store = new StatsStore(adapter, { now: () => now });
+  const day = "2026-12-10";
+  const list = [];
+  for (let i = 0; i < 20; i++) list.push([`pairs/r${i}|web`, "web", 100 + i, { "ws.w.presence": 100 + i }]);
+  list.push([`pairs/hot|windows 0.25.2`, "windows 0.25.2", 30_000, { "rest.r.tools": 25_000, preflight: 4_000, "rest.w.presence": 900, "rest.r.presence": 100 }]);
+  await store.ingest(await sealBatch({ v: 1, hours: [], sources: { [day]: list } }));
+  await store.ingest(await sealBatch({ v: 1, hours: [], sources: { [day]: [[`pairs/hot|windows 0.25.2`, "windows 0.25.2", 6_000, { "rest.r.tools": 6_000 }]] } }));
+  let s = store.day(day).sources;
+  assert.equal(s.count, 21);
+  assert.equal(s.median, 110);
+  assert.equal(s.max, 36_000);
+  assert.deepEqual(s.hist, { "1-9": 0, "10-99": 0, "100-999": 20, "1k-9.9k": 0, "10k+": 1 });
+  assert.equal(s.top.length, 10);
+  assert.deepEqual({ ...s.top[0], h: "-" }, { h: "-", client: "windows 0.25.2", n: 36_000, kinds: { "rest.r.tools": 31_000, preflight: 4_000, "rest.w.presence": 900 } });
+  assert.match(s.top[0].h, /^[0-9a-f]{8}$/);
+  assert.deepEqual(store.days(1, day).days[0].sources, s, "days=N carries it too");
+  const text = JSON.stringify(adapter.all("SELECT * FROM stats_src"));
+  assert.ok(!text.includes("hot") && !text.includes(await prehash("s", "pairs/hot|windows 0.25.2")), "neither the room nor its plain hash is stored");
+
+  // the next day the same source has another hash (a new salt): days cannot be linked
+  now += 86_400_000;
+  await store.ingest(await sealBatch({ v: 1, hours: [], sources: { "2026-12-11": [[`pairs/hot|windows 0.25.2`, "windows 0.25.2", 5, { "rest.r.tools": 5 }]] } }));
+  assert.notEqual(store.day("2026-12-11").sources.top[0].h, s.top[0].h);
+  // once the salt is gone: the summary stays, the hashes go
+  now += 86_400_000;
+  store.purge(now);
+  assert.equal(adapter.all("SELECT COUNT(*) AS n FROM stats_src WHERE day = ?", day)[0].n, 0);
+  s = store.day(day).sources;
+  assert.equal(s.count, 21);
+  assert.equal(s.top[0].n, 36_000);
+  assert.equal(s.top[0].h, undefined, "no hash kept after the purge");
+  assert.equal("sources" in store.day(day).distinct, false, "distinct keeps its shape");
+  assert.equal(store.day("2026-12-01").sources, null, "a day without counts");
 });

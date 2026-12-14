@@ -12,6 +12,7 @@ import { createSound, toneFor, TONES, ALWAYS_EVENTS } from "../js/ui/world/sound
 import { sceneLook } from "../js/ui/world/think.js";
 import { rubberBand, normalizeScale, petHeightFor, cardTitle, timeOfDay } from "../js/ui/world/world.js";
 import * as R from "../js/ui/world/rules.js";
+import { Visits, policyFor } from "../js/ui/world/visitor.js";
 
 const webRoot = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(readFileSync(join(webRoot, "assets/manifest.json"), "utf8"));
@@ -314,4 +315,23 @@ test("world/ never imports js/net and never touches the opener's globals for DOM
     assert.doesNotMatch(src, /from\s+["'][^"']*\/net\//, f);
     assert.doesNotMatch(src, /\bdocument\.(createElement|querySelector|getElementById|body|head)\b/, f);
   }
+});
+
+test("policyFor: no via = base; friend via = no auto intimacy, its own outfit / character", () => {
+  const base = { allowsIntimate: true, autoIntimate: true, allowsCoupleClips: true, partnerCharacter: "lumei", partnerOutfit: "x" };
+  assert.equal(policyFor(base, { kind: "text" }, "lulu"), base);
+  assert.equal(policyFor(base, null, "lulu"), base);
+  const via = { pairId: "p2", name: "小林", character: "lulu", outfit: "classic", allowsIntimate: true, autoIntimate: false };
+  assert.deepEqual(policyFor(base, { via }, "lumei"), {
+    allowsIntimate: true, autoIntimate: false, allowsCoupleClips: true, partnerCharacter: "lulu", partnerOutfit: "classic" });
+  assert.equal(policyFor(base, { via }, "lulu").allowsCoupleClips, false, "same character as mine: no couple clips");
+  assert.equal(policyFor({ ...base, allowsCoupleClips: false }, { via }, "lumei").allowsCoupleClips, false);
+});
+
+test("bubble header uses via.name; without via it is the character's name", () => {
+  const v = new Visits({ catalog: cat, myCharacter: "lulu", policy: () => ({}), log() {} });
+  const m = { kind: "text", text: "hi", from: "lumei", character: "lumei", ts: 1 };
+  assert.equal(v.bubbleItem({ ...m, via: { name: "小林" } }).header, "小林说：");
+  assert.match(v.bubbleItem(m).header, /说：$/);
+  assert.notEqual(v.bubbleItem(m).header, "小林说：");
 });

@@ -155,6 +155,20 @@ public struct EyeDropsBubble: Equatable, Sendable {
 }
 
 public enum EyeDrops {
+    /// The pending writes that re-publish the whole local copy (every day's check-ins and the settings), e.g. to a newly
+    /// promoted primary's room; what was pending before stays.
+    public static func republishPending(settings: EyeDropsSettings?, days: EyeDropsDays, existing: EyeDropsPending) -> EyeDropsPending {
+        var p = existing
+        if settings != nil { p.settings = true }
+        for day in days.keys.sorted() {
+            for slot in days[day]!.keys.sorted() {
+                let m = days[day]![slot]!
+                p.addDone(.init(day: day, slot: slot, done: m.done, device: m.device))
+            }
+        }
+        return p
+    }
+
     public static let maxSlots = 8
     /// Two times at least this many minutes apart (checked when setting).
     public static let minGapMin = 30

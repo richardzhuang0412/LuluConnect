@@ -72,6 +72,11 @@ body.minimal .set-title { color: var(--m-ink); font-weight: 650; }
 body.minimal .set-section { border: 1px solid var(--m-line); }
 body.minimal .sheet { background: rgba(15, 20, 26, 0.32); }
 body.minimal .sheet-card { border: 1px solid var(--m-line); border-radius: 12px; }
+body.minimal .rp-row { border-color: var(--m-line); border-radius: 7px; box-shadow: none; }
+body.minimal .rp-row[aria-selected="true"] { background: var(--m-accent-soft); border-color: var(--m-accent); }
+body.minimal .rp-dot.on { background: var(--m-ok); }
+body.minimal .rp-tag { background: none; border: 1px solid #4f86c6; color: #4f86c6; }
+body.minimal .rp-row[data-tag="情侣"] .rp-tag { background: none; border-color: var(--m-ta); color: var(--m-ta); }
 body.minimal .tool-card { border: 1px solid var(--m-line); }
 body.minimal .menu-item:hover:not(:disabled), body.minimal .menu-item:focus-visible { color: var(--m-accent-ink); }
 body.minimal .menu { background: var(--m-surface); backdrop-filter: none; border-radius: 9px; }

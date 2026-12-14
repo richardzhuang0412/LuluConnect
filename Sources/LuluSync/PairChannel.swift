@@ -148,14 +148,18 @@ public final class PairChannel {
         return identity?.device
     }
 
-    public convenience init(config: AppConfig, store: ConfigStore, history: HistoryStore? = nil) {
+    /// Which pair of the profile this channel serves: it picks the read cursor (the primary keeps the legacy key).
+    public let scope: PairScope
+
+    public convenience init(config: AppConfig, store: ConfigStore, history: HistoryStore? = nil, scope: PairScope = .primary) {
         self.init(config: config, store: store,
                   client: FirebaseClient.forConfig(config, defaults: store.defaults),   // hosted relay or own Firebase
-                  history: history)
+                  history: history, scope: scope)
     }
 
     /// Lets tests inject a client backed by a stubbed `URLSession`.
-    public init(config: AppConfig, store: ConfigStore, client: FirebaseClient, history: HistoryStore? = nil) {
+    public init(config: AppConfig, store: ConfigStore, client: FirebaseClient, history: HistoryStore? = nil, scope: PairScope = .primary) {
+        self.scope = scope
         self.config = config
         self.store = store
         self.client = client
@@ -319,7 +323,7 @@ public final class PairChannel {
         signedOff = false
         // prelaunch-A: a cursor poisoned by an old far-future message (or a bad clock) must not stall the stream.
         let now = nowMs()
-        if WireLimits.isFuture(ts: store.lastReadTs, now: now) { store.lastReadTs = now }
+        if WireLimits.isFuture(ts: store.lastReadTs(scope), now: now) { store.setLastReadTs(now, scope) }
         setState(.connecting)
         seatMonitor = SeatClashMonitor(interval: seatCheckInterval)
         readThrottle = SharedReadThrottle(interval: readWriteInterval)
@@ -386,9 +390,9 @@ public final class PairChannel {
         var cursor = readHigh
         if let oldest = unread.values.min() { cursor = min(cursor, oldest - 1) }
         cursor = WireLimits.clampCursor(cursor, now: nowMs())   // prelaunch-A: never past what the rules allow
-        let before = store.lastReadTs
-        store.lastReadTs = max(before, cursor)
-        if store.lastReadTs > before { scheduleCursorWrite() }   // v0.17: tell my other devices (throttled)
+        let before = store.lastReadTs(scope)
+        store.setLastReadTs(max(before, cursor), scope)
+        if store.lastReadTs(scope) > before { scheduleCursorWrite() }   // v0.17: tell my other devices (throttled)
     }
 
     // MARK: Shared read cursor (v0.17, web spec §5.2)
@@ -402,11 +406,11 @@ public final class PairChannel {
         let shared: SharedReadCursor?
         do { shared = try await client.readCursor(role, timeout: SharedRead.readTimeout) } catch { return }
         guard !Task.isCancelled, !stopped else { return }
-        let local = store.lastReadTs
+        let local = store.lastReadTs(scope)
         let start = SharedRead.startCursor(local: local, shared: shared?.ts, now: nowMs())
         if let s = shared?.ts, !WireLimits.isFuture(ts: s, now: nowMs()) { readThrottle.noteRemote(s) }
         if start > local {
-            store.lastReadTs = start
+            store.setLastReadTs(start, scope)
             NSLog("[lulu] read cursor: adopted the shared one (%lld ms ahead of local, from %@)", start - local, shared?.device ?? "?")
         }
         scheduleCursorWrite()   // mine is ahead (e.g. first launch of 0.17): share it
@@ -416,7 +420,7 @@ public final class PairChannel {
     /// (the next `markRead`, connection or sign-off tries again).
     private func scheduleCursorWrite() {
         guard !stopped, !signedOff, cursorWriteTask == nil,
-              let wait = readThrottle.delay(local: store.lastReadTs, now: monotonicNow()) else { return }
+              let wait = readThrottle.delay(local: store.lastReadTs(scope), now: monotonicNow()) else { return }
         cursorWriteTask = Task { [weak self] in
             if wait > 0 { try? await Task.sleep(for: .seconds(wait), tolerance: .seconds(Presence.tolerance(for: wait))) }
             guard let self, !Task.isCancelled, !self.stopped, !self.signedOff else { return }
@@ -428,7 +432,7 @@ public final class PairChannel {
     }
 
     private func writeCursorNow() async -> Bool {
-        let client = client, role = config.role, mine = store.lastReadTs, device = identity?.device
+        let client = client, role = config.role, mine = store.lastReadTs(scope), device = identity?.device
         readThrottle.noteWrite(at: monotonicNow())
         do {
             let held = try await client.advanceReadCursor(role, ts: mine, device: device)
@@ -469,7 +473,7 @@ public final class PairChannel {
     private func connectOnce() async -> Error {
         await adoptSharedCursor()   // v0.17
         if Task.isCancelled { return CancellationError() }
-        let stream = client.messageStream(since: store.lastReadTs)
+        let stream = client.messageStream(since: store.lastReadTs(scope))
         lastStreamActivity = Date()
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -810,9 +814,17 @@ public final class PairChannel {
     /// Clean sign-off before quitting or sleeping: blocks up to `timeout` so the write can finish.
     /// v0.17: also flushes my read cursor to `read/<seat>` when it is ahead of what was last shared (same time budget).
     public func signOffBlocking(timeout: TimeInterval = 1.5) {
+        _ = beginSignOff(timeout: timeout).wait(timeout: .now() + timeout)
+    }
+
+    /// Everything `signOffBlocking` does except the wait: the caller signs several channels off in parallel, then waits
+    /// on every semaphore against one shared deadline.
+    /// A stopped channel writes nothing (its pair is being removed, or its relay data was just deleted).
+    public func beginSignOff(timeout: TimeInterval = 1.5) -> DispatchSemaphore {
+        guard !stopped else { let done = DispatchSemaphore(value: 0); done.signal(); return done }
         let client = client, role = config.role, dnd = dnd, identity = identity, app = appVersion, place = place
         let signOffLook = look.map { PresenceLook(outfit: $0.outfit) }   // the pose is not on TA's desk any more
-        let cursor: Int64? = readThrottle.needsWrite(local: store.lastReadTs) ? store.lastReadTs : nil
+        let cursor: Int64? = readThrottle.needsWrite(local: store.lastReadTs(scope)) ? store.lastReadTs(scope) : nil
         // v0.19: a final activity record (`at` = now, `activeAt` = the real last input, not bumped).
         let device = isHosted && hostedPushSeen != true ? nil : activityDevice
         let activity = device == nil ? nil : deviceThrottle.signOff(nowMs: nowMs(), idleSeconds: idleSeconds?())
@@ -833,7 +845,7 @@ public final class PairChannel {
             _ = await act
             done.signal()
         }
-        _ = done.wait(timeout: .now() + timeout)
+        return done
     }
 
     /// After a sleep sign-off (`signOffBlocking`), on wake: heartbeat again. The sign-off ended the presence loop, so

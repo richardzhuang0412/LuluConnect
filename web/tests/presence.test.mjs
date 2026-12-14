@@ -65,3 +65,13 @@ test("round2 rounds half away from zero", () => {
   assert.equal(P.round2(-0.125), -0.13);
   assert.equal(P.round2(0.125), 0.13);
 });
+
+test("adoptIdentity: defaults apply only when the seat has no character / mode", () => {
+  const defaults = { character: "lumei", mode: "friend" };
+  assert.deepEqual(S.adoptIdentity(null, "lulu", {}, defaults), { character: "lumei", mode: "friend", outfit: null, place: null });
+  assert.deepEqual(S.adoptIdentity(null, "lulu", { lumei: "classic" }, defaults), { character: "lumei", mode: "friend", outfit: "classic", place: null });
+  const mac = { character: "lulu", mode: "couple", outfit: "bear" };
+  assert.deepEqual(S.adoptIdentity(mac, "lulu", {}, defaults), { character: "lulu", mode: "couple", outfit: "bear", place: null });
+  assert.deepEqual(S.adoptIdentity({ outfit: "bear" }, "lulu", {}, defaults), { character: "lumei", mode: "friend", outfit: "bear", place: null });
+  assert.deepEqual(S.adoptIdentity(null, "lumei"), { character: "lumei", mode: "couple", outfit: null, place: null });
+});

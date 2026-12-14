@@ -4,15 +4,16 @@
 // 置顶小窗 (PiP) moves the world element; controllers for 勿扰 / 番茄钟 / 换装 / 喝水站立 / 眼药水 live in js/ui.
 
 import { DEV, loadNet, v2, TZ, build, msgKey, allowsIntimate, allowsIntimateAutomatically, prefersFriendActions, decodeReply, SEATS, dndActive, focusActive, createScheduler, createToolsSync,
-  isSolo, tabsFor, tabFor, pairFeatures, SoloChannel } from "./ui/deps.js";
+  isSolo, tabsFor, tabFor, pairFeatures, SoloChannel, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, sendsDirect } from "./ui/deps.js";
 import { h, $, setChildren, toast, nameOf, setToastDoc } from "./ui/dom.js";
 import { store, deviceId, loadConfig } from "./ui/store.js";
 import { loadManifest, stickerById, outfitOf, getManifest } from "./ui/assets.js";
 import { describe } from "./ui/describe.js";
 import { createCompose } from "./ui/compose.js";
+import { pickRecipient, sheetHost } from "./ui/recipient-picker.js";
 import { createWeatherCard, snapshotFor } from "./ui/weather-card.js";
 import { createAwayCard } from "./ui/away-card.js";
-import { createSetup, noteHostedPartner, watchBlindSeat } from "./ui/setup.js";
+import { createSetup, noteHostedPartner, watchBlindSeat, deleteRelayData } from "./ui/setup.js";
 import { createSoloSetup } from "./ui/solo-setup.js";
 import { helpButton } from "./ui/help.js";
 import { createPip, pipSupported } from "./ui/pip.js";
@@ -31,16 +32,20 @@ import { createHelperSlot } from "./ui/unsent.js";
 import { createToolsTab } from "./ui/tools-tab.js";
 import { createSettingsTab, versionLine } from "./ui/settings-tab.js";
 import { createGroupFeature } from "./ui/lounge/group-feature.js";
-import { openMenu, closeMenu } from "./ui/menu.js";
+import { openMenu, closeMenu, menuOpen } from "./ui/menu.js";
 import { openFeedback } from "./ui/feedback.js";
-import { openSheet, openTodos, openChangelog, setupTodos, whatsNew, isStandalone, setSheetDoc, canInstall, onInstallable, promptInstall, installHow } from "./ui/sheets.js";
+import { openSheet, closeSheet, openTodos, openChangelog, setupTodos, whatsNew, isStandalone, setSheetDoc, canInstall, onInstallable, promptInstall, installHow } from "./ui/sheets.js";
 import { createBackdrop } from "./ui/backdrop.js";
 import { createPetMode, layoutFor } from "./ui/petmode.js";
 import { isPetPopup, popupSupported, openPetPopup, petPopupOpen, claimPetWindow, onPetOpened, askPetBack, whenPetGone } from "./ui/petpopup.js";
 import { prefs, SIZES, VOLUMES } from "./ui/prefs.js";
 import { prefetch, prefetchList } from "./ui/prefetch.js";
 import { migrateV1 } from "./ui/migrate.js";
+import { bootPairs, profileCharacter, setProfileCharacter } from "./ui/pairs-store.js";
+import { createPairsRuntime, pairForId, pairForRemind, remindOwner } from "./ui/pairs-runtime.js";
+import { pairsSection, deleteOurRelayData } from "./ui/pairs-section.js";
 import * as notify from "./ui/notify.js";
+import { stopPairPush } from "./ui/push-section.js";
 import { watchVersion } from "./ui/version.js";
 import { setClientVersion } from "./net/relay-socket.js";
 import { minimalPrefs, finePointer, switchMode, setFavicon } from "./ui/minimal/mode.js";
@@ -74,6 +79,7 @@ let version = null;
 
 async function main() {
   migrateV1(store);
+  const pairs = await bootPairs();
   watchInput(document);
   notify.registerSW();
   watchVersion({
@@ -115,9 +121,9 @@ async function main() {
   if (minimal) {
     view.main.hidden = true;
     const { runMinimal } = await import("./ui/minimal/run.js");
-    return runMinimal(config, { version: () => version });
+    return runMinimal(config, { version: () => version, pairs: pairsFor(pairFeatures(config), pairs) });
   }
-  run(config);
+  run(config, pairs);
 }
 
 /** The pet is in its popup: this tab shows only that, and takes over again as soon as the popup is gone. */
@@ -181,55 +187,103 @@ const isPhone = () => matchMedia("(pointer: coarse) and (max-width: 479px)").mat
 const layout = () => layoutFor({ standalone: isStandalone(), phone: isPhone(), pref: store.get("layout", null), petWindow: isPetPopup(),
   dev: DEV ? new URLSearchParams(location.search).get("layout") : null });
 
-async function run(config) {
-  const me = config.seat;
+/** A pair's own state (as ui/pairs-runtime.js keeps it for each pair). */
+const newPairState = () => ({ partner: null, partnerKnown: false, online: false, wasOnline: null, connected: false, link: null, unread: new Set(), pendingReminds: new Map() });
+const otherSeat = (seat) => SEATS.find((s) => s !== seat);
+/**
+ * The pairs this page runs: none for 一个人用; else bootPairs' list, or, when that could not be built (bootPairs never
+ * throws), the single `lulupet.config` as the primary, in memory only, as before.
+ */
+function pairsFor(can, booted) {
+  if (!can.channel) return { v: 1, current: null, items: [] };
+  if (booted?.items?.length) return booted;
+  return { v: 1, current: "primary", items: [{ id: "primary", config: store.get("config"), addedAt: 0 }] };
+}
+
+async function run(config, booted) {
+  const me = config.seat;   // my seat in the primary pair (each pair has its own: pair.config.seat)
   // 一个人用 (core/solo.js): no pair channel, no 传话 / 记录 / 去找TA / 偷看 / TA's line; the pet, the tools, the
   // 客厅 and the settings stay. Paired configs get every feature, exactly as before.
   const solo = isSolo(config);
   const can = pairFeatures(config);
   const TABS_SHOWN = tabsFor(config);
-  const ta = SEATS.find((s) => s !== me);
   view.main.hidden = false;
   backdrop.load();
 
+  // ---- pairs (ui/pairs-runtime.js): one channel per pair, all heard. Automatic behaviour (TA's line, weather, 想 TA,
+  // cheer, automatic intimate choices) and sends follow the current pair; my seat, the tools and "the outfit follows the
+  // Mac" follow the primary; each incoming message carries the pair it came from (msg.via). ----
+  const { createChannel, createStore } = await loadNet();
+  const rt = createPairsRuntime({ pairs: pairsFor(can, booted), createChannel, createStore, deviceId: deviceId(),
+    defaultOutfits: { lulu: outfitOf("lulu"), lumei: outfitOf("lumei") }, character: profileCharacter(),
+    // a removed pair's push record goes; the browser's subscription stays while another pair still has push on
+    disablePush: (pair) => stopPairPush(pair, { keepSubscription: rt.list().some((p) => p.id !== pair.id && p.store.get("push", null)) }) });
+  // 一个人用: no pairs; a stand-in pair around SoloChannel, so the code below reads one shape.
+  const soloPair = can.channel ? null : { id: null, primary: true, config, store, item: {}, dbName: "lulupet",
+    channel: new SoloChannel({ config }), st: newPairState(), name: () => nameOf(otherSeat(me)) };
+  const cur = () => rt.current() ?? soloPair;
+  const primary = () => rt.primary() ?? soloPair;
+  const allPairs = () => (soloPair ? [soloPair] : rt.list());
+  const chan = () => cur().channel;   // the current pair's channel
+  /** The pair a message belongs to (msg.via, attached below); no via = the current one; a removed pair = null. */
+  const pairOf = (msg) => pairForId(rt, msg?.via?.pairId, cur);
+  // 噜噜中转 (v0.30): written only while my seat has a push subscription (net/devices.js createPushGate); per pair, as
+  // push is routed per room.
+  // Each writer is kept (pair id → Promise<handle>) so removing a pair stops its writer (the "removed" handler below).
+  const deviceWriters = new Map();
+  const deviceActivity = (pair) => {
+    if (can.channel && DEV !== "fake" && DEV !== "pip") {   // which device I'm using → push routing
+      deviceWriters.set(pair.id, import("./net/devices.js").then((m) => m.startDeviceActivity({ config: pair.config, deviceId: deviceId() }))
+        .catch((e) => { console.error(e); return null; }));
+    }
+  };
+  rt.list().forEach(deviceActivity);
+
   const state = {
-    mine: null, yielding: true, identity: null,
-    partner: null, partnerKnown: false, online: false, wasOnline: null,
-    connected: false,
-    link: null,   // v0.26: {trouble, hosted} while the pair can't reach its server (TA's badge is not 🟢 then)
+    mine: null, yielding: true, identity: null,   // my seat in the primary pair
+    // the current pair's (pair.st)
+    get partner() { return cur().st.partner; },
+    get partnerKnown() { return cur().st.partnerKnown; },
+    get online() { return cur().st.online; },
+    get wasOnline() { return cur().st.wasOnline; },
+    get connected() { return cur().st.connected; },
+    get link() { return cur().st.link; },   // v0.26: {trouble, hosted} while the pair can't reach its server (TA's badge is not 🟢 then)
     worldPose: "idle",
     hiddenUntil: 0,
-    unread: new Set(),
     held: { dnd: [], focus: [], hidden: [] },
     lastVisit: 0,
   };
-  const pendingReminds = new Map();
   const scheduler = createScheduler({ tickMs: 15_000 });
   const myCharacter = () => {
     const p = state.identity || state.mine;
     return p?.character === "lulu" || p?.character === "lumei" ? p.character : me;
   };
-  const myMode = () => ((state.identity || state.mine)?.mode === "friend" ? "friend" : "couple");
-  const partnerLook = () => {
-    const p = state.partner;
-    const character = p?.character === "lulu" || p?.character === "lumei" ? p.character : ta;
+  /** My mode in a pair: the primary's from my seat (as before); another pair's as it was added. */
+  const modeOf = (pair) => ((pair.primary ? (state.identity || state.mine)?.mode : pair.item.mode) === "friend" ? "friend" : "couple");
+  const myMode = () => modeOf(cur());
+  const lookOf = (pair) => {
+    const p = pair.st.partner;
+    const character = p?.character === "lulu" || p?.character === "lumei" ? p.character : otherSeat(pair.config.seat);
     return { character, outfit: outfitOf(character, p?.outfit), mode: p?.mode === "friend" ? "friend" : "couple" };
   };
-  const taName = () => nameOf(partnerLook().character);
+  const partnerLook = () => lookOf(cur());
+  // With 2+ pairs the current pair's shown name (备注, else the character), so 传话 / TA's line say who gets it.
+  const taName = () => (rt.count() > 1 ? cur().name() : nameOf(partnerLook().character));
   const intimate = () => allowsIntimate(myMode(), partnerLook().mode);
   // v0.26 「朋友动作优先」: friend mode lists intimate stickers last; only couple mode picks intimate clips by itself.
   const friendFirst = () => prefersFriendActions(myMode(), partnerLook().mode);
   const autoIntimate = () => allowsIntimateAutomatically(myMode(), partnerLook().mode);
   // Like the Mac's PairChannel.partnerNeverSeen: a presence with any lastSeen (0 = signed off) or a dnd means TA has paired.
-  const everSeen = () => !!(state.partner && (typeof state.partner.lastSeen === "number" || state.partner.dnd || state.online));
-  const partnerDnd = () => (state.online && dndActive(state.partner?.dnd, Date.now()) ? state.partner.dnd : null);
-  const partnerFocus = () => (state.online && focusActive(state.partner?.focus, Date.now()) ? state.partner.focus : null);
-
-  const { createChannel, createStore } = await loadNet();
-  const channel = can.channel ? createChannel({ config, store: createStore(), deviceId: deviceId(),
-    defaultOutfits: { lulu: outfitOf("lulu"), lumei: outfitOf("lumei") } }) : new SoloChannel({ config });
-  // 噜噜中转 (v0.30): written only while my seat has a push subscription (net/devices.js createPushGate).
-  if (can.channel && DEV !== "fake" && DEV !== "pip") import("./net/devices.js").then((m) => m.startDeviceActivity({ config, deviceId: deviceId() })).catch(console.error);   // which device I'm using → push routing
+  // (st: a pair's state; the current pair's by default)
+  const everSeen = (st = cur().st) => !!(st.partner && (typeof st.partner.lastSeen === "number" || st.partner.dnd || st.online));
+  const partnerDnd = (st = cur().st) => (st.online && dndActive(st.partner?.dnd, Date.now()) ? st.partner.dnd : null);
+  const partnerFocus = (st = cur().st) => (st.online && focusActive(st.partner?.focus, Date.now()) ? st.partner.focus : null);
+  /** msg.via (world/visitor.js policyFor): who sent it, drawn, named and voiced by that pair's rules. In memory only. */
+  function viaFor(pair) {
+    const look = lookOf(pair), mine = modeOf(pair);
+    return { pairId: pair.id, name: pair.name(), character: look.character, outfit: look.outfit,
+      allowsIntimate: allowsIntimate(mine, look.mode), autoIntimate: allowsIntimateAutomatically(mine, look.mode) };
+  }
   const log =(line) => console.log("[lulu]", line);
 
   let started = false;   // set once every piece below exists (controllers may call back while being built)
@@ -245,7 +299,7 @@ async function run(config) {
     onEvent: (e) => pomodoroEvent(e),
   });
   const eyedrops = createEyedrops({
-    sync: can.toolsSync ? createToolsSync({ config, deviceId: deviceId() }) : null,   // solo: this browser only
+    sync: can.toolsSync ? createToolsSync({ config: rt.primary().config, deviceId: deviceId() }) : null,   // solo: this browser only
     deviceId: deviceId(), scheduler, log,
     show: ({ slot, copy, shown, notify: n }) => {
       if (shown === 1) world.playTool("eyedrops");
@@ -261,7 +315,7 @@ async function run(config) {
 
   // ⏰ 自定义提醒 (upgrade-compat §39): synced with my other devices in a pair; only the device in use shows one.
   const custom = createCustomReminders({
-    sync: can.toolsSync ? createCustomRemindersSync({ config }) : null,   // solo: this browser only
+    sync: can.toolsSync ? createCustomRemindersSync({ config: rt.primary().config }) : null,   // solo: this browser only
     deviceId: deviceId(), scheduler, store, tz: TZ, log, inUse: isActive, activeAt: lastActiveAt,
     show: (rem, occ) => showCustomReminder(rem, occ),
     hide: (id) => { world?.closeBubble("custom-" + id); notify.closeFor("own-custom:" + id); refreshUi(); },
@@ -301,7 +355,7 @@ async function run(config) {
   const countTodos = () => setupTodos(todoCtx).then((t) => setTodoCount(t.length));
 
   // ---- panel ----
-  const compose = createCompose({ send, act, onExpand: () => petMode?.composeExpanded() });
+  const compose = createCompose({ send: sendExplicit, act, onExpand: () => petMode?.composeExpanded() });
   let partnerLookWas = { look: null, had: false };
   const weather = createWeatherCard({ onChange: () => {
     world.setWeather(v2.weatherlook.weatherLook(withCondition(snapshotFor(state.mine?.place))));
@@ -319,10 +373,25 @@ async function run(config) {
   const yieldNote = h("div.yield-note", { hidden: true }, "家里的 Mac 在线，TA 看到的是 Mac 上的状态");
   // v0.26 「没发出去 · 重发」: my messages that did not go out (never sent later by themselves) + the helper, once.
   const unsentSlot = createHelperSlot();
-  const unsentIds = () => new Set((channel?.unsent ?? []).map((m) => m.id));
-  const history = can.history ? createHistoryTab({ config, me, partnerName: taName,
-    unsent: unsentIds, onResend: (id) => resendUnsent(id), helperFor: (id) => unsentSlot.forId(id) })
-    : { el: h("div"), add() {}, open() {}, refresh() {}, remove() {} };
+  const unsentIds = () => new Set((chan()?.unsent ?? []).map((m) => m.id));
+  // 记录 is the current pair's (rebuilt when the current pair changes)
+  const makeHistory = () => (can.history ? createHistoryTab({ config: cur().config, me: cur().config.seat, partnerName: taName,
+    unsent: unsentIds, onResend: (id) => resendUnsent(id), helperFor: (id) => unsentSlot.forId(id), dbName: cur().dbName, archiveDb: cur().archiveDb })
+    : { el: h("div"), add() {}, open() {}, refresh() {}, remove() {}, close() {} });
+  let history = makeHistory();
+  /** 记录 follows the current pair: the old tab lets go of its database first. */
+  function reopenHistory() {
+    history.close();
+    history = makeHistory();
+    panes.history = history.el;
+    paneEls.history.replaceChildren(history.el);
+    if (tab === "history") history.open();
+  }
+  /** A pair's messages into its 记录: the open tab's for the current pair, else straight into its database. */
+  function record(pair, msgs, opts) {
+    if (!msgs.length) return;
+    return pair === cur() ? history.add(msgs, opts) : rt.history(pair).then((h) => h.put(msgs)).catch(console.error);
+  }
   const tools = createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettingsChange: () => refreshUi() });
   // ---- 群 / 客厅 (separate from the pair: own config, channel, lock and record) ----
   const desktopBridge = window.luluDesktop?.isDesktop ? window.luluDesktop : null;
@@ -338,15 +407,32 @@ async function run(config) {
     myLook: () => ({ character: myCharacter(), outfit: outfits.current() }),
   });
   const groupLook = () => ({ pose: dnd.isOn() ? "dnd" : pomodoro.focusing() ? "focus" : state.worldPose, dnd: dnd.status(), focus: pomodoro.focus() });
+  // 噜噜中转 data deleted (the only pair): like the Mac (back to the welcome window), this tab leaves the pair. The
+  // channel stops first (no heartbeat, no sign-off on unload), else it would write its presence into the emptied room
+  // again. The runtime is frozen: nothing writes the deleted pair back into lulupet.config before the reload.
+  // The chat history in this browser stays.
+  const leaveRelay = () => { rt.freeze(); primary().channel.stop(); store.remove("config"); setTimeout(() => location.reload(), 1200); };
+  // 清除本机设置 (ui/setup.js): nothing runs or writes any more, and the other pairs' push records go (the primary's
+  // push stays, as before multi-pair); setup then deletes every pair's history and push key and reloads.
+  const clearHere = async () => {
+    if (soloPair) return;
+    rt.freeze();
+    rt.stopAll();
+    await Promise.allSettled(rt.list().filter((p) => !p.primary).map((p) => stopPairPush(p, { keepSubscription: true })));
+  };
+  // removing the pair 记录 shows: its tab lets go of the database first, so deleting / moving it is not blocked
+  const historyHooks = {
+    onRemoving: (pair) => { if (pair === cur()) history.close(); },
+    onRemoveFailed: (pair) => { if (pair === cur()) reopenHistory(); },
+  };
   const settings = createSettingsTab({
     config, me, groupSection: (rerender) => group.settingsSection(rerender),
-    seatInfo: () => ({ character: myCharacter(), mode: myMode(), place: state.mine?.place }),
+    seatInfo: () => ({ character: myCharacter(), mode: modeOf(primary()), place: state.mine?.place }),
     outfitLabel: () => outfits.label(), openWardrobe: () => wardrobe(),
-    editConnection: () => openSheet({ icon: "🔗", title: "连接", body: createSetup({ current: config, heading: solo ? "和 TA 配对" : null, onSave: () => location.reload() }).el }),
-    // 噜噜中转 data deleted: like the Mac (back to the welcome window), this tab leaves the pair. The channel stops
-    // first (no heartbeat, no sign-off on unload), else it would write its presence into the emptied room again.
-    // The chat history in this browser stays.
-    leaveRelay: () => { channel.stop(); store.remove("config"); setTimeout(() => location.reload(), 1200); },
+    editConnection: () => openSheet({ icon: "🔗", title: "连接", body: createSetup({ current: config, heading: solo ? "和 TA 配对" : null, onSave: () => location.reload(), onClear: clearHere }).el }),
+    leaveRelay,
+    // 2+ pairs: the primary goes through the runtime instead (relay delete first, then the next pair is promoted)
+    deleteRelay: () => deleteOurRelayData({ rt: soloPair ? null : rt, config, deleteRelayData, leaveRelay, ...historyHooks }),
     setCharacter: (c) => { store.set("config", { server: "solo", character: c }); location.reload(); },   // 一个人用 only
     placeWindow, canPlaceWindow: () => isStandalone() || !!petMode,
     backdrop, layout: () => (petMode ? "pet" : "panel"),
@@ -362,6 +448,9 @@ async function run(config) {
     downloadAll: (onProgress) => prefetch(prefetchList(looks(), { full: true }), { onProgress }),
     intimate, friendFirst,
     modeSection: () => (isPhone() || !can.minimal ? null : modeSection({ minimal: false })),
+    // 设置 → 配对: 添加配对 / 设为当前 / 改备注 / 解除 (一个人用: none; 连接 →「和 TA 配对…」 adds the first pair)
+    pushPairs: soloPair ? [] : rt.list(),
+    pairsSection: (rerender) => (soloPair ? null : pairsSection({ rt, openSheet, closeSheet, rerender, modeOf, ...historyHooks })),
   });
   const loungePane = h("div.pane-lounge-inner");
   const panes = {
@@ -503,65 +592,108 @@ async function run(config) {
   // Like the Mac's send(): with the pet on screen and the database reachable, TA's presence is read fresh first
   // (1.5 s at most) so a TA who just quit is seen as away and the pet bounces. Sends stay in order.
   let sendChain = Promise.resolve();
-  function send(partial) {
-    const fresh = worldVisible() && state.connected;
-    if (!fresh) { dispatchSend(partial); return; }
+  // `pair`: the pair this send is for (the current one unless 发给谁？ chose another), even if another becomes current
+  // while TA's presence is read.
+  function send(partial, pair = cur()) {
+    const fresh = worldVisible() && pair.st.connected;
+    if (!fresh) { dispatchSend(partial, pair); return; }
     sendChain = sendChain.then(async () => {
       try {
-        await Promise.race([channel.peekPartner?.(), new Promise((r) => setTimeout(r, PRESENCE_CHECK_MS))]);
+        await Promise.race([pair.channel.peekPartner?.(), new Promise((r) => setTimeout(r, PRESENCE_CHECK_MS))]);
       } catch { /* go by what we know */ }
-      dispatchSend(partial);
+      dispatchSend(partial, pair);
     });
   }
 
-  function dispatchSend(partial) {
+  function dispatchSend(partial, pair = cur()) {
+    const seat = pair.config.seat, st = pair.st;
     let msg;
-    if (partial.kind === "text") msg = build.text(partial.text, me);
-    else if (partial.kind === "sticker") msg = build.sticker(partial.stickerId, partial.label, me);
-    else if (partial.kind === "poke") msg = build.poke(me);
-    else if (partial.kind === "visit") msg = build.visit(me);
-    else if (partial.kind === "remind") msg = build.remind(partial.remind, me);
+    if (partial.kind === "text") msg = build.text(partial.text, seat);
+    else if (partial.kind === "sticker") msg = build.sticker(partial.stickerId, partial.label, seat);
+    else if (partial.kind === "poke") msg = build.poke(seat);
+    else if (partial.kind === "visit") msg = build.visit(seat);
+    else if (partial.kind === "remind") msg = build.remind(partial.remind, seat);
     if (!msg) return;
     // Like the Mac's dispatchSend: the world decides the trip (deliver / bounce / meeting / cooldown) and sets
     // msg.trip synchronously ("deliver" | "local" | null = don't send); the message goes out right after.
     const V = v2.visits;
-    const pd = partnerDnd(), pf = !pd && partnerFocus();
+    const pd = partnerDnd(st), pf = !pd && partnerFocus(st);
     const visible = worldVisible();
-    const verdict = {
-      visible, reachable: state.online && state.connected && !pd && !pf,
-      partnerDND: !!pd, partnerFocus: !!pf, notPaired: !everSeen(), bounceLine: pd ? v2.dnd.bounceLine(pd) : null,
-    };
-    const trip = world.goDeliver(msg, verdict);
-    trip.catch(() => {});
-    if (msg.trip == null) {
-      if (!visible) toast(V.OFFLINE_LINE, 3000);
-      return;
+    // A visitor from another pair is on my desk (multi-pair phase 2): this send goes straight out. No local meeting
+    // with that visitor, and my pet stays home.
+    const direct = sendsDirect({ target: pair.id, current: cur().id, visitorHere: world.visitorHere(), visitorPair: world.visitorPairId() });
+    if (direct) msg.trip = "local";
+    else {
+      const verdict = {
+        visible, reachable: st.online && st.connected && !pd && !pf,
+        partnerDND: !!pd, partnerFocus: !!pf, notPaired: !everSeen(st), bounceLine: pd ? v2.dnd.bounceLine(pd) : null,
+      };
+      const trip = world.goDeliver(msg, verdict);
+      trip.catch(() => {});
+      if (msg.trip == null) {
+        if (!visible) toast(V.OFFLINE_LINE, 3000);
+        return;
+      }
     }
     try {
-      const sent = channel.send(msg, { trip: msg.trip });
-      history.add([sent]);
+      const sent = pair.channel.send(msg, { trip: msg.trip });
+      record(pair, [sent]);
     } catch (e) {
       console.error(e);
       toast("没发出去，等会儿再试试");
       return;
     }
+    if (direct) { toast("发出去啦 ✓", 2000); return; }
     if (visible) return;
     // No pet on screen to run: a line instead.
-    if (!everSeen()) toast(V.sendsWhenOffline(msg.kind) ? V.NOT_PAIRED_QUEUED_LINE : V.NOT_PAIRED_LINE, 3000);
+    if (!everSeen(st)) toast(V.sendsWhenOffline(msg.kind) ? V.NOT_PAIRED_QUEUED_LINE : V.NOT_PAIRED_LINE, 3000);
     else if (pd) toast(v2.dnd.bounceLine(pd), 3000);
     else if (pf) toast(V.FOCUS_BOUNCE_LINE, 3000);
-    else if (!state.online) toast(V.OFFLINE_QUEUED_LINE, 3000);
+    else if (!st.online) toast(V.OFFLINE_QUEUED_LINE, 3000);
     else toast(partial.kind === "poke" ? "❤️ 送出去啦" : "发出去啦 ✓", 2000);
   }
 
-  function act(kind) {
+  // ---- 发给谁？ (multi-pair phase 2): every explicit send (传话, stickers, ❤️, 喝水 / 动动, 去找TA; the tray too) ----
+  // With one pair it sends at once, as before. With 2+ a sheet asks which pair (the current one preselected); Esc
+  // sends nothing. Replies and automatic sends never ask: they stay on their pair.
+  const pickers = new Set();   // the open sheet's refresh (presence, pairs added / removed, the current pair)
+  const refreshPickers = () => { for (const f of pickers) f(); };
+  function candidateOf(pair) {
+    const look = lookOf(pair);
+    return { id: pair.id, name: pair.name(), character: look.character, outfit: look.outfit, online: !!pair.st.online,
+      couple: effectiveMode(modeOf(pair), look.mode) === "couple" };
+  }
+  /** → true when it was sent (or queued), false when nothing went out (cancelled, the pair gone, 一个人用). */
+  async function sendExplicit(partial) {
+    if (!can.channel) return false;
+    if (!needsPicker(rt.count())) { send(partial); return true; }
+    // 桌宠模式: the sheet opens in the panel window (an open panel stays as it is; a small 传话 window grows to fit it)
+    const unhost = petMode?.hostSheet();
+    let id, refresh;
+    try {
+      const item = { kind: partial.kind };
+      const rows = () => recipientRows(rt.list().map(candidateOf), { current: cur().id, item });
+      // from the 置顶小窗: the sheet opens there (its keys work there; the main page may be behind it)
+      const live = pickRecipient({ title: pickerTitle(item), rows: rows(), doc: sheetHost(pip.doc(), document) });
+      refresh = () => live.update(rows());
+      pickers.add(refresh);
+      id = await live.done;
+    } finally { if (refresh) pickers.delete(refresh); unhost?.(); }
+    if (id == null) return false;
+    const pair = rt.get(id);
+    if (!pair) return false;   // removed meanwhile: dropped, never sent to another pair
+    send(partial, pair);
+    return true;
+  }
+
+  async function act(kind) {
     if (!can.channel) return;   // 一个人用: nobody to send to (the Windows tray / PiP don't offer these then)
-    if (kind === "heart") return send({ kind: "poke" });
-    if (kind === "water" || kind === "stand") return send({ kind: "remind", remind: kind });
+    if (kind === "heart") return sendExplicit({ kind: "poke" });
+    if (kind === "water" || kind === "stand") return sendExplicit({ kind: "remind", remind: kind });
     if (kind === "visit") {
       if (Date.now() - state.lastVisit < VISIT_COOLDOWN_MS) return toast("刚去过啦，歇一会儿再去");
-      state.lastVisit = Date.now();
-      return send({ kind: "visit" });
+      if (await sendExplicit({ kind: "visit" })) state.lastVisit = Date.now();   // the cooldown starts once a pair was chosen
+      return;
     }
     if (kind === "peek") return peek();
   }
@@ -572,11 +704,14 @@ async function run(config) {
   const wardrobe = () => { if (petMode) showPanel("settings"); openWardrobe({ outfits }); };
   window.__luluOpenWardrobe = () => { showPanel("settings"); openWardrobe({ outfits }); };
   window.__luluAct = act;   // the Windows tray's 去找 TA / 偷看 TA call this before any menu has ever been opened
+  // The Windows / Linux tray's pair list (和谁玩) and its choice.
+  window.__luluPairs = () => rt.list().map((p) => ({ id: p.id, name: p.name(), online: !!p.st.online, unread: p.st.unread.size, current: p === cur() }));
+  window.__luluSetPair = (id) => rt.setCurrent(id);
   /** 偷看: one fresh GET of TA's presence, then a 9 s cloud (the world says 「还看不到 TA」 / 「TA 正在你这儿呢」 itself). */
   async function peek() {
     if (worldVisible()) toast(v2.think.PEEK_CHECKING_TOAST, 1500);   // the press is acknowledged at once (the read can take a moment)
     let p = state.partner;
-    try { p = (await channel.peekPartner?.()) ?? p; } catch { /* use what we have */ }
+    try { p = (await chan().peekPartner?.()) ?? p; } catch { /* use what we have */ }
     if (!worldVisible()) return toast(everSeen() ? "把宠物放出来才能偷看哦" : v2.think.PEEK_NEVER_SEEN_TOAST);
     world.peek(partnerScene(p, "peek"));
   }
@@ -600,42 +735,71 @@ async function run(config) {
   }
   const withCondition = (snap) => (snap ? { ...snap, condition: snap.condition ?? null } : null);
 
+  /** TA's reminder answered: to the pair it came from (msg.via), whichever pair is current now. */
   function reply(msg, answer, late = false) {
+    const pair = pairOf(msg);
     const kind = msg.remind === "stand" ? "stand" : "water";
     const key = msgKey(msg);
+    if (!pair) {   // that pair was removed: nothing is sent (never to another pair); its reminder just goes away
+      notify.closeFor("msg-" + key);
+      away.resolved(key);
+      world.closeBubble(key);
+      return;
+    }
     try {
-      const sent = channel.send(build.reply(kind, answer, me, key, late));
-      history.add([sent]);
+      const sent = pair.channel.send(build.reply(kind, answer, pair.config.seat, key, late));
+      record(pair, [sent]);
     } catch (e) {
       console.error(e);
       toast("没发出去，等会儿再试试");
       return;
     }
-    pendingReminds.delete(key);
-    store.set("answeredReminds", [...(store.get("answeredReminds", []) || []), key].slice(-50));
+    pair.st.pendingReminds.delete(key);
+    pair.store.set("answeredReminds", [...(pair.store.get("answeredReminds", []) || []), key].slice(-50));
     notify.closeFor("msg-" + key);
     away.resolved(key);
     world.closeBubble(key);
-    if (answer === "later") reminders.partnerSnoozed(kind, key);
+    if (answer === "later") { reminders.partnerSnoozed(kind, key); notePairOfRemind(key, pair); }
     else if (!late) reminders.partnerDone(kind);
   }
 
   function markRead(msg) {
-    try { channel.markRead(msg); } catch (e) { console.error(e); }
-    state.unread.delete(msgKey(msg));
+    const pair = pairOf(msg);
     notify.closeFor("msg-" + msgKey(msg));
+    if (!pair) return;   // removed with its unread
+    try { pair.channel.markRead(msg); } catch (e) { console.error(e); }
+    pair.st.unread.delete(msgKey(msg));
     renderTitle();
+    menuRefresh?.();
   }
+
+  // 「等会儿」 on TA's reminder: the follow-up 10 minutes later (ui/reminders.js) names that pair and answers it.
+  // `lulupet.remindPairs` (profile-level: it outlives removing the primary) = {[message key]: pair id}, the last 20.
+  function notePairOfRemind(key, pair) {
+    if (!pair.id) return;
+    const was = store.get("remindPairs", {});
+    const map = was && typeof was === "object" && !Array.isArray(was) ? { ...was } : {};
+    delete map[key];
+    map[key] = pair.id;
+    store.set("remindPairs", Object.fromEntries(Object.entries(map).slice(-20)));
+  }
+  /** The pair a snoozed reminder came from (pairForRemind): a removed pair, or none recorded with 2+ pairs = null (no ack). */
+  const pairOfRemind = (key) => {
+    const map = store.get("remindPairs", {});
+    return pairForRemind(rt, map && typeof map === "object" ? map[key] : undefined, cur);
+  };
 
   // ---- my reminders / pomodoro bubbles ----
   function showOwnReminder(kind, { partnerAck } = {}) {
     const copy = reminders.copy(kind);
     const header = kind === "water" ? "💧 喝水" : "🧍 站立";
-    const line = partnerAck ? `${taName()}刚才叫你${kind === "water" ? "喝水" : "起来动动"}，现在去吧～` : copy.title;
+    const from = partnerAck ? pairOfRemind(partnerAck) : null;   // null: that pair was removed → my own plain reminder
+    const line = from ? `${from.name()}刚才叫你${kind === "water" ? "喝水" : "起来动动"}，现在去吧～` : copy.title;
     const done = () => {
       const ack = reminders.done(kind);
       notify.closeFor("own-" + kind);
-      if (ack) reply({ id: ack, remind: kind }, "now", true);
+      const to = ack ? pairOfRemind(ack) : null;
+      if (to) reply({ id: ack, remind: kind, via: { pairId: to.id } }, "now", true);
     };
     const later = () => { reminders.snooze(kind); notify.closeFor("own-" + kind); };
     world.playTool(kind);
@@ -732,9 +896,12 @@ async function run(config) {
   function publishLook() { if (!started) return;
     // The world derives its pose (PetPose.derive) from the mood it was given; this only guards the order of updates.
     const pose = state.hiddenUntil ? "hidden" : dnd.isOn() ? "dnd" : pomodoro.focusing() ? "focus" : state.worldPose;
-    channel.setLook?.({ outfit: outfits.yielding() ? undefined : outfits.current(), pose });
-    channel.setDnd?.(dnd.status());
-    channel.setFocus?.(pomodoro.focus());
+    for (const pair of allPairs()) {
+      // the primary's outfit follows my Mac while the Mac holds my seat (outfits.setSeat); the other pairs see what I wear
+      pair.channel.setLook?.({ outfit: pair.primary && outfits.yielding() ? undefined : outfits.current(), pose });
+      pair.channel.setDnd?.(dnd.status());
+      pair.channel.setFocus?.(pomodoro.focus());
+    }
     group.setLook(groupLook());
   }
   setInterval(renderMood, 60_000);   // the 🍅 minutes under the pet
@@ -749,7 +916,7 @@ async function run(config) {
 
   // ---- title / badge / ui refresh ----
   function renderTitle() { if (!started) return;
-    const n = state.unread.size;
+    const n = rt.totalUnread();
     const eye = eyedrops.titleBit();
     document.title = `${n ? `(${n}) ` : ""}噜噜${eye ? " · " + eye : ""}`;
     notify.setBadge(n);
@@ -760,7 +927,7 @@ async function run(config) {
     tools.render();
     settings.render();
     refreshWardrobe();
-    yieldNote.hidden = !(state.yielding && state.connected && (dnd.isOn() || pomodoro.focusing()));
+    yieldNote.hidden = !(state.yielding && primary().st.connected && (dnd.isOn() || pomodoro.focusing()));
   }
 
   function renderPartner() {
@@ -788,12 +955,17 @@ async function run(config) {
       const yieldHint = outfits.yielding() ? "家里的 Mac 在线，造型跟着 Mac" : null;
       return [
         can.partnerLine ? { note: `${taName()}：${b.dot} ${b.text}` } : null,
+        rt.count() >= 2 ? { label: "和谁玩", submenu: rt.list().map((p) => ({
+          label: `${p.name()}${p.st.online ? " ●" : ""}${p.st.unread.size ? `（${p.st.unread.size}）` : ""}`,
+          checked: p === cur(), radio: true, onClick: () => rt.setCurrent(p.id).catch(console.error) }))
+          .concat({ separator: true }, { label: "添加配对…", disabled: rt.count() >= 5, onClick: () => showPanel("settings") }) } : null,
         dndOn ? { note: dnd.statusLine() } : null,
         pomodoro.state().phase !== "idle" ? { note: `🍅 ${pomodoro.stateLine()}` } : null,
         can.partnerLine || dndOn || pomodoro.state().phase !== "idle" ? { separator: true } : null,
         can.compose ? { label: "传话…", onClick: () => showPanel("compose", { compact: true }) } : null,
         petMode ? { label: "打开面板…", onClick: () => showPanel(tab) } : null,
-        can.visit ? { label: "去找TA 🏃", onClick: () => act("visit"), disabled: !state.online } : null,
+        can.visit ? { label: "去找TA 🏃", onClick: () => act("visit"),
+          disabled: rt.count() >= 2 ? !rt.list().some((p) => p.st.online) : !state.online } : null,
         can.peek ? { label: "偷看 TA 👀", onClick: () => act("peek") } : null,
         can.compose || petMode ? { separator: true } : null,
         { label: dndOn ? "勿扰模式（开）" : "勿扰模式", submenu: [
@@ -845,122 +1017,194 @@ async function run(config) {
       ];
     };
     const m = openMenu(items, { anchor, x, y, doc: doc || pip.doc() || document });
-    menuRefresh = m.refresh;
+    menuRefresh = () => { if (menuOpen()) m.refresh(); };   // pairs' presence / unread change while it is open
   }
   let menuRefresh = null;
   view.worldFrame.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) { e.preventDefault(); orangeMenu({ x: e.clientX, y: e.clientY }); } });
 
-  // ---- channel events ----
-  const on = (type, fn) => channel.addEventListener(type, (e) => { try { fn(e.detail || {}); } catch (err) { console.error(err); } });
+  // ---- channel events (every pair's; 一个人用: the stand-in's), each with the pair it came from ----
+  function onPair(type, fn) {
+    if (!soloPair) return rt.on(type, fn);
+    soloPair.channel.addEventListener(type, (e) => { try { fn(e.detail || {}, soloPair); } catch (err) { console.error(err); } });
+  }
   // 桌宠 window: the pill shows the short form under 💬 / 🍊; a tap shows the whole sentence (again: short).
   view.conn.addEventListener("click", () => { if (document.body.classList.contains("pet-mode")) view.conn.classList.toggle("open"); });
-  on("connection", ({ state: s, reason, trouble }) => {
-    const hosted = !!channel.isHosted;
-    const line = connectionLine(s, reason, { trouble, hosted });
-    setChildren(view.conn, connChildren(s === "connected" ? null : line, h));   // 桌宠 window: the short form (CSS)
-    if (s === "connected") view.conn.classList.remove("open");
+  /** The connection pill: the current pair's. */
+  function renderConn() {
+    const c = cur().st.conn ?? { state: "connecting" };   // a pair just added / switched to: no event yet
+    if (c.error) {
+      setChildren(view.conn, connChildren({ text: c.error, short: "⚠️ 未连接" }, h));
+      view.conn.title = c.error;
+      view.conn.dataset.tone = "bad";
+      return;
+    }
+    const line = connectionLine(c.state, c.reason, { trouble: c.trouble, hosted: !!cur().channel.isHosted });
+    setChildren(view.conn, connChildren(c.state === "connected" ? null : line, h));   // 桌宠 window: the short form (CSS)
+    if (c.state === "connected") view.conn.classList.remove("open");
     view.conn.title = line.text;
     view.conn.dataset.tone = line.tone;
-    state.connected = s === "connected" || s === "polling";
+  }
+  onPair("connection", ({ state: s, reason, trouble }, pair) => {
+    const st = pair.st;
+    st.conn = { state: s, reason, trouble };
+    st.connected = s === "connected" || s === "polling";
     // v0.26: while we can't reach the server, TA's badge (panel, 🍊, Windows tray) says so instead of a stale 🟢 在线.
-    const linkWas = state.link;
-    state.link = linkFor(s, trouble, hosted, state.link);
-    if (linkWas !== state.link) renderPartner();
-    const elsewhere = s === "elsewhere";
-    // The pet popup waits a moment for the tab that opened it to step aside; it keeps showing the pet meanwhile.
-    view.blocked.hidden = !elsewhere || isPetPopup();
-    view.main.hidden = elsewhere && !isPetPopup();
+    const linkWas = st.link;
+    st.link = linkFor(s, trouble, !!pair.channel.isHosted, st.link);
+    if (pair === cur()) {
+      renderConn();
+      if (linkWas !== st.link) renderPartner();
+    } else if (linkWas !== st.link) menuRefresh?.();
+    if (pair.primary) {
+      // another tab holds the primary pair: this one steps aside
+      const elsewhere = s === "elsewhere";
+      // The pet popup waits a moment for the tab that opened it to step aside; it keeps showing the pet meanwhile.
+      view.blocked.hidden = !elsewhere || isPetPopup();
+      view.main.hidden = elsewhere && !isPetPopup();
+    }
     refreshUi();
   });
-  const blindSeat = watchBlindSeat(config);   // a seat picked while the seats could not be read: checked once
-  on("mySeat", ({ presence, yielding, identity }) => {
-    blindSeat.mySeat(presence);
+  // a seat picked while the seats could not be read: checked once, per pair
+  const blindSeats = new Map();
+  const blindSeatOf = (pair) => {
+    if (!blindSeats.has(pair)) blindSeats.set(pair, watchBlindSeat(pair.config, pair.store));
+    return blindSeats.get(pair);
+  };
+  onPair("mySeat", ({ presence, yielding, identity }, pair) => {
+    blindSeatOf(pair).mySeat(presence);
+    if (!pair.primary) return;   // my seat, identity and "the outfit follows the Mac": the primary pair's only
     state.mine = presence || null;
     state.yielding = !!yielding;
     if (identity) state.identity = identity;
+    // a seat my Mac wrote: its character is the profile's (a pair added later starts as it)
+    const c = identity?.character;
+    if (presence && !isWebDevice(presence.device) && (c === "lulu" || c === "lumei") && c !== profileCharacter()) setProfileCharacter(c);
     outfits.setSeat({ character: myCharacter(), yielding: state.yielding, outfit: state.mine?.outfit ?? state.identity?.outfit });
     applyLook();
     publishLook();
     renderPartner();
     refreshUi();
   });
-  on("partner", ({ presence, online }) => {
-    state.partnerKnown = true;
-    state.partner = presence || null;
-    blindSeat.partner(presence);
-    noteHostedPartner(config, presence);   // 噜噜中转: TA's Mac too old for the hosted protocol → one toast
-    state.online = !!online;
-    if (state.wasOnline === false && state.online) world.cheer();
-    state.wasOnline = state.online;
-    renderPartner();
+  onPair("partner", ({ presence, online }, pair) => {
+    const st = pair.st;
+    st.partnerKnown = true;
+    st.partner = presence || null;
+    blindSeatOf(pair).partner(presence);
+    noteHostedPartner(pair.config, presence);   // 噜噜中转: TA's Mac too old for the hosted protocol → one toast
+    st.online = !!online;
+    const cameOnline = st.wasOnline === false && st.online;
+    st.wasOnline = st.online;
+    if (pair === cur()) {   // per pair: switching pairs never cheers
+      if (cameOnline) world.cheer();
+      renderPartner();
+    }
+    menuRefresh?.();
+    refreshPickers();
   });
-  on("backlog", ({ msgs }) => {
-    const all = msgs || [];
-    history.add(all);
-    const theirs = all.filter((m) => m.from !== me);
-    for (const k of store.get("answeredReminds", []) || []) away.resolved(k);
+  const withVia = (pair, msgs) => { for (const m of msgs) m.via = viaFor(pair); return msgs; };
+  onPair("backlog", ({ msgs }, pair) => {
+    const all = withVia(pair, msgs || []);
+    record(pair, all);
+    const theirs = all.filter((m) => m.from !== pair.config.seat);
+    for (const k of pair.store.get("answeredReminds", []) || []) away.resolved(k);
     for (const m of theirs) {
-      if (m.kind === "remind" && !m.ackOf) pendingReminds.set(msgKey(m), m);
-      state.unread.add(msgKey(m));
+      if (m.kind === "remind" && !m.ackOf) pair.st.pendingReminds.set(msgKey(m), m);
+      pair.st.unread.add(msgKey(m));
     }
     if (theirs.length) away.add(theirs);
     renderTitle();
+    menuRefresh?.();
   });
-  on("folded", ({ count }) => { if (count > 0) away.fold(count); });
+  onPair("folded", ({ count }) => { if (count > 0) away.fold(count); });
   // v0.26: a message that did not go out (quick tries used up / the relay holding us / refused) is marked in 传话 and
-  // 记录 with 「没发出去 · 重发」 (+ the helper the first time); it is never sent later by itself.
-  on("sendFailed", ({ msg, trouble }) => {
+  // 记录 with 「没发出去 · 重发」 (+ the helper the first time); it is never sent later by itself. 传话 / 记录 show the
+  // current pair's; another pair's says so in a toast.
+  onPair("sendFailed", ({ msg, trouble }, pair) => {
     if (!msg) return;
-    unsentSlot.note(msg.id, trouble ?? null, !!channel.isHosted);
+    unsentSlot.note(msg.id, trouble ?? null, !!pair.channel.isHosted);
+    if (pair !== cur()) return toast(`没发出去（${pair.name()}）`);
     renderUnsent();
   });
-  on("sendOk", ({ id }) => { unsentSlot.drop(id); renderUnsent(); });
-  on("unsent", ({ id }) => { unsentSlot.drop(id); history.remove([id]); renderUnsent(); });
+  onPair("sendOk", ({ id }, pair) => { unsentSlot.drop(id); if (pair === cur()) renderUnsent(); });
+  onPair("unsent", ({ id }, pair) => {
+    unsentSlot.drop(id);
+    if (pair !== cur()) return;
+    history.remove([id]);
+    renderUnsent();
+  });
   function renderUnsent() {
-    compose.setUnsent((channel.unsent ?? []).map((msg) => ({ msg, help: unsentSlot.forId(msg.id) })), resendUnsent);
+    compose.setUnsent((chan().unsent ?? []).map((msg) => ({ msg, help: unsentSlot.forId(msg.id) })), resendUnsent);
     history.refresh();
   }
   /** 「重发」: a new copy goes out now (the old line leaves the record). */
   function resendUnsent(id) {
-    const sent = channel.resend?.(id);
+    const sent = chan().resend?.(id);
     if (sent) history.add([sent], { toBottom: true });
     renderUnsent();
   }
   if (can.channel) renderUnsent();   // what did not go out before this page was (re)loaded
-  on("own", ({ msg }) => {
+  onPair("own", ({ msg }, pair) => {
     if (!msg) return;
-    history.add([msg]);
+    msg.via = viaFor(pair);
+    record(pair, [msg]);
     if (msg.kind === "sticker" && msg.stickerId) compose.countSent(msg.stickerId, msg.id);
     if (decodeReply(msg) && typeof msg.ackOf === "string") {
-      pendingReminds.delete(msg.ackOf);
+      pair.st.pendingReminds.delete(msg.ackOf);
       away.resolved(msg.ackOf);
       world.closeBubble(msg.ackOf);
     }
   });
-  on("message", ({ msg, live }) => {
-    if (!msg || msg.from === me || live === false) return;
-    history.add([msg]);
+  // every pair's message plays in full (its sender's name, look and rules ride along in msg.via)
+  onPair("message", ({ msg, live }, pair) => {
+    if (!msg || msg.from === pair.config.seat || live === false) return;
+    msg.via = viaFor(pair);
+    record(pair, [msg]);
     const key = msgKey(msg);
-    if (msg.kind === "remind" && !msg.ackOf) pendingReminds.set(key, msg);
-    state.unread.add(key);
+    if (msg.kind === "remind" && !msg.ackOf) pair.st.pendingReminds.set(key, msg);
+    pair.st.unread.add(key);
     renderTitle();
+    menuRefresh?.();
     const hold = holdReason();
     if (hold) { state.held[hold].push(msg); return; }
     world.incoming(msg, { live: true });
     notifyIncoming(msg);
   });
+  if (!soloPair) rt.on("added", (_, pair) => { deviceActivity(pair); renderTitle(); menuRefresh?.(); refreshPickers(); });
+  // A removed pair: its device-activity writer stops (no write recreates its room's devices node), its seat check goes.
+  if (!soloPair) rt.on("removed", (_, pair) => {
+    deviceWriters.get(pair.id)?.then((w) => w?.stop());
+    deviceWriters.delete(pair.id);
+    blindSeats.delete(pair);
+    refreshPickers();   // an open 发给谁？ closes (the set of pairs changed)
+  });
+  if (!soloPair) rt.on("renamed", () => { menuRefresh?.(); refreshPickers(); });   // 改备注: the 和谁玩 list shows the new name
+  // Another pair is chosen (🍊 和谁玩, the tray): 记录, TA's line, the pill and 传话 follow it; nothing reloads.
+  rt.onCurrentChange((pair) => {
+    reopenHistory();
+    partnerLookWas = { look: null, had: false };   // the switch itself is no weather change
+    world.closeThink();
+    renderConn();
+    renderPartner();   // (also compose.setPolicy for this pair)
+    renderUnsent();
+    renderTitle();
+    menuRefresh?.();
+    refreshPickers();
+    toast(`现在和${pair.name()}玩`);
+  });
 
+  /** The sender pair's name; the notification keeps its pair id, so its buttons answer that pair. */
   function notifyIncoming(msg) {
     if (!document.hidden || pip.isOpen()) return;    // the pet is on screen already
-    const name = taName();
+    const name = msg.via?.name || taName();
+    const pair = msg.via?.pairId ?? null;
     const d = describe(msg);
     const key = msgKey(msg);
-    if (decodeReply(msg)) return notify.notify("message", { title: name, body: d.line, key });
-    if (d.remind) return notify.notify("partner-remind", { title: `${name}说：`, body: d.line, key, remind: d.remind });
+    if (decodeReply(msg)) return notify.notify("message", { title: name, body: d.line, key, pair });
+    if (d.remind) return notify.notify("partner-remind", { title: `${name}说：`, body: d.line, key, remind: d.remind, pair });
     let body = d.line;
     if (msg.kind === "sticker") body = `［表情］${stickerById(msg.stickerId)?.label ?? ""}`;
     if (body.length > 80) body = body.slice(0, 79) + "…";
-    notify.notify("message", { title: msg.kind === "text" ? `${name}说：` : name, body, key });
+    notify.notify("message", { title: msg.kind === "text" ? `${name}说：` : name, body, key, pair });
   }
 
   // ---- notification buttons ----
@@ -968,8 +1212,14 @@ async function run(config) {
     if (!data) return;
     // Windows: a click on TA's message opens 传话, like the tray's 「打开传话」 (the main process has already brought a
     // hidden pet back; a reminder's bubble with its buttons is on the pet). In a browser the click just focused this tab.
+    // 传话 opens for the pair the message came from (data.pair): switched to first; a removed pair has nothing to answer.
     if (action === "open") {
-      if (desktopBridge && data.kind === "message" && can.compose) showPanel("compose", { compact: true });
+      if (!(desktopBridge && data.kind === "message" && can.compose)) return;
+      const to = pairForId(rt, data.pair, cur);
+      if (!to) return;
+      const open = () => showPanel("compose", { compact: true });
+      if (to === cur()) open();
+      else rt.setCurrent(to.id).then(() => { if (cur() === to) open(); }).catch(console.error);
       return;
     }
     if (data.kind === "eyedrops") {
@@ -993,7 +1243,12 @@ async function run(config) {
       return;
     }
     if (data.kind === "partner-remind" && (action === "now" || action === "later") && typeof data.key === "string") {
-      const msg = pendingReminds.get(data.key) || { id: data.key, remind: data.remind };
+      // ui/pairs-runtime.js remindOwner: the recorded pair (data.pair), or nobody once removed (reply drops it); none
+      // recorded → the pair holding that reminder / the only pair; 2+ pairs and unsure → no reply, just the app.
+      const who = remindOwner({ pairs: allPairs(), get: rt.get, recorded: data.pair, key: data.key });
+      if (who.unsure) { try { globalThis.focus?.(); } catch { /* not allowed */ } return; }
+      const owner = who.pair;
+      const msg = owner?.st.pendingReminds.get(data.key) || { id: data.key, remind: data.remind, via: owner ? viaFor(owner) : { pairId: data.pair } };
       reply(msg, action);
       if (msg.ts) markRead(msg);
     }
@@ -1011,13 +1266,17 @@ async function run(config) {
   refreshUi();
   countTodos();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) countTodos(); });
-  Promise.resolve(channel.start()).catch((e) => {
+  const startFailed = (pair, e) => {
     console.error(e);
-    const text = "未连接：" + (e?.message || "出错了");
-    setChildren(view.conn, connChildren({ text, short: "⚠️ 未连接" }, h));
-    view.conn.title = text;
-    view.conn.dataset.tone = "bad";
-  });
+    pair.st.conn = { error: "未连接：" + (e?.message || "出错了") };
+    if (pair === cur()) renderConn();
+  };
+  // the primary; every other pair once this tab owns the primary (a tab showing 「在别的标签页打开」 runs none of them)
+  if (soloPair) Promise.resolve(soloPair.channel.start()).catch((e) => startFailed(soloPair, e));
+  else {
+    rt.startAll({ onError: startFailed });
+    rt.watchOtherTabs(() => location.reload());   // another tab added / removed / promoted a pair: this copy is stale
+  }
   const pendingAction = await notify.takePending();
   if (pendingAction) handleAction(pendingAction);
   whatsNew(version, (seen) => {
@@ -1027,12 +1286,13 @@ async function run(config) {
       buttons: [{ title: "看看", primary: true }, { title: "知道了" }] })
       .then((i) => { if (i === 0) { showPanel("settings"); openChangelog(version, seen); } });
   });
-  const looks = () => [{ character: myCharacter(), outfit: outfits.current() }, ...(solo ? [] : [partnerLook()])];
+  const looks = () => [{ character: myCharacter(), outfit: outfits.current() }, ...(solo ? [] : rt.list().map(lookOf))];   // every partner's
   setTimeout(() => { if (navigator.serviceWorker?.controller) prefetch(prefetchList(looks()), { background: true }); }, 8000);
 
   if (DEV) {
-    window.__lulu = { world, compose, pip, away, reminders, channel, eyedrops, custom, pomodoro, dnd, outfits, history, selectTab, orangeMenu, hideFor, state, closeMenu, menu: () => menuRefresh,
-      backdrop, petMode, showPanel };
+    window.__lulu = { world, compose, pip, away, reminders, get channel() { return chan(); }, eyedrops, custom, pomodoro, dnd, outfits,
+      get history() { return history; }, selectTab, orangeMenu, hideFor, state, closeMenu, menu: () => menuRefresh,
+      backdrop, petMode, showPanel, pairs: rt };
     if (DEV === "pip") {
       document.head.append(h("link", { rel: "stylesheet", href: "css/pip.css" }));
       pip.openSim($("#pip-sim-host"));

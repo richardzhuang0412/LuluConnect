@@ -26,6 +26,7 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
   let visiting = false;
   let shrinkTimer = 0;
   let dragFrom = null;
+  const sheetHosts = new Set();   // 发给谁？ sheets up in the panel window (the small 传话 window grows for them)
 
   const frame = () => ({ w: Math.max(0, window.outerWidth - window.innerWidth), h: Math.max(0, window.outerHeight - window.innerHeight) });
   const outerRect = () => ({ x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight });
@@ -82,7 +83,25 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
   // ---- the panel window ----------------------------------------------------------------------------------------
   const cssLink = (doc, href) => doc.head.append(Object.assign(doc.createElement("link"), { rel: "stylesheet", href: new URL(href, location.href).href }));
 
-  function popupSize(mode) { return mode === "compact" ? (compose.isExpanded?.() ? COMPACT_ALL : COMPACT) : PANEL; }
+  function popupSize(mode) { return mode === "compact" ? (sheetHosts.size || compose.isExpanded?.() ? COMPACT_ALL : COMPACT) : PANEL; }
+
+  /**
+   * 发给谁？ (multi-pair) in 桌宠模式: the sheet opens in the panel window. An open panel stays as it is (its tab, its
+   * mode); only the small 传话 window grows so the sheet's rows fit. No panel up → the small 传话 window, grown.
+   * → done(): the small window goes back to its size.
+   */
+  function hostSheet() {
+    const token = {};
+    sheetHosts.add(token);
+    if (popup && !popup.closed) {
+      if (popupMode === "compact") resizePopup();
+      try { popup.focus(); } catch { /* ignore */ }
+    } else if (!inline) openPanel("compose", { compact: true });
+    return () => {
+      if (!sheetHosts.delete(token)) return;
+      if (popupMode === "compact") resizePopup();
+    };
+  }
 
   function openPanel(tab = "compose", { compact = false } = {}) {
     const mode = compact ? "compact" : "full";
@@ -138,6 +157,7 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
 
   function restore() {
     popup = null;
+    sheetHosts.clear();
     popupMode = null;
     compose.setCompact(false);
     home.parent.insertBefore(panel, home.next && home.next.parentNode === home.parent ? home.next : null);
@@ -193,7 +213,7 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
   }
 
   return {
-    start, openPanel, togglePanel, closePanel, closeInline, fit, place, composeExpanded,
+    start, openPanel, togglePanel, closePanel, closeInline, fit, place, composeExpanded, hostSheet,
     panelOpen: () => !!(popup && !popup.closed) || inline,
     panelDoc: () => (popup && !popup.closed ? popup.document : null),
   };

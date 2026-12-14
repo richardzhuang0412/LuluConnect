@@ -173,3 +173,19 @@ test("startDeviceActivity: an iPhone home-screen app writes kind phone", async (
   await flush();
   assert.equal(e.calls[0].body.kind, "phone");
 });
+
+test("startDeviceActivity: after stop() nothing is written, even a write the writer still asks for (a removed pair)", async () => {
+  const c = clock();
+  const e = env();
+  const a = startDeviceActivity({ config: CONFIG, deviceId: "web-abc", fetch: e.fetch, doc: e.doc, win: e.win, nav: e.nav, now: c.now,
+    setInterval: e.setInterval, clearInterval: e.clearInterval });
+  await flush();
+  assert.equal(e.calls.length, 1);
+  a.stop();
+  c.add(61_000);
+  a.writer.input();
+  e.doc.visibilityState = "hidden";
+  a.writer.visibility("hidden");
+  await flush();
+  assert.equal(e.calls.length, 1, "no PUT into the pair's room after stop");
+});

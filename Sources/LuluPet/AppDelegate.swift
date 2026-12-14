@@ -3,6 +3,10 @@ import CoreLocation
 import LuluCore
 import LuluSync
 
+/// Multi-pair: where an incoming message came from. A pair id: that pair's channel (marked read there, replies go
+/// back to it). nil: a local or demo item.
+typealias PairSource = String?
+
 /// Wires config → PairChannel → pet window, bubble, compose panel and menus.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -41,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var seatCheckInterval: TimeInterval?   // --seat-check-interval S: read my own seat every S s instead of ~3 min (testing)
         var demoSettingsCharacter: (PetCharacter, TimeInterval)?   // --demo-settings-character lulu@3: open Settings and pick that character at 3 s (testing)
         var seatConfirm: Bool?    // --seat-confirm accept|cancel: answer the 换角色 confirmation without a dialog (testing)
+        var pairConfirm: String?  // --pair-confirm keep|wipe|relay|cancel: answer 「解除这个配对」 without a dialog (testing)
         var dozeSeconds: TimeInterval?    // doze after N s without interaction (default IdleRules.dozeAfter)
         var fidgetSeconds: TimeInterval?  // fidget every N s instead of a random 45–120 s
         // v0.4
@@ -190,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         if p.count == 2, let c = PetCharacter(rawValue: String(p[0])), let t = TimeInterval(p[1]) { demoSettingsCharacter = (c, t) }
                     }
                 case "--seat-confirm": seatConfirm = it.next() == "accept"
+                case "--pair-confirm": pairConfirm = it.next()
                 case "--doze-seconds": dozeSeconds = it.next().flatMap(TimeInterval.init)
                 case "--fidget-seconds": fidgetSeconds = it.next().flatMap(TimeInterval.init)
                 case "--demo-hide-5m": demoHide = .fiveMinutes
@@ -263,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "--demo-settings-custom-reminders": SettingsWindow.demoToolsPage = true; SettingsWindow.demoCustomReminders = true
                 case "--demo-settings-storage": SettingsWindow.demoStoragePage = true
                 case "--demo-settings-stickers": SettingsWindow.demoStickersPage = true
+                case "--demo-settings-pairs": SettingsWindow.demoPairsPage = true
                 case "--demo-solo-compose": demoSoloCompose = true
                 case "--demo-compose-tab": demoComposeTab = it.next()
                 case "--demo-seat-clash": demoSeatClash = it.next().flatMap(TimeInterval.init) ?? 1
@@ -380,7 +387,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let options = Options(CommandLine.arguments)
     private lazy var store = ConfigStore(profile: options.profile)
-    private lazy var history = HistoryStore(directory: HistoryStore.defaultDirectory(profile: options.profile))
+    /// The profile root's history: the primary pair's (and a solo profile's).
+    private lazy var primaryHistory = HistoryStore(directory: HistoryStore.defaultDirectory(profile: options.profile))
+    /// The current pair's history (the root one while solo).
+    private var history: HistoryStore { pairs.current?.history ?? primaryHistory }
     /// v0.15.2 快捷栏 + send counts, shared by the compose panel and the Settings 「表情」 page (counts are built from history once).
     private lazy var stickerPrefs = StickerPrefsModel(store: store, library: stickers.stickers.map(\.id), scanHistory: { [unowned self] in
         self.role.map { StickerPanel.sendCounts(from: self.history.all(), me: $0) }   // prelaunch-C: nil until a role exists (nothing stored)
@@ -398,8 +408,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 噜噜中转: the partner version the 「TA 需要升级」 notice was shown for (this launch).
     private var hostedUpgradeNoticeShown: String?
 
-    private var config: AppConfig?
-    private var channel: PairChannel?
+    /// Multi-pair: one channel per pair; `config` / `channel` are the current pair's.
+    private lazy var pairs: PairsController = PairsController(env: .init(
+        store: store, profileDir: HistoryStore.defaultDirectory(profile: options.profile), primaryHistory: primaryHistory,
+        configure: { [weak self] ch, id in self?.configureChannel(ch, pairId: id) },
+        changed: { [weak self] in self?.pairsChanged() },
+        currentChanged: { [weak self] old in self?.currentPairChanged(old: old) },
+        primaryPromoted: { [weak self] in self?.eyedrops.primaryPromoted(); self?.customReminders.primaryPromoted() }))
+    /// Settings 「配对」 (rows follow `pairsChanged`).
+    private lazy var pairsModel = PairsSettingsModel(actions: .init(
+        makeCurrent: { [weak self] id in self?.pairs.setCurrent(id) },
+        setAlias: { [weak self] alias, id in self?.setPairAlias(alias, for: id) },
+        remove: { [weak self] id in self?.removePair(id) },
+        add: { [weak self] in self?.openAddPair() }))
+    /// 添加配对 (the welcome window's pairing steps).
+    private var addPairWindow: WelcomeWindow?
+    /// What the open Settings window's 通用 page was built for: the current pair and the number of pairs.
+    private var settingsBuiltFor: (current: String?, count: Int)?
+    /// The 一个人 config (a profile with no pair).
+    private var soloConfig: AppConfig?
+    private var config: AppConfig? { pairs.current?.entry.config ?? soloConfig }
+    private var channel: PairChannel? { pairs.current?.channel }
     /// groups P1: 噜噜客厅 (its own channel, window and record; never touches the pair).
     private lazy var groups: GroupController = GroupController(env: .init(
         store: store, profile: options.profile, sprites: sprites, stickers: stickers,
@@ -460,14 +489,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ⌃⌥L / "显示" while a fullscreen app is in front: show the pet over it until fullscreen ends.
     private var fullscreenOverride = false
     private let fullscreenWatcher = FullscreenWatcher()
-    /// Partner messages that arrived while hidden (and whether they came from the channel, i.e. can be
-    /// marked read), in arrival order.
-    private var awayMessages: [(message: Message, fromChannel: Bool)] = []
+    /// Partner messages that arrived while hidden (and the pair they came from, where they are marked read; nil = a
+    /// local / demo item), in arrival order.
+    private var awayMessages: [(message: Message, pair: PairSource)] = []
     /// Summary of the last "你不在的时候" batch until the「记录」tab has been looked at.
     private var unseenAway: AwaySummary?
     /// v0.6: partner messages that arrived while our pet was over at theirs (shown on the
     /// "在TA那边的时候" card when it is home again), in arrival order.
-    private var tripMessages: [(message: Message, fromChannel: Bool)] = []
+    private var tripMessages: [(message: Message, pair: PairSource)] = []
+    /// Multi-pair: the pair our pet's trip went to (the current one when the trip started); nil once it is home.
+    /// Only that pair's messages can collide with the trip.
+    private var tripPair: String?
 
     // v0.8 勿扰模式 / 省电
     private lazy var dnd = store.dnd
@@ -505,12 +537,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Presence: sign off when the Mac sleeps, report back at once when it wakes.
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.channel?.signOffBlocking(); self?.groups.sleep() }
+            MainActor.assumeIsolated { self?.pairs.signOffAll(); self?.groups.sleep() }
         }
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.checkDNDExpiry(reason: "wake")
-                self?.channel?.resumeAfterSignOff()   // v0.17: the sleep sign-off ended the presence loop; restart it
+                self?.pairs.resumeAll()   // v0.17: the sleep sign-off ended the presence loops; restart them
                 self?.groups.wake()
                 self?.refreshLocation(userInitiated: false, minGap: 300)   // v0.14.1: the Mac may have moved (no-op unless 「使用我现在的位置」 is on)
                 self?.refreshWeather(force: false)   // v0.12: overdue after sleep → fetch now (no-op when nothing needs weather)
@@ -529,6 +561,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.onChooseOutfit = { [weak self] o in self?.chooseOutfit(o) }
         statusMenu.onGoVisit = { [weak self] in self?.goVisit() }
         statusMenu.onPeek = { [weak self] in self?.peekAtPartner() }   // v0.14.3
+        statusMenu.onSelectPair = { [weak self] id in self?.pairs.setCurrent(id) }   // multi-pair 和谁玩
+        statusMenu.onAddPair = { [weak self] in self?.openAddPair() }
         statusMenu.onWhatsNew = { [weak self] in self?.openWhatsNew(page: .updates) }   // v0.13
         statusMenu.onSetupTodos = { [weak self] in self?.openWhatsNew(page: .todos) }
         statusMenu.onPingUpgrade = { [weak self] in self?.pingPartnerToUpgrade() }   // v0.15.5
@@ -558,15 +592,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshScaleMenu()
         NSLog("[lulu] pet scale: %.2f (%@)", petScale, options.scale != nil ? "--scale" : "saved or default")
         groups.start()   // groups P1: 噜噜客厅 (independent of the pair)
+        PairHooks.start(self)   // multi-pair test hooks (--demo-hooks --pair-control F only)
         statusMenu.setGroup(groups.inGroup)
 
         if let limit = options.visitorMaxStay { visits.visitorMaxStay = limit; NSLog("[lulu] visitor max stay: %.0f s (--visitor-max-stay)", limit) }
         bubble.onDismiss = { [weak self] item in
             if let m = item.message {
-                self?.channel?.markRead(m)
+                self?.markRead(m, from: item.pair)
                 NSLog("[lulu] read: %@ ts %lld (acknowledged)", m.kind.rawValue, m.ts)
             }
-            item.alsoRead.forEach { self?.channel?.markRead($0) }
+            item.alsoRead.forEach { self?.pairs.markRead($0.0, pair: $0.1) }
             // All read: the away replay is over (before the visitor's leave sound).
             if self?.bubble.isShowingSomething == false { self?.sound.endAwayOnly() }
             self?.visits.bubbleDismissed()
@@ -587,7 +622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.sendBubbleReply(text, to: item)
         }
         visits.onSound = { [weak self] keys, who in
-            self?.sound.playFirstAvailable(keys, visitor: who, allowIntimate: self?.contentPolicy.allowsIntimateAutomatically ?? true)
+            self?.sound.playFirstAvailable(keys, visitor: who, allowIntimate: self?.visits.policy.allowsIntimateAutomatically ?? true)
         }
         // v0.11 friends: the visitor is the partner's character; intimate clips / sounds follow the policy (v0.26: friend
         // mode plays an intimate clip only for an intimate sticker; intimate voice lines stay couple-only).
@@ -611,6 +646,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.petMoved()
         }
         visits.onHome = { [weak self] in
+            self?.tripPair = nil
             self?.playTripCard()
         }
         visits.outfitFor = { [weak self] character in
@@ -648,9 +684,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // v0.14.4: 「喝了」 on the re-reminder a partner-remind 等会儿 caused → tell TA 「终于做到了」.
         NotificationCenter.default.addObserver(forName: PersonalToolsNotification.didCompleteLate, object: nil, queue: .main) { [weak self] n in
             guard let kind = (n.userInfo?["kind"] as? String).flatMap(ReminderKind.init(rawValue:)), let ackOf = n.userInfo?["ackOf"] as? String else { return }
+            let origin = RemindSnoozeOrigin(ackOf: ackOf, at: 0, pair: n.userInfo?["pair"] as? String)   // no pair: an older record
             MainActor.assumeIsolated {
-                guard let self, let role = self.role else { return }
-                self.transmit(RemindReply(kind: kind, answer: .now, late: true).message(from: role, ackOf: ackOf))
+                guard let self else { return }
+                // Multi-pair: the pair whose reminder was snoozed; a pair removed meanwhile gets nothing (never another one).
+                let pair: String?
+                switch origin.lateReceiptTarget(pairs: self.pairs.all.map(\.id), pairContainingAck: self.pairs.pairId(containing: ackOf)) {
+                case .pair(let id): pair = id
+                case .current: pair = nil
+                case .drop:
+                    NSLog("[lulu] remind %@: done after all, but its pair is gone: no receipt", kind.rawValue)
+                    return
+                }
+                guard let role = self.myRole(in: pair) else { return }
+                self.transmit(RemindReply(kind: kind, answer: .now, late: true).message(from: role, ackOf: ackOf), to: pair)
             }
         }
         tools.onFocusEnded = { [weak self] in DispatchQueue.main.async { self?.releaseFocusHold(reason: "focus ended"); self?.showUpgradeCardIfFree() } }   // after the controller saved the new phase
@@ -676,7 +723,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let migrated = store.runMigrations()
         if !migrated.isEmpty { NSLog("[lulu] migrated local data to schema %ld", store.schemaVersion) }
-        NSLog("[lulu] history: %ld messages in %@", history.count, history.fileURL.path)
+        reconcileProfile()
+        NSLog("[lulu] history: %ld messages in %@", primaryHistory.count, primaryHistory.fileURL.path)
 
         if let p = options.demoMyPlace { weatherStore.myPlace = p }   // v0.12 --demo-my-place (temp profiles)
         if options.demoMyPlaceAuto { weatherStore.myPlaceAuto = true }   // v0.14.1 (temp profiles)
@@ -696,13 +744,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WelcomeWindow.demoStep = step
             WelcomeWindow.demoMode = options.demoMode ?? .couple
             openWelcome()
-        } else if var cfg = loaded, cfg.isComplete {
+        } else if usingDummyConfig, var cfg = loaded {
+            // Not persisted: the dummy pair only lives for this run.
             if let r = options.role { cfg.role = r }
-            apply(cfg)
-        } else if loaded?.mode == nil {
-            openWelcome()
+            var demo = PairsState()
+            if case .failure = demo.add(cfg, alias: nil, now: 0) { soloConfig = cfg }
+            applyProfile(demo)
         } else {
-            openSettings()
+            switch PairsLaunch.decide(pairs: store.pairs, legacy: loaded) {
+            case .paired:
+                var state = store.pairs ?? PairsState()
+                if let r = options.role, state.items.count == 1 { state.items[0].config.role = r }   // this run only
+                applyProfile(state)
+            case .solo:
+                soloConfig = loaded.map { cfg in options.role.map { var c = cfg; c.role = $0; return c } ?? cfg }
+                applyProfile()
+            case .welcome:
+                openWelcome()
+            case .settings:
+                openSettings()
+            }
         }
         // --- end v0.11 welcome
         planUpgradeCard(hadConfig: hadConfig)
@@ -813,7 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if options.demoPoke, let role {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                self?.receive(.poke(from: role.partner), live: true, fromChannel: false)
+                self?.receive(.poke(from: role.partner), live: true, from: nil)
             }
         }
         if options.demoVisit || options.demoMerge { runDemoVisit() }
@@ -822,7 +883,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.connectionChanged(.connected)
                 self.partnerOnlineChanged(online)
-                self.goVisit()
+                self.goVisit(explicit: false)
             }
         }
         if let delay = options.demoDismissBubble {
@@ -842,7 +903,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for t in options.autovisit {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
                 NSLog("[lulu] autovisit at %.0f s", t)
-                self?.goVisit()
+                self?.goVisit(explicit: false)
             }
         }
         if options.autotest {
@@ -945,8 +1006,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         DemoRecorder.shared?.finish()
         // Tell the partner right away that we're gone (otherwise it takes up to 75 s to notice).
-        if !usingDummyConfig { channel?.signOffBlocking() }
-        channel?.stop()
+        if !usingDummyConfig { pairs.signOffAll() }   // every pair at once, one shared deadline
+        pairs.stopAll()
         groups.signOff()
         PetNeighbors.unregister()
     }
@@ -958,24 +1019,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let liveChatActiveSeconds: TimeInterval = 60
     private var shownMisconfigNotice = false
 
-    private func apply(_ cfg: AppConfig) {
-        // v0.11: leaving the seat (solo, or another seat / code): tell the partner right away that this seat is empty.
-        if let old = channel, !usingDummyConfig, cfg.effectiveMode == .solo || cfg.role != config?.role || cfg.pairCode != config?.pairCode {
-            old.signOffBlocking()
+    /// The legacy `config` wins over the pair list (an older build, Settings or Welcome may have written it). A friend
+    /// pair that became the primary on the way takes over the legacy keys and root files (the old primary's are
+    /// archived, never deleted).
+    private func reconcileProfile() {
+        if store.pairs == nil { store.migratePairsV1() }   // no config yet when the migration ran (Welcome came later)
+        let before = store.pairs?.primary?.id
+        let removals = store.reconcilePairs()
+        if let old = before, let new = store.pairs?.primary?.id, new != old,
+           removals.contains(where: { $0.removed.id == new || $0.newPrimary?.id == new }) {
+            pairs.promote(new, replacing: old)
         }
+        // With at most one pair the legacy config's character is the profile's.
+        if (store.pairs?.items.count ?? 0) <= 1, let c = store.load()?.myCharacter, store.profileCharacter != c {
+            store.profileCharacter = c
+        }
+    }
+
+    /// The profile → channels + pet. Every pair gets a channel that publishes my presence; the current one drives the
+    /// menu bar, the visitor and sends. `override`: a state for this run only (`--demo`, `--role`); else the stored one.
+    private func applyProfile(_ override: PairsState? = nil) {
+        let next = override ?? store.pairs ?? PairsState()
+        guard let cfg = next.currentEntry?.config ?? soloConfig else { return }
         // prelaunch-B10: what was queued / waiting belongs to the old mode / seat / pair code — never show it under the new one.
-        let seatChanged = cfg.effectiveMode != config?.effectiveMode || cfg.role != config?.role || cfg.pairCode != config?.pairCode
-        config = cfg
-        if seatChanged {
+        if Self.seatChanged(from: config, to: cfg) { dropQueued(from: nil) }
+        // v0.11: leaving a seat (solo, or another seat / code): `load` tells that partner right away that it is empty.
+        pairs.load(next, signOffLeaving: !usingDummyConfig, runOnly: override != nil && override != store.pairs)
+        applyCurrentPair(cfg)
+    }
+
+    /// The current pair's mode, seat or code is not the one before (`previous`).
+    private static func seatChanged(from previous: AppConfig?, to cfg: AppConfig) -> Bool {
+        cfg.effectiveMode != previous?.effectiveMode || cfg.role != previous?.role || cfg.pairCode != previous?.pairCode
+    }
+
+    /// Takes queued messages (勿扰 / hidden / focus batch, trip card) out of the queues: those of `pair` (removed, or
+    /// re-paired), or every one (nil: the whole profile was applied again with another seat).
+    private func dropQueued(from pair: String?) {
+        if let pair {
+            awayMessages.removeAll { $0.pair == pair }
+            tripMessages.removeAll { $0.pair == pair }
+        } else {
             awayMessages = []
             tripMessages = []
+        }
+        if awayMessages.isEmpty {
             awayBatchIsDND = false
             awayBatchIsFocus = false
             unseenAway = nil
-            statusMenu.setUnseen(0)
         }
-        channel?.stop()
-        channel = nil
+        statusMenu.setUnseen(awayMessages.count)
+    }
+
+    /// The current pair's channel is new (the profile was applied, or Settings re-paired it / changed 我的角色): the
+    /// menu bar, the pet (my character, the seat) and the visitor start again from `cfg`.
+    private func applyCurrentPair(_ cfg: AppConfig) {
         partnerOnline = nil
         shownMisconfigNotice = false
         seatClashShown = false
@@ -986,13 +1084,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.setPartnerFocus(nil, name: partnerName)
         statusMenu.setPartnerDND(nil)
         statusMenu.setVersionLine(nil)
+        // v0.2: the desktop shows my own character (the profile's); the partner's comes to visit.
+        let character = usingDummyConfig ? cfg.myCharacter : store.profileCharacter ?? cfg.myCharacter
+        let sprite = Role(rawValue: character.rawValue) ?? cfg.role
 
-        if cfg.effectiveMode == .solo {
+        guard let ch = channel else {
             // v0.11 一个人: no channel at all; the pet lives on its own.
             connection = nil
             statusMenu.setConnection(nil)
-            showPet(for: spriteRole(cfg), seat: cfg.role)
-            if let pet { visits.setHost(pet, character: spriteRole(cfg)) }
+            showPet(for: sprite, seat: cfg.role)
+            if let pet { visits.setHost(pet, character: sprite) }
             tools.syncFocus()
             refreshScaleMenu()
             applyHidden()   // the menu's 隐藏 / 显示 title carries the pet's name
@@ -1003,21 +1104,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let ch = PairChannel(config: cfg, store: store, history: history)
         statusMenu.hosted = ch.isHosted
+        tools.syncFocus()   // v0.10: a focus round in progress goes out with the new channels' heartbeats
+        connection = .connecting
+        statusMenu.setConnection(.connecting)
+        statusMenu.setPartnerOnline(nil)
+        showPet(for: sprite, seat: cfg.role)
+        if let pet { visits.setHost(pet, character: sprite, seat: cfg.role) }
+        refreshScaleMenu()
+        applyPower()
+        applyDND()
+        if let m = options.demoPartnerDND { statusMenu.setPartnerDND(DNDStatus(mood: m.rawValue, untilMs: 0)) }
+        if let minutes = options.demoPartnerFocus {
+            statusMenu.setPartnerFocus(FocusStatus(until: nowMs() + Int64(minutes * 60_000)), name: partnerName)
+        }
+        weatherConfigChanged()   // v0.12
+    }
+
+    /// A pair's channel was built (`PairsController.load`): my presence (who I am, version, city, 勿扰, focus, look,
+    /// power timings) goes out on every pair, then its callbacks are wired.
+    private func configureChannel(_ ch: PairChannel, pairId: String) {
+        let cfg = ch.config
         if ch.isHosted { NSLog("[lulu] server: 噜噜中转 (%@), %@", HostedRelay.url(config: cfg, defaults: store.defaults), Redact.config(cfg)) }
         // --- v0.11: heartbeats carry who I am (character / mode / device); a second machine on my seat is noticed
         ch.setIdentity(character: cfg.myCharacter, mode: cfg.effectiveMode, device: store.deviceId)
         // v0.19: heartbeats also keep `devices/<seat>/<deviceId>` = {kind, activeAt, at} fresh (HID idle, honours --fake-idle)
         ch.idleSeconds = { PersonalToolsController.idleSeconds() }
-        // prelaunch-A: every callback below ignores a channel that has been replaced / stopped (`self.channel === ch`).
+        ch.setAppVersion(AppVersionSource.current)   // v0.11.2: nil outside a bundle = not published
+        if let s = options.seatCheckInterval { ch.seatCheckInterval = s }
+        if options.presenceFast {
+            ch.heartbeatInterval = 2
+            ch.presencePollInterval = 2
+            ch.presenceThresholdMs = 6_000
+        } else {
+            let p = PowerProfile.current(onBattery: power.onBattery)
+            ch.heartbeatInterval = p.heartbeat
+            ch.presencePollInterval = p.presencePoll
+        }
+        ch.dnd = dnd.status(now: wallClock)
+        ch.setPlace(weatherStore.myPlace)   // v0.12: heartbeats carry my city from the first one
+        ch.setLook(presenceLook)   // v0.14.2: the first heartbeat already carries outfit + pose
+        tools.syncFocus(on: ch)   // v0.10
+        wireChannel(ch, pairId: pairId)
+    }
+
+    /// The channel's callbacks. prelaunch-A: each ignores a channel that has been replaced / stopped; the ones about
+    /// the partner (presence, identity, online, 勿扰, focus, connection, seat clash) only follow the current pair.
+    private func wireChannel(_ ch: PairChannel, pairId: String) {
         ch.onSeatClash = { [weak self, weak ch] clash in
-            guard let self, let ch, self.channel === ch else { return }
+            guard let self, let ch, self.pairs.isCurrent(ch) else { return }
             self.seatClashChanged(clash)
         }
-        ch.setAppVersion(AppVersionSource.current)   // v0.11.2: nil outside a bundle = not published
         ch.onPartnerPresence = { [weak self, weak ch] _ in
-            guard let self, let ch, self.channel === ch else { return }   // prelaunch-A
+            self?.pairs.partnerChanged()   // 和谁玩 rows (every pair)
+            guard let self, let ch, self.pairs.isCurrent(ch) else { return }   // prelaunch-A
             if let p = ch.partnerPresence {   // v0.23: one line per change (hosted interop checks read it)
                 let line = "place \(p.place?.name ?? "-"), outfit \(p.outfit ?? "-"), dnd \(p.dnd?.mood ?? "-"), app \(p.app ?? "-")"
                 if line != self.lastPartnerPresenceLog { self.lastPartnerPresenceLog = line; NSLog("[lulu] partner presence: %@", line) }
@@ -1027,75 +1167,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.refreshComposeWeatherCard()  // v0.15.1 TA's status tag
         }
         ch.onPartnerIdentity = { [weak self, weak ch] id in
-            guard let self, let ch, self.channel === ch else { return }   // prelaunch-A
+            self?.pairs.partnerChanged()   // 和谁玩 rows (every pair)
+            guard let self, let ch, self.pairs.isCurrent(ch) else { return }   // prelaunch-A
             NSLog("[lulu] partner identity: %@ / %@", id.character.rawValue, id.mode.rawValue)
             self.partnerIdentityChanged()
         }
-        // --- end v0.11
-        if let s = options.seatCheckInterval { ch.seatCheckInterval = s }
-        if options.presenceFast {
-            ch.heartbeatInterval = 2
-            ch.presencePollInterval = 2
-            ch.presenceThresholdMs = 6_000
-        }
+        // Every pair's messages play in full (the sender's name on the bubbles) and are marked read in their own pair.
         ch.onMessage = { [weak self, weak ch] m, live in
-            guard let self, let ch, self.channel === ch else { return }   // prelaunch-A
-            self.receive(m, live: live, fromChannel: true)
+            guard let self, let ch, let rt = self.pairs.runtime(of: ch) else { return }   // prelaunch-A
+            self.pairs.noteDelivered(m, pair: rt.id)
+            self.receive(m, live: live, from: rt.id)
         }
         ch.onPartnerOnline = { [weak self, weak ch] online in
-            guard let self, let ch, self.channel === ch else { return }   // prelaunch-A
+            self?.pairs.partnerChanged()   // 和谁玩 rows (every pair)
+            guard let self, let ch, self.pairs.isCurrent(ch) else { return }   // prelaunch-A
             self.partnerOnlineChanged(online)
         }
         // v0.26: a message that did not go out (quick tries used up, 噜噜中转 too full, refused): 「没发出去 · 重发」 in
         // 记录, and once per session the helper next to the pet (hosted: 自建数据库 → 怎么建). Never sent later by itself.
         ch.onSendFailed = { [weak self, weak ch] m, trouble in
-            guard let self, let ch, self.channel === ch else { return }
+            guard let self, let ch, self.pairs.runtime(of: ch) != nil else { return }
             self.sendFailed(m, trouble: trouble, hosted: ch.isHosted)
         }
         ch.onUnsentChanged = { NotificationCenter.default.post(name: HistoryModel.unsentDidChange, object: nil) }
         // prelaunch-A: a backlog of > 50 partner messages was folded (only the newest 50 reach `receive`; the older
         // ones are already in history, marked read) — say so once, they're in 记录.
         ch.onMessagesFolded = { [weak self, weak ch] count in
-            guard let self, let ch, self.channel === ch else { return }
+            guard let self, let ch, let rt = self.pairs.runtime(of: ch) else { return }
             NSLog("[lulu] backlog folded: %ld older message(s) only in history", count)
-            self.pet?.showToast("还有 \(count) 条更早的话在「记录」里")
+            let who = self.pairs.isCurrent(ch) ? "" : "\(self.pairs.displayName(rt.id)) "
+            self.pet?.showToast("\(who)还有 \(count) 条更早的话在「记录」里")
         }
         ch.onPartnerDND = { [weak self, weak ch] d in
-            guard let self, let ch, self.channel === ch else { return }   // prelaunch-A
+            guard let self, let ch, self.pairs.isCurrent(ch) else { return }   // prelaunch-A
             NSLog("[lulu] partner dnd: %@", d.map { DND.partnerStatusLine($0) + " until \($0.untilMs)" } ?? "off")
             self.statusMenu.setPartnerDND(d)
         }
         ch.onPartnerFocus = { [weak self, weak ch] f in
-            guard let self, let ch, self.channel === ch else { return }   // prelaunch-A
+            guard let self, let ch, self.pairs.isCurrent(ch) else { return }   // prelaunch-A
             NSLog("[lulu] partner focus: %@", f.map { "until \($0.until)" } ?? "off")
             self.statusMenu.setPartnerFocus(f, name: self.partnerName)
         }
-        ch.dnd = dnd.status(now: wallClock)
         ch.onConnection = { [weak self, weak ch] state in
             // `--demo-notice` / `--demo-offline` pin a fake state for snapshots.
-            guard let self, let ch, self.channel === ch, !self.options.demoNotice, !self.options.demoOffline, self.options.demoLink == nil else { return }
+            guard let self, let ch, self.pairs.isCurrent(ch), !self.options.demoNotice, !self.options.demoOffline, self.options.demoLink == nil else { return }
             self.connectionChanged(state)
         }
-        ch.setPlace(weatherStore.myPlace)   // v0.12: heartbeats carry my city from the first one
-        channel = ch
-        refreshPresenceLook()   // v0.14.2: the first heartbeat already carries outfit + pose
-        tools.syncFocus()   // v0.10: a focus round in progress goes out with the new channel's heartbeats
-        connection = .connecting
-        statusMenu.setConnection(.connecting)
-        statusMenu.setPartnerOnline(nil)
-
-        // v0.2: the desktop shows your own character; the partner's comes to visit.
-        showPet(for: spriteRole(cfg), seat: cfg.role)
-        if let pet { visits.setHost(pet, character: spriteRole(cfg), seat: cfg.role) }
-        refreshScaleMenu()
-        applyPower()
-        applyDND()
-        if let m = options.demoPartnerDND { statusMenu.setPartnerDND(DNDStatus(mood: m.rawValue, untilMs: 0)) }
-        if let minutes = options.demoPartnerFocus {
-            statusMenu.setPartnerFocus(FocusStatus(until: nowMs() + Int64(minutes * 60_000)), name: partnerName)
-        }
-        weatherConfigChanged()   // v0.12
-        ch.start()
     }
 
     // MARK: v0.12 weather: city picker + compose line (Task 2)
@@ -1128,7 +1245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func storeMyPlace(_ place: WeatherPlace?) {
         weatherStore.myPlace = place
         cityModel.place = place
-        channel?.setPlace(weatherStore.myPlace)   // prelaunch-C (S5): the store's copy is flagged coarse while auto-located
+        pairs.forEachChannel { $0.setPlace(weatherStore.myPlace) }   // prelaunch-C (S5): the store's copy is flagged coarse while auto-located
         NSLog("[lulu] weather: my city → %@%@", place?.name ?? "none", weatherStore.myPlaceAuto ? " (located)" : "")
         refreshWeather(force: true)
         housekeeping.setNeedsArm()
@@ -1340,6 +1457,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: v0.30 👗 造型衣橱 (rules in LuluCore Wardrobe; window in WardrobeWindow)
 
     private var wardrobeWindow: WardrobeWindow?
+    /// Outfit pictures outside the wardrobe (the recipient picker's rows).
+    private lazy var outfitThumbs = OutfitThumbnails(sprites: sprites)
 
     /// 🍊 → 选择造型 → 「打开造型衣橱…」 / 设置 → 通用 「👗 打开造型衣橱…」.
     func openWardrobe() {
@@ -1436,13 +1555,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hostedUpgradeNotice(partnerVersion: v, mine: mine)
             return
         }
-        let nudge = UpgradeNudge.evaluate(mine: mine, partner: channel.partnerPresence?.app, lastNudged: store.upgradeNudgedFor)
+        let scope = currentScope
+        let nudge = UpgradeNudge.evaluate(mine: mine, partner: channel.partnerPresence?.app, lastNudged: store.upgradeNudgedFor(scope))
         switch nudge {
         case .none:
             statusMenu.setVersionLine(nil)
         case .partnerOlder(let v):
             // v0.15.5: clickable while I can still ping for this version; afterwards a plain line.
-            if UpgradePing.canPing(mine: mine, partner: v, sent: store.upgradePingSent) {
+            if UpgradePing.canPing(mine: mine, partner: v, sent: store.upgradePingSent(scope)) {
                 statusMenu.setVersionLine("TA 还在用 v\(v) · 📣 叫 TA 升级", pingable: true)
             } else {
                 statusMenu.setVersionLine("TA 还在用 v\(v)")
@@ -1458,14 +1578,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       message: nil,
                                       buttons: [BubbleButton(title: "一键更新", action: { [weak self] in self?.updater.updateTapped() }),   // v0.14
                                                 BubbleButton(title: "知道啦", action: {})],
-                                      onShown: { [weak self] in self?.store.upgradeNudgedFor = v }))
+                                      onShown: { [weak self] in self?.store.setUpgradeNudgedFor(v, scope) }))
         }
     }
 
     /// 噜噜中转: TA's app is older than `HostedRelay.minimumAppVersion`: the menu line says so (clickable 📣 while a ping
     /// can still go out) and a notice beside the pet, once per partner version per launch.
     private func hostedUpgradeNotice(partnerVersion v: String, mine: String?) {
-        let pingable = UpgradePing.canPing(mine: mine, partner: v, sent: store.upgradePingSent)
+        let pingable = UpgradePing.canPing(mine: mine, partner: v, sent: store.upgradePingSent(currentScope))
         statusMenu.setVersionLine(pingable ? "TA 需要升级才能继续用噜噜中转 · 📣 叫 TA 升级" : "TA 需要升级才能继续用噜噜中转", pingable: pingable)
         guard hostedUpgradeNoticeShown != v, let pet, !hide.isHidden else { return }
         hostedUpgradeNoticeShown = v
@@ -1514,8 +1634,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The current pair's data on the relay (Settings 通用, one hosted pair). With more pairs it is the same removal as
+    /// 「解除这个配对」 with the relay box ticked: the next pair is promoted, nothing is left dormant.
     private func deleteHostedData(confirmed: Bool? = nil) {
-        guard let cfg = config, cfg.isHosted, let ch = channel else { return }
+        guard let cur = pairs.current, cur.entry.config.isHosted else { return }
         let wipe: Bool
         if let confirmed {
             wipe = confirmed
@@ -1525,28 +1647,179 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             wipe = box.state == .on
         }
+        performPairRemoval(cur.id, wipeLocal: wipe, relay: true, interactive: confirmed == nil)
+    }
+
+    // MARK: Multi-pair: 添加配对 / 改备注 / 解除这个配对 (Settings 「配对」, menu 和谁玩)
+
+    /// The pair list can be edited: not while a run-only state (`--demo`, `--role`) is loaded, which is never saved.
+    private var pairsEditable: Bool {
+        if pairs.runOnly || usingDummyConfig { NSLog("[lulu] pairs: run-only state (--demo / --role), the pair list is not edited"); return false }
+        return true
+    }
+
+    /// No pair is edited while one's relay data is being deleted: a re-pair or a reload would start its channel again
+    /// and write into the room being emptied (final review I2).
+    private var removalInFlight: Bool {
+        if pairs.pendingRemoval.isEmpty { return false }
+        NSLog("[lulu] pairs: a removal is in flight, nothing else is changed until it finishes")
+        return true
+    }
+
+    /// 添加配对… (Settings 「配对」 and the menu): the welcome window's pairing steps with my character; refused at 5.
+    private func openAddPair() {
+        guard pairsEditable else { return }
+        guard !pairs.state.isFull else {
+            NSLog("[lulu] pairs: add refused, already %ld pairs", pairs.state.items.count)
+            tell("最多 \(PairsState.maxPairs) 个配对", "要添加新的，先在设置 →「配对」里解除一个。")
+            return
+        }
+        if let w = addPairWindow, w.isVisible { w.show(); return }
+        let character = store.profileCharacter ?? config?.myCharacter ?? PetCharacter(options.role ?? .lulu)
+        let w = WelcomeWindow(sprites: sprites, defaultRole: Role(rawValue: character.rawValue) ?? .lulu, citySearch: citySearch,
+                              purpose: .addPair(character: character))
+        w.onFinish = { [weak self] cfg, alias in
+            guard let self else { return }
+            if case .failure(let e) = self.addPair(cfg, alias: alias) { self.tell(Self.addPairFailure(e), "这个配对没有加上。") }
+        }
+        addPairWindow = w
+        w.show()
+    }
+
+    /// Adds a pair (the 添加配对 window, Settings 通用 for a profile with none, the first-launch welcome). The first
+    /// pair of a profile becomes the primary and current (`config` is overwritten with it) and the profile is applied
+    /// again; any later one starts its channel next to the others.
+    @discardableResult
+    private func addPair(_ cfg: AppConfig, alias: String?) -> Result<PairsController.PairRuntime, PairsError> {
+        guard pairsEditable else { return .failure(.notPaired) }
+        let first = pairs.state.items.isEmpty
+        let r = pairs.add(cfg, alias: alias)
+        switch r {
+        case .failure(let e): NSLog("[lulu] pairs: add refused (%@)", String(describing: e))
+        case .success:
+            if first {
+                soloConfig = nil
+                applyProfile()
+            }
+        }
+        return r
+    }
+
+    private static func addPairFailure(_ e: PairsError) -> String {
+        switch e {
+        case .full: return "最多 \(PairsState.maxPairs) 个配对"
+        case .duplicate: return "已经和这个配对码配对了"
+        case .incomplete, .notPaired, .unknownPair: return "配对码不完整"
+        }
+    }
+
+    private func setPairAlias(_ alias: String?, for id: String) {
+        guard pairsEditable else { return }
+        pairs.setAlias(alias, for: id)
+    }
+
+    /// 「解除这个配对」: asks (wipe the local chat, and for a hosted pair also delete our data on the relay), then removes
+    /// it. `--pair-confirm keep|wipe|relay|cancel` answers without the dialog (tests).
+    private func removePair(_ id: String) {
+        guard pairsEditable, !removalInFlight, let rt = pairs.runtime(id) else { return }
+        let hosted = rt.entry.config.isHosted
+        let wipe: Bool, relay: Bool
+        if let answer = options.pairConfirm {
+            NSLog("[lulu] remove pair confirm → %@ (auto)", answer)
+            guard answer != "cancel" else { return }
+            wipe = answer == "wipe"
+            relay = answer == "relay" && hosted
+        } else {
+            let name = pairs.displayName(id)
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "和\(name)解除配对？"
+            alert.informativeText = "解除后不会再收到\(name)的消息。别的配对不受影响。"
+            let wipeBox = NSButton(checkboxWithTitle: "同时删掉这台电脑上和\(name)的聊天记录", target: nil, action: nil)
+            let relayBox = NSButton(checkboxWithTitle: "同时删除我们在中转上的数据", target: nil, action: nil)
+            wipeBox.state = .off
+            relayBox.state = .off
+            let boxes = NSStackView(views: hosted ? [wipeBox, relayBox] : [wipeBox])
+            boxes.orientation = .vertical
+            boxes.alignment = .leading
+            boxes.spacing = 6
+            boxes.setFrameSize(boxes.fittingSize)
+            alert.accessoryView = boxes
+            alert.addButton(withTitle: "解除")
+            alert.addButton(withTitle: "取消")
+            alert.buttons.first?.hasDestructiveAction = true
+            alert.window.appearance = NSAppearance(named: .aqua)
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            wipe = wipeBox.state == .on
+            relay = hosted && relayBox.state == .on
+        }
+        performPairRemoval(id, wipeLocal: wipe, relay: relay, interactive: options.pairConfirm == nil)
+    }
+
+    /// Removes a pair (the 解除 dialog, 删除我们在中转上的数据, the test hooks). `relay`: our data on the relay is deleted
+    /// first; if that fails nothing changes here. The last pair goes like today's un-pair: back to the welcome window.
+    /// While the relay delete is in flight Settings is closed (as before multi-pair) and the pair is `pendingRemoval`:
+    /// nothing restarts its channel, re-pairs it or signs it off.
+    private func performPairRemoval(_ id: String, wipeLocal: Bool, relay: Bool, interactive: Bool) {
+        guard pairsEditable, !removalInFlight, let rt = pairs.runtime(id) else { return }
+        guard relay, rt.entry.config.isHosted else {
+            finishPairRemoval(id, wipeLocal: wipeLocal, relayDeleted: false)
+            return
+        }
         settings?.close()
+        pairs.beginRemoval(id)
+        let ch = rt.channel
         Task { @MainActor [weak self] in
             do {
                 try await ch.deleteHostedData()
             } catch {
                 NSLog("[lulu] hosted: delete failed (%@)", String(describing: error))
-                let a = NSAlert()
-                a.messageText = "没删成"
-                a.informativeText = "连不上噜噜中转，中转上的数据还在。请稍后再试。"
-                if confirmed == nil { a.runModal() }
-                if let self, self.channel === ch { ch.start() }
+                if interactive {
+                    let a = NSAlert()
+                    a.messageText = "没删成"
+                    a.informativeText = "连不上噜噜中转，中转上的数据还在。请稍后再试。"
+                    a.runModal()
+                }
+                self?.pairs.endRemoval(id)
+                self?.pairs.runtime(id)?.channel.start()   // this pair's channel (rebuilt stopped if the list was reloaded)
                 return
             }
-            guard let self else { return }
-            NSLog("[lulu] hosted: deleted our data on the relay; local history %@", wipe ? "wiped" : "kept")
-            if wipe { _ = self.history.wipe() }
-            self.channel = nil
-            self.config = nil
-            self.store.defaults.removeObject(forKey: "config")
-            self.store.lastReadTs = 0
-            self.relaunchToWelcome()
+            NSLog("[lulu] hosted: deleted our data on the relay; local history %@", wipeLocal ? "wiped" : "kept")
+            self?.pairs.endRemoval(id)
+            self?.finishPairRemoval(id, wipeLocal: wipeLocal, relayDeleted: true)
         }
+    }
+
+    /// `relayDeleted`: the channel was stopped by the delete and must not sign off (it would write into the emptied room).
+    private func finishPairRemoval(_ id: String, wipeLocal: Bool, relayDeleted: Bool) {
+        guard let rt = pairs.runtime(id) else { return }
+        guard pairs.state.items.count > 1 else {
+            // The last pair: today's un-pair. Local history stays unless asked; the profile starts again at Welcome.
+            NSLog("[lulu] pairs: the last pair was removed (local history %@), back to the welcome window", wipeLocal ? "wiped" : "kept")
+            settings?.close()
+            if wipeLocal { _ = rt.history.wipe() }
+            pairs.load(PairsState(), signOffLeaving: !relayDeleted)
+            soloConfig = nil
+            store.defaults.removeObject(forKey: "config")
+            store.pairs = PairsState()
+            store.lastReadTs = 0
+            relaunchToWelcome()
+            return
+        }
+        guard pairs.remove(id, wipeLocal: wipeLocal, signOff: !relayDeleted) != nil else { return }
+        dropQueued(from: id)   // nothing it sent is shown later under another pair's name
+    }
+
+    /// A short notice (an alert; only logged in a test instance, where nobody can answer it).
+    private func tell(_ title: String, _ body: String) {
+        NSLog("[lulu] notice: %@", title)
+        guard !Offscreen.enabled else { return }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = body
+        NSApp.activate()
+        a.runModal()
     }
 
     /// Starts this app (same executable, same arguments: profile, --offscreen …) again once this process has quit; with
@@ -1567,23 +1840,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let config, config.effectiveMode != .solo, partnerOnline == true else { return .unavailable }
         let mine = AppVersionSource.current
         let partner = channel?.partnerPresence?.app
-        if UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent) {
+        let sent = store.upgradePingSent(currentScope)
+        if UpgradePing.alreadySent(mine: mine, sent: sent) {
             return AppVersion(partner).map { p in AppVersion(mine).map { p < $0 } ?? false } == true ? .sent : .unavailable
         }
-        return UpgradePing.canPing(mine: mine, partner: partner, sent: store.upgradePingSent) ? .ready : .unavailable
+        return UpgradePing.canPing(mine: mine, partner: partner, sent: sent) ? .ready : .unavailable
     }
 
     /// Once per my version: a normal text message + `upgradeTo`, sent like any text (queues when TA is offline).
     private func pingPartnerToUpgrade() {
         guard let role, !isSolo, let mine = AppVersionSource.current,
-              UpgradePing.canPing(mine: mine, partner: channel?.partnerPresence?.app, sent: store.upgradePingSent),
+              UpgradePing.canPing(mine: mine, partner: channel?.partnerPresence?.app, sent: store.upgradePingSent(currentScope)),
               let ping = UpgradePing.message(from: role, version: mine) else { return }
-        store.upgradePingSent = mine
+        store.setUpgradePingSent(mine, currentScope)
         NSLog("[lulu] upgrade ping: v%@ → partner on v%@", mine, channel?.partnerPresence?.app ?? "?")
         send(ping)
         pet?.showToast("已经叫 TA 升级啦")
         evaluateUpgradeNudge()   // the menu line stops being clickable
     }
+
+    /// The current pair's key scope (the upgrade nudge / ping are remembered per pair).
+    private var currentScope: PairScope { pairs.current?.scope ?? .primary }
 
     private func partnerIdentityChanged() {
         statusMenu.setPartnerFocus(channel?.partnerFocus, name: partnerName)
@@ -1605,17 +1882,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     beside: pet.spriteScreenRect)
     }
 
+    /// Multi-pair: some pair's presence / online state / unread changed, or the list / the current pair: the 和谁玩
+    /// rows, the Settings 「配对」 rows and an open Settings window follow.
+    private func pairsChanged() {
+        statusMenu?.setPairs(pairs.menuRows)
+        let cur = pairs.current?.id
+        let rows = pairs.all.map { rt in
+            PairsSettingsModel.Row(id: rt.id, name: pairs.displayName(rt.id), alias: rt.entry.alias,
+                                   modeTitle: PairingDraft.modeTitle(rt.entry.config.effectiveMode),
+                                   serverTitle: rt.entry.config.isHosted ? "噜噜中转" : "自己的数据库",
+                                   online: rt.channel.partnerOnline, isCurrent: rt.id == cur, isPrimary: pairs.state.isPrimary(rt.id))
+        }
+        if rows != pairsModel.rows { pairsModel.rows = rows }
+        refreshSettingsForPairs()
+        // An open recipient picker follows (online, outfit, names); a pair added or removed cancels it.
+        if let p = picker {
+            let recipientRows = RecipientPicker.rows(recipientCandidates(), current: cur, item: p.item)
+            if !p.model.update(recipientRows) { p.model.cancel() }
+        }
+    }
+
+    /// Multi-pair: 和谁玩 picked another pair. Its channel is already running, so nothing reconnects: the menu bar, the
+    /// visitor and the automatic behaviour (weather, online line, visits, intimate actions) re-read the new current pair.
+    private func currentPairChanged(old: String?) {
+        guard let new = pairs.current else { return }
+        let ch = new.channel
+        NSLog("[lulu] current pair → %@", Redact.pairId(new.id))
+        partnerOnline = ch.partnerOnline
+        if !options.demoNotice, !options.demoOffline, options.demoLink == nil { connection = ch.connectionState }
+        statusMenu.hosted = ch.isHosted
+        statusMenu.setConnection(connection)
+        statusMenu.setPartnerOnline(partnerOnline)
+        statusMenu.setPartnerNeverSeen(ch.partnerNeverSeen)
+        statusMenu.setPartnerDND(ch.partnerDND)
+        statusMenu.setPartnerFocus(ch.partnerFocus, name: partnerName)
+        statusMenu.setSeatClash(ch.seatClash)
+        lastPartnerOutfit = ch.partnerPresence?.outfit
+        thinkWindow.dismiss()
+        unsentHelper = nil
+        if seatClashShown { notice.dismiss() }   // the old pair's clash notice
+        shownMisconfigNotice = false
+        seatClashShown = false
+        evaluateUpgradeNudge()
+        weatherConfigChanged()
+        partnerPlaceMaybeChanged()
+        refreshComposeWeatherCard()
+        syncSetupTodoMenu()
+        // The visitor is the new pair's partner from now on; bubbles still waiting are kept. The reset brings our pet
+        // home from a trip (no `onHome`), so the trip ends here like on hide: what was said meanwhile joins the queued
+        // batch instead of waiting for a later trip's card.
+        if let pet, let character = petCharacter {
+            let kept = visits.resetKeepingBubbles()
+            tripPair = nil   // the pet is home again
+            moveTripMessagesToAwayBatch()
+            visits.setHost(pet, character: character, seat: new.entry.config.role)
+            kept.forEach { bubble.enqueueAtHome($0) }
+        }
+        // An open panel shows the new pair (its 记录 is that pair's history), on the same tab.
+        if let compose, compose.isVisible { openCompose(tab: compose.currentTab) }
+    }
+
     private func openWelcome() {
         if let welcome, welcome.isVisible { welcome.show(); return }
         warmUpCitySearch()
         let w = WelcomeWindow(sprites: sprites, defaultRole: options.role ?? .lulu, citySearch: citySearch)
         w.onPlaceChosen = { [weak self] place in self?.setMyPlace(place) }   // v0.12: before apply, which reads the store
-        w.onFinish = { [weak self] cfg in
+        w.onFinish = { [weak self] cfg, _ in
             guard let self else { return }
             NSLog("[lulu] welcome: mode %@, character %@", cfg.effectiveMode.rawValue, cfg.myCharacter.rawValue)
             self.store.save(cfg)
             self.store.setupTodoDismissed.formUnion([SetupTodos.cityID, SetupTodos.remindersID])   // v0.13: the welcome flow already asked
-            self.apply(cfg)
+            // The profile starts with no pair (一个人) or with this one as its primary.
+            self.store.profileCharacter = cfg.myCharacter
+            self.store.pairs = PairsState()
+            if cfg.effectiveMode == .solo {
+                self.soloConfig = cfg
+                self.applyProfile()
+            } else {
+                self.addPair(cfg, alias: nil)
+            }
         }
         welcome = w
         w.show()
@@ -1639,12 +1984,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    /// Settings: the 模式 / 角色 picker changed and the config is usable: save and re-apply.
+    /// Settings: the 模式 / 角色 picker changed and the config is usable: applied at once.
     private func applyModeChange(_ cfg: AppConfig) {
         guard cfg != config else { return }
         NSLog("[lulu] mode change: %@ / %@ (seat %@)", cfg.effectiveMode.rawValue, cfg.myCharacter.rawValue, cfg.role.rawValue)
-        store.save(cfg)
-        apply(cfg)
+        saveGeneral(cfg)
+    }
+
+    /// Settings 通用 (保存, or the 模式 picker): the pairing fields edit the current pair. 一个人 (offered with at most one
+    /// pair) keeps the code and URL in `config`, as before, and leaves the pair list empty; a profile without a pair
+    /// gets this one as its first.
+    private func saveGeneral(_ cfg: AppConfig) {
+        guard pairsEditable, !removalInFlight else { return }
+        let count = pairs.state.items.count
+        if cfg.effectiveMode == .solo {
+            guard count <= 1 else { NSLog("[lulu] settings: 一个人 is not offered with %ld pairs", count); return }
+            store.save(cfg)
+            store.profileCharacter = cfg.myCharacter
+            store.pairs = PairsState()
+            soloConfig = cfg
+            applyProfile()   // the pair's seat is signed off
+            return
+        }
+        guard let cur = pairs.current else {
+            store.profileCharacter = cfg.myCharacter   // 我的角色 on this page is the new pair's
+            if case .failure(let e) = addPair(cfg, alias: nil) { tell(Self.addPairFailure(e), "这个配对没有加上。") }
+            return
+        }
+        var cfg = cfg
+        // The same character written the old way (none stored = the seat's) is not a change.
+        if cfg.myCharacter == cur.entry.config.myCharacter { cfg.character = cur.entry.config.character }
+        guard cfg != cur.entry.config else { return }
+        let previous = cur.entry.config
+        switch pairs.replaceConfig(of: cur.id, with: cfg) {
+        case .failure(let e):
+            NSLog("[lulu] settings: re-pairing refused (%@)", String(describing: e))
+            tell(Self.addPairFailure(e), "设置没有保存。")
+        case .success:
+            if Self.seatChanged(from: previous, to: cfg) { dropQueued(from: pairs.state.items.count > 1 ? cur.id : nil) }
+            applyCurrentPair(cfg)
+        }
+    }
+
+    /// Settings 我的角色 with at least one pair: every pair follows (a couple seat moves: asked once first, as before).
+    private func setProfileCharacter(_ c: PetCharacter) -> Bool {
+        guard pairsEditable, !removalInFlight else { return false }
+        guard !pairs.state.items.isEmpty else { return true }   // no pair (yet): the 通用 config carries it
+        guard c != (store.profileCharacter ?? config?.myCharacter) else { return true }
+        if pairs.state.items.contains(where: { $0.config.effectiveMode == .couple }), !confirmSeatMove(to: c) { return false }
+        let previous = config
+        let moved = pairs.setCharacter(c)
+        NSLog("[lulu] character → %@ (%ld couple seat(s) moved)", c.rawValue, moved.count)
+        guard let cfg = config else { return true }
+        if Self.seatChanged(from: previous, to: cfg) { dropQueued(from: nil) }
+        applyCurrentPair(cfg)
+        return true
     }
 
     // MARK: v0.26 relay busy / 「没发出去 · 重发」
@@ -1816,7 +2210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// v0.10 personal tools: pomodoro + water / stand reminders (all timing rides on the housekeeping timer).
     private lazy var tools = PersonalToolsController(
         store: PersonalToolsStore(defaults: store.defaults),
-        env: .init(pet: { [weak self] in self?.pet }, channel: { [weak self] in self?.channel },
+        env: .init(pet: { [weak self] in self?.pet }, channels: { [weak self] in self?.pairs.all.map(\.channel) ?? [] },
                    character: { [weak self] in self?.role },
                    showBubble: { [weak self] in self?.showPersonalBubble($0) }, sound: sound,
                    blocked: { [weak self] in self?.windowsHidden ?? true },   // v0.18: 勿扰 / 专注 no longer hold my own reminders
@@ -1829,7 +2223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var eyedrops = EyeDropsController(
         env: .init(pet: { [weak self] in self?.pet }, character: { [weak self] in self?.role },
                    showBubble: { [weak self] in self?.showPersonalBubble($0) },
-                   config: { [weak self] in self.flatMap { $0.usingDummyConfig ? nil : $0.config } },
+                   config: { [weak self] in self.flatMap { $0.usingDummyConfig ? nil : $0.pairs.primary?.entry.config } },
                    deviceId: store.deviceId,
                    petVisible: { [weak self] in self.map { $0.pet != nil && !$0.windowsHidden } ?? false },
                    menu: { [weak self] in self?.statusMenu },
@@ -1854,7 +2248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            b.dismissCurrent(viaButton: true)
                        }
                    },
-                   config: { [weak self] in self.flatMap { $0.usingDummyConfig ? nil : $0.config } },
+                   config: { [weak self] in self.flatMap { $0.usingDummyConfig ? nil : $0.pairs.primary?.entry.config } },
                    deviceId: store.deviceId,
                    needsArm: { [weak self] in self?.housekeeping.setNeedsArm() }))
     /// 勿扰 suspends the shared bubble (TA's messages wait); my own reminders (eye drops, water / stand, pomodoro) are
@@ -2189,11 +2583,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// v0.14.2: how my pet looks on my desk, published in presence (outfit + pose) for TA's 想 TA bubble.
     private func refreshPresenceLook() {
+        let look = presenceLook
+        pairs.forEachChannel { $0.setLook(look) }
+    }
+
+    private var presenceLook: PresenceLook {
         let look = currentWeatherLook
         let hasClips = look.map { l in petCharacter.map { !sprites.weatherClips(for: $0, look: l).isEmpty } ?? false } ?? false
         let pose = PetPose.derive(hidden: windowsHidden || hide.isHidden, dnd: dndOn, focus: tools.isFocusing,
                                   dozing: pet?.isDozing ?? false, quiet: restQuiet, weather: look, hasWeatherClips: hasClips)
-        channel?.setLook(PresenceLook(outfit: outfit, pose: pose))
+        return PresenceLook(outfit: outfit, pose: pose)
     }
     /// The outfit on TA's most recent message (fallback for the bubble when presence has none).
     private var lastPartnerOutfit: String?
@@ -2584,13 +2983,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.text.map { "\($0.count) chars" } ?? m.stickerId ?? m.remindRaw ?? ""
     }
 
-    /// A partner message: the partner's character comes to visit and says it (VisitController).
-    private func receive(_ m: Message, live: Bool, fromChannel: Bool) {
-        if fromChannel {
-            NSLog("[lulu] received %@: %@ (id %@, ts %lld, trip %@, %@)", m.kind.rawValue, Self.logBody(m), m.id, m.ts,
-                  m.trip ?? "-", live ? "live" : "backlog")
+    /// A partner message from `pair` (nil = a local / demo item): the partner's character comes to visit and says it
+    /// (VisitController). Every pair plays in full; only the current one feeds the 记录 live chat and the thought bubble.
+    private func receive(_ m: Message, live: Bool, from pair: String?) {
+        let isCurrent = pair != nil && pair == pairs.current?.id
+        if let pair {
+            NSLog("[lulu] received %@: %@ (id %@, ts %lld, trip %@, %@%@)", m.kind.rawValue, Self.logBody(m), m.id, m.ts,
+                  m.trip ?? "-", live ? "live" : "backlog", isCurrent ? "" : ", pair \(Redact.pairId(pair))")
         }
-        if fromChannel, let o = m.outfit { lastPartnerOutfit = o }
+        PairHooks.noteReceived(m, pair: pair, header: bubbleItem(for: m, from: pair).0?.header ?? "\(senderName(for: m, from: pair))说：")
+        if let pair, let o = m.outfit { pairs.runtime(pair)?.lastPartnerOutfit = o }
+        if isCurrent, let o = m.outfit { lastPartnerOutfit = o }
         guard pet != nil else { return }
         thinkWindow.dismiss()   // v0.13.3: a real message beats the thought bubble
         checkDNDExpiry(reason: "incoming")
@@ -2598,7 +3001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hide.isHidden || dndOn || holdingForFocus {
             // v0.8 勿扰: no visitor, no bubble, no sound — queued like the hidden queue (🍊N), shown as the
             // 诚意清单 when 勿扰 ends. v0.10: our own pomodoro focus holds visitors the same way.
-            awayMessages.append((m, fromChannel))
+            awayMessages.append((m, pair))
             if dndOn { awayBatchIsDND = true } else if !hide.isHidden { awayBatchIsFocus = true }
             statusMenu.setUnseen(awayMessages.count)
             NSLog("[lulu] %@: queued %@ (%ld waiting), menu bar \"%@\"", dndOn ? "dnd" : hide.isHidden ? "hidden" : "focus", m.kind.rawValue, awayMessages.count, statusMenu.statusTitle)
@@ -2607,7 +3010,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if live { noteActivity("partner \(m.kind.rawValue)") }
         // A poke is only meaningful live; backlog pokes replayed after a restart are skipped.
         if m.kind == .poke, nowMs() - m.ts >= Self.stalePokeMs {
-            if fromChannel { channel?.markRead(m) }
+            markRead(m, from: pair)
             return
         }
         // v0.10: the partner's receipt (「TA 喝啦」) is a small bubble on the home pet — no visitor runs over.
@@ -2615,42 +3018,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // answer home as the return toast instead of 「送到啦」.
         if Visits.isRemindAck(m), let reply = RemindReply.decode(m) {
             if !live, nowMs() - m.ts >= Self.stalePokeMs {   // a replayed old reply (after a restart) isn't news
-                if fromChannel { channel?.markRead(m) }
+                markRead(m, from: pair)
                 return
             }
             if visits.homeState != .home {
                 visits.homeToastOverride = reply.line
-                if fromChannel { channel?.markRead(m) }
+                markRead(m, from: pair)
                 NSLog("[lulu] remind reply: carried home on the return toast: %@", reply.line)
                 return
             }
-            showRemindAck(m, reply: reply, fromChannel: fromChannel, live: live)
+            showRemindAck(m, reply: reply, from: pair, live: live)
             return
         }
         // When the user is actively chatting in the「记录」tab, incoming text/sticker updates live in the chat pane
         // without popping a duplicate desktop bubble. Only when they can actually see it: the panel is the key window
         // and there was keyboard / mouse input in the last minute. Otherwise (panel pinned behind other apps, user
         // away) the message takes the normal bubble path and stays unread until acknowledged.
-        if live, fromChannel, let compose, compose.isShowingHistoryChat, compose.isKeyWindow,
+        if live, isCurrent, let pair, let compose, compose.isShowingHistoryChat, compose.isKeyWindow,
            PersonalToolsController.idleSeconds() < Self.liveChatActiveSeconds,
            (m.kind == .text || m.kind == .sticker) {
-            channel?.markRead(m)
+            pairs.markRead(m, pair: pair)
             sound.play(.bubble)
             return
         }
         // v0.6: our pet may be out delivering (no host to visit) — or both set off at once.
-        let action = visits.incomingAction(for: m)
+        let action = visits.incomingAction(for: m, fromTripTarget: tripPair == nil || pair == tripPair)
         switch action {
         case .queueForCard:
-            tripMessages.append((m, fromChannel))
+            tripMessages.append((m, pair))
             NSLog("[lulu] trip: queued %@ for the \"在TA那边的时候\" card (%ld waiting)", m.kind.rawValue, tripMessages.count)
             return
         case .collision, .showVisitor, .holdUntilHome:
             break
         }
-        if m.kind == .poke, fromChannel { channel?.markRead(m) }
-        let (item, label) = bubbleItem(for: m, fromChannel: fromChannel)
-        let event = visitEvent(for: m, bubble: item, label: label, live: live)
+        if m.kind == .poke { markRead(m, from: pair) }
+        let (item, label) = bubbleItem(for: m, from: pair)
+        let event = visitEvent(for: m, bubble: item, label: label, live: live, from: pair)
         if action == .collision {
             visits.collide(with: m, event: event)   // both pets set off at once: the collision dance
         } else {
@@ -2658,27 +3061,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Marks `m` read in the pair it came from (nothing for a local / demo item).
+    private func markRead(_ m: Message, from pair: String?) {
+        if let pair { pairs.markRead(m, pair: pair) }
+    }
+
+    /// My seat in `pair` (nil = the current pair).
+    private func myRole(in pair: String?) -> Role? {
+        pair.map { pairs.runtime($0)?.entry.config.role } ?? role
+    }
+
+    /// Who said it: the pair's name (its alias, else the partner's character, as in the 和谁玩 menu), else the current
+    /// partner's character. With one unaliased pair both are the same.
+    private func senderName(for m: Message, from pair: String?) -> String {
+        if let pair, pairs.runtime(pair) != nil { return pairs.displayName(pair) }
+        return partnerCharacter(for: m).displayName
+    }
+
+    /// Multi-pair: the visitor of `pair` (nil = the current pair): its partner's character and what may be shown with it.
+    private func sender(for pair: String?) -> VisitController.Sender? {
+        guard let rt = pair.map({ pairs.runtime($0) }) ?? pairs.current else { return nil }
+        let cfg = rt.entry.config
+        let identity = rt.channel.partnerIdentity
+        return .init(pairId: rt.id, character: identity.character,
+                     policy: ContentPolicy(myMode: cfg.effectiveMode, partnerMode: identity.mode,
+                                           me: cfg.myCharacter, partner: identity.character))
+    }
+
     // MARK: v0.10 remind water / stand
 
     /// 「喝了 ✓ / 好的 ✓」 (comply) or 「等会儿」: the answer goes back as a receipt (`ackOf`, no trip), and the
     /// tools controller hears about it (it owns the local reminder state).
-    private func answerRemind(_ m: Message, kind: ReminderKind, comply: Bool) {
+    private func answerRemind(_ m: Message, kind: ReminderKind, comply: Bool, pair: String?) {
         NSLog("[lulu] remind %@: %@", kind.rawValue, comply ? "complied" : "snoozed (等会儿)")
         // v0.14.4: both answers go back (`RemindReply`): 马上 = the v0.10 receipt + `answer`, 等会儿 = "water.later".
-        if let role { transmit(RemindReply(kind: kind, answer: comply ? .now : .later).message(from: role, ackOf: m.id)) }
+        // Multi-pair: to the pair the reminder came from.
+        if let role = myRole(in: pair) {
+            transmit(RemindReply(kind: kind, answer: comply ? .now : .later).message(from: role, ackOf: m.id), to: pair)
+        }
         if comply {
             NotificationCenter.default.post(name: PersonalToolsNotification.didComply, object: nil, userInfo: ["kind": kind.rawValue])
         } else {
-            NotificationCenter.default.post(name: PersonalToolsNotification.didSnooze, object: nil, userInfo: ["kind": kind.rawValue, "ackOf": m.id])
+            var info: [String: Any] = ["kind": kind.rawValue, "ackOf": m.id]
+            if let pair { info["pair"] = pair }   // the late 「终于做到了」 goes back to this pair (never another)
+            NotificationCenter.default.post(name: PersonalToolsNotification.didSnooze, object: nil, userInfo: info)
         }
     }
 
     /// The partner's receipt: a small bubble on the home pet (「TA 喝啦 💧」), nothing runs, bubble sound.
-    private func showRemindAck(_ m: Message, reply: RemindReply, fromChannel: Bool, live: Bool) {
+    private func showRemindAck(_ m: Message, reply: RemindReply, from pair: String?, live: Bool) {
         if live { noteActivity("partner remind reply") }
         NSLog("[lulu] remind reply: %@", reply.line)
-        bubble.enqueueAtHome(BubbleItem(header: partnerCharacter(for: m).displayName, content: .text(reply.line),
-                                  message: fromChannel ? m : nil, autoHide: 4))
+        bubble.enqueueAtHome(BubbleItem(header: senderName(for: m, from: pair), content: .text(reply.line),
+                                  message: pair == nil ? nil : m, pair: pair, autoHide: 4))
         petMoved()
     }
 
@@ -2692,31 +3127,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in self?.playAwayMoment() }
     }
 
-    /// The bubble a partner message shows (nil for a poke), and the sticker's label.
-    private func bubbleItem(for m: Message, fromChannel: Bool) -> (BubbleItem?, String?) {
-        let header = "\(partnerCharacter(for: m).displayName)说："
-        let source = fromChannel ? m : nil
+    /// The bubble a partner message from `pair` shows (nil for a poke), and the sticker's label.
+    private func bubbleItem(for m: Message, from pair: String?) -> (BubbleItem?, String?) {
+        let name = senderName(for: m, from: pair)
+        let header = "\(name)说："
+        let source = pair == nil ? nil : m
         switch m.kind {
         case .poke:
             return (nil, nil)
         case .text:
             // v0.15.5: a 叫 TA 升级 ping from a newer version of TA gets 「一键更新」 (nothing otherwise).
-            if fromChannel, UpgradePing.shouldShowUpdateButton(message: m, mine: AppVersionSource.current) {
+            if pair != nil, UpgradePing.shouldShowUpdateButton(message: m, mine: AppVersionSource.current) {
                 NSLog("[lulu] upgrade ping received: partner on v%@, mine v%@ — 一键更新 button", m.upgradeTo ?? "?", AppVersionSource.current ?? "?")
-                return (BubbleItem(header: header, content: .text(m.text ?? ""), message: source,
+                return (BubbleItem(header: header, content: .text(m.text ?? ""), message: source, pair: pair,
                                    buttons: [BubbleButton(title: "一键更新", action: { [weak self] in self?.updater.updateTapped() }),
                                              BubbleButton(title: "知道啦", action: {})]), nil)
             }
             if let replyId = m.replyTo {
-                let replyHeader = "\(partnerCharacter(for: m).displayName)回复说："
+                let replyHeader = "\(name)回复说："
                 var quote = m.replyPreview
-                if quote == nil, let orig = history.page(limit: 200).messages.first(where: { $0.id == replyId }) {
+                let sourceHistory = pair.flatMap { pairs.runtime($0)?.history } ?? history   // the pair the reply came from
+                if quote == nil, let orig = sourceHistory.page(limit: 200).messages.first(where: { $0.id == replyId }) {
                     quote = orig.text ?? orig.stickerId.flatMap { stickers.label(for: $0) }
                 }
                 NSLog("[lulu] reply bubble: %@ (quote: %@)", replyHeader, quote ?? "-")
-                return (BubbleItem(header: replyHeader, content: .text(m.text ?? ""), message: source, replyQuote: quote), nil)
+                return (BubbleItem(header: replyHeader, content: .text(m.text ?? ""), message: source, pair: pair, replyQuote: quote), nil)
             }
-            return (BubbleItem(header: header, content: .text(m.text ?? ""), message: source), nil)
+            return (BubbleItem(header: header, content: .text(m.text ?? ""), message: source, pair: pair), nil)
         case .sticker:
             let label = m.stickerId.flatMap(stickers.label(for:))
             let content: BubbleItem.Content
@@ -2725,28 +3162,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 content = .text("［表情：\(label ?? m.stickerFallbackLabel ?? m.stickerId ?? "?")］")
             }
-            return (BubbleItem(header: header, content: content, message: source), label)
+            return (BubbleItem(header: header, content: content, message: source, pair: pair), label)
         case .visit:
-            return (BubbleItem(header: header, content: .text(Visits.visitGreeting), message: source, autoHide: Visits.dwell(for: .visit)), nil)
+            return (BubbleItem(header: header, content: .text(Visits.visitGreeting), message: source, pair: pair, autoHide: Visits.dwell(for: .visit)), nil)
         case .remind:
             // v0.10: 「叫你喝水 / 起来动动」 with 喝了 ✓ / 等会儿. (An unknown `remind` value or a local preview falls through.)
             guard let kind = m.remind, m.ackOf == nil else {
-                if !fromChannel || m.ackOf != nil { return (nil, nil) }
-                return (BubbleItem(header: header, content: .text(Message.unknownKindPlaceholder), message: source), nil)
+                if pair == nil || m.ackOf != nil { return (nil, nil) }
+                return (BubbleItem(header: header, content: .text(Message.unknownKindPlaceholder), message: source, pair: pair), nil)
             }
-            guard fromChannel else { return (nil, nil) }
-            let rb = Visits.remindBubble(kind: kind, sender: partnerCharacter(for: m).displayName)
-            return (BubbleItem(header: rb.header, content: .text(rb.line), message: source,
-                               buttons: [BubbleButton(title: rb.comply, action: { [weak self] in self?.answerRemind(m, kind: kind, comply: true) }),
-                                         BubbleButton(title: rb.snooze, action: { [weak self] in self?.answerRemind(m, kind: kind, comply: false) })]), nil)
+            guard pair != nil else { return (nil, nil) }
+            let rb = Visits.remindBubble(kind: kind, sender: name)
+            return (BubbleItem(header: rb.header, content: .text(rb.line), message: source, pair: pair,
+                               buttons: [BubbleButton(title: rb.comply, action: { [weak self] in self?.answerRemind(m, kind: kind, comply: true, pair: pair) }),
+                                         BubbleButton(title: rb.snooze, action: { [weak self] in self?.answerRemind(m, kind: kind, comply: false, pair: pair) })]), nil)
         case .unknown:
             // Sent by a newer version: kept in history, shown as a hint to upgrade.
-            return (BubbleItem(header: header, content: .text(Message.unknownKindPlaceholder), message: source), nil)
+            return (BubbleItem(header: header, content: .text(Message.unknownKindPlaceholder), message: source, pair: pair), nil)
         }
     }
 
     /// The meeting for message `m` (reactions.json pools, keyword pools, sounds, the sender's outfit).
-    private func visitEvent(for m: Message, bubble item: BubbleItem?, label: String?, live: Bool, local: Bool = false) -> VisitController.Event {
+    private func visitEvent(for m: Message, bubble item: BubbleItem?, label: String?, live: Bool, local: Bool = false,
+                            from pair: String?) -> VisitController.Event {
         var reaction = reactions.reaction(kind: m.kind, stickerId: m.kind == .remind ? m.remind.map(Visits.remindReactionKey) : m.stickerId)
         if m.kind == .text, let pool = Visits.keywordCouples(text: m.text) {
             reaction = Reaction(couples: pool, visitors: reaction?.visitor ?? [:], sounds: reaction?.sounds ?? [])
@@ -2760,10 +3198,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // clip's own bound sound (couples.json "sound"), else the built-in sticker sound (angry / cry / happy),
         // else the clip's category sound.
         let stickerSound = [SoundEvent.forSticker(m.stickerId)?.rawValue].compactMap { $0 }
+        let sourceChannel = pair.map { pairs.runtime($0)?.channel } ?? channel
         return .init(kind: m.kind, bubble: item, move: Visits.coupleMove(for: m.kind, text: m.text, label: label), live: live,
                      reaction: reaction, sounds: reaction?.sounds ?? [], fallbackSounds: stickerSound,
-                     outfit: local ? nil : (m.outfit ?? channel?.partnerPresence?.outfit), local: local,   // v0.14.2: no outfit on the message → what TA wears now
-                     seed: m.ts, intimate: m.kind == .sticker && m.stickerId.flatMap { id in stickers.stickers.first { $0.id == id } }?.intimate == true)
+                     outfit: local ? nil : (m.outfit ?? sourceChannel?.partnerPresence?.outfit), local: local,   // v0.14.2: no outfit on the message → what TA wears now
+                     seed: m.ts, intimate: m.kind == .sticker && m.stickerId.flatMap { id in stickers.stickers.first { $0.id == id } }?.intimate == true,
+                     sender: local ? nil : sender(for: pair))
     }
 
     /// No visitor sprites: the v0.1 behaviour, on the home pet.
@@ -2772,7 +3212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pet.playOnce(e.kind == .sticker || e.kind == .visit ? .happy : .react)
         if e.kind == .poke || e.kind == .visit { pet.showHearts() }
         sound.playFirstAvailable(e.kind == .poke ? [SoundEvent.poke.rawValue] : e.sounds + e.fallbackSounds + [SoundEvent.happy.rawValue],
-                                 allowIntimate: contentPolicy.allowsIntimateAutomatically)
+                                 allowIntimate: (e.sender?.policy ?? visits.policy).allowsIntimateAutomatically)
         if let b = e.bubble { bubble.enqueue(b) }
         petMoved()
     }
@@ -2792,13 +3232,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Outgoing
 
-    /// Queues `message` (the channel retries until delivered); returns the timestamp it went out with.
+    /// Queues `message` for `pair` (nil = the current pair; the channel retries until delivered); returns the message as
+    /// it went out (its timestamp).
     @discardableResult
-    private func transmit(_ message: Message) -> Message? {
+    private func transmit(_ message: Message, to pair: String? = nil) -> Message? {
+        let target = pair.map { pairs.runtime($0) } ?? pairs.current
         var message = message
-        message.character = message.character ?? config?.myCharacter   // v0.11: which character I draw (partner's visitor)
+        message.character = message.character ?? target?.entry.config.myCharacter   // v0.11: which character I draw (partner's visitor)
         message.outfit = message.outfit ?? outfit   // v0.5: the partner's visitor wears what our pet wears
-        guard let m = channel?.send(message) else { return nil }
+        guard let m = target?.channel.send(message) else { return nil }
         NSLog("[lulu] sent %@: %@ (ts %lld, trip %@, outfit %@)", m.kind.rawValue, m.text.map { "\($0.count) chars" } ?? m.stickerId ?? m.remindRaw.map { "\($0)\(m.ackOf == nil ? "" : " (receipt)")" } ?? "", m.ts, m.trip ?? "-", m.outfit ?? "-")
         return m
     }
@@ -2806,8 +3248,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// v0.6: every send (❤️ / text / sticker / 去找TA) is a delivery visit — the home pet runs off with it, or
     /// bounces off the edge (partner offline), or meets the partner's pet right here (it is visiting us), or,
     /// already out, just stays longer (VisitController / LuluCore `PetLocation`).
-    private func send(_ message: Message) {
+    /// Multi-pair: to `pair` (nil = the current pair); a pair that is gone (removed meanwhile) gets nothing — the send
+    /// is dropped, never redirected to the current pair.
+    private func send(_ message: Message, to pair: String? = nil) {
         guard pet != nil, !isSolo else { return }   // v0.11: solo has nobody to send to
+        guard let target = pair.map({ pairs.runtime($0) }) ?? pairs.current else { return }
         noteActivity("send")
         if message.kind == .poke, let pet {
             pet.showHearts()
@@ -2817,28 +3262,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // No pet on screen to run: just send it.
             var m = message
             m.trip = Message.tripLocal
-            transmit(m)
+            transmit(m, to: target.id)
+            return
+        }
+        // Multi-pair: a visitor from another pair sits on the desk, so our pet cannot run off to this one: just send it.
+        if RecipientPicker.sendsDirect(target: target.id, current: pairs.current?.id,
+                                       visitorHere: visits.visitorState != .absent, visitorPair: visits.visitorPair) {
+            var m = message
+            m.trip = Message.tripLocal
+            transmit(m, to: target.id)
+            let connected = options.demoGoOnline != nil || connection == .connected
+            if connected { pet?.showToast(message.replyTo != nil ? "已回复 ✓" : "已发送 ✓") } else { showNotConnectedNotice() }   // as .localMeeting
+            NSLog("[lulu] send: direct to pair %d (a visitor from another pair is here)", pairs.all.firstIndex { $0.id == target.id } ?? -1)
             return
         }
         let connected = options.demoGoOnline != nil || connection == .connected
         // Check presence fresh right before the trip, so a partner who just quit is seen as away.
-        if connected, options.demoGoOnline == nil, !usingDummyConfig, let channel {
+        if connected, options.demoGoOnline == nil, !usingDummyConfig {
+            let ch = target.channel
             Task { @MainActor [weak self] in
-                let fresh = await channel.refreshPartnerPresence()
-                guard self?.channel === channel else { return }   // prelaunch-A: the channel was replaced meanwhile
-                self?.dispatchSend(message, connected: connected, reachable: fresh ?? (self?.partnerOnline == true))
+                let fresh = await ch.refreshPartnerPresence()
+                guard let self, self.pairs.runtime(target.id)?.channel === ch else { return }   // prelaunch-A: the channel was replaced meanwhile
+                self.dispatchSend(message, connected: connected, reachable: fresh ?? (self.partnerOnline(of: target) == true), target: target)
             }
             return
         }
-        dispatchSend(message, connected: connected, reachable: connected && partnerOnline == true)
+        dispatchSend(message, connected: connected, reachable: connected && partnerOnline(of: target) == true, target: target)
     }
 
-    private func dispatchSend(_ message: Message, connected: Bool, reachable: Bool) {
+    /// Whether `rt`'s partner is online (the current pair: as the app last heard, `partnerOnlineChanged`).
+    private func partnerOnline(of rt: PairsController.PairRuntime) -> Bool? {
+        rt.id == pairs.current?.id ? partnerOnline : rt.channel.partnerOnline
+    }
+
+    private func dispatchSend(_ message: Message, connected: Bool, reachable: Bool, target: PairsController.PairRuntime) {
+        let isCurrent = target.id == pairs.current?.id
         // v0.8: a partner in 勿扰 still gets everything (stored for them); our pet runs out and comes back.
         var partnerDND: DNDStatus?
         if let m = options.demoPartnerDND {
             partnerDND = DNDStatus(mood: m.rawValue, untilMs: 0)
-        } else if connected, options.demoGoOnline == nil, !usingDummyConfig, case .dnd(let d)? = channel?.partnerReach(connected: true) {
+        } else if connected, options.demoGoOnline == nil, !usingDummyConfig, case .dnd(let d) = target.channel.partnerReach(connected: true) {
             partnerDND = d
         }
         // v0.10: a partner who is in a pomodoro focus round is held like 勿扰 — everything is sent and waits for them.
@@ -2847,26 +3310,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             partnerFocusing = minutes > 0
         } else {
             partnerFocusing = connected && !usingDummyConfig
-                && Visits.partnerFocusHolds(channel?.partnerFocus, partnerOnline: partnerOnline == true, nowMs: nowMs())
+                && Visits.partnerFocusHolds(target.channel.partnerFocus, partnerOnline: partnerOnline(of: target) == true, nowMs: nowMs())
         }
         partnerFocusing = partnerFocusing && partnerDND == nil
         let reachable = reachable && partnerDND == nil && !partnerFocusing
         visits.partnerDND = partnerDND
         visits.partnerFocusHold = partnerFocusing
-        visits.partnerNotPaired = channel?.partnerNeverSeen ?? false
-        statusMenu.setPartnerNeverSeen(channel?.partnerNeverSeen ?? false)
-        let (_, label) = bubbleItem(for: message, fromChannel: false)
-        let local = visitEvent(for: message, bubble: nil, label: label, live: true, local: true)
+        visits.partnerNotPaired = target.channel.partnerNeverSeen
+        if isCurrent { statusMenu.setPartnerNeverSeen(target.channel.partnerNeverSeen) }
+        let (_, label) = bubbleItem(for: message, from: target.id)
+        let local = visitEvent(for: message, bubble: nil, label: label, live: true, local: true, from: target.id)
         var sent: Message?
         let action = visits.dispatchSend(kind: message.kind, reachable: reachable, partnerDND: partnerDND != nil || partnerFocusing, local: local) { [weak self] trip in
             guard let self else { return nil }
             var m = message
             m.trip = trip
+            if trip == Message.tripDeliver { self.tripPair = target.id }   // our pet sets off to this pair
             if self.usingDummyConfig, m.kind == .visit {
                 NSLog("[lulu] visit: (demo database) visit message not sent")
                 return nil
             }
-            sent = self.transmit(m)
+            sent = self.transmit(m, to: target.id)
             return sent
         }
         switch action {
@@ -2880,9 +3344,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var lastChatSendAt: Date?
 
-    /// Inline reply from a received bubble: builds a short quote preview and sends a backward-compatible `.text` reply.
+    /// Inline reply from a received bubble: builds a short quote preview and sends a backward-compatible `.text` reply,
+    /// to the pair the bubble came from (another pair than the current one: sent directly, no trip).
     private func sendBubbleReply(_ text: String, to item: BubbleItem) {
-        guard let role, !isSolo, let orig = item.message else { return }
+        guard let role = myRole(in: item.pair), !isSolo, let orig = item.message else { return }
         let rawPreview: String?
         switch orig.kind {
         case .text:
@@ -2900,7 +3365,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return oneLine.count > 24 ? String(oneLine.prefix(24)) + "…" : oneLine
         }
         NSLog("[lulu] bubble reply: to %@ (quote: %@)", orig.id, preview ?? "-")
-        send(.reply(text, to: orig.id, preview: preview, from: role))
+        let reply = Message.reply(text, to: orig.id, preview: preview, from: role)
+        if let pair = item.pair, pair != pairs.current?.id {
+            var m = reply
+            m.trip = Message.tripLocal
+            if transmit(m, to: pair) != nil { pet?.showToast("已回复 ✓") }
+            return
+        }
+        send(reply)
     }
 
     /// Sends from the live chat bar in the「记录」tab. Rapid back-to-back messages (within 30 s) go out directly
@@ -2948,21 +3420,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sound.play(.click)
     }
 
-    /// 「❤️ 发送爱心」: sends a poke (wire kind "poke", unchanged).
-    private func sendHeart() {
-        guard let role, !isSolo else { return }
-        send(.poke(from: role))
+    /// 「❤️ 发送爱心」: sends a poke (wire kind "poke", unchanged). `explicit` (the button, hooks): with 2+ pairs the
+    /// picker asks who; automatic callers (demo, `--autotest`) pass false and send to the current pair.
+    private func sendHeart(explicit: Bool = true) {
+        guard explicit else {
+            guard let role, !isSolo else { return }
+            send(.poke(from: role))
+            return
+        }
+        sendExplicit(.heart) { .poke(from: $0) }
+    }
+
+    /// 传话 text: Esc in the picker reopens compose with the text still in the field.
+    private func composeSendText(_ text: String) {
+        sendExplicit(.text, draft: text) { .text(text, from: $0) }
+    }
+
+    private func composeSendSticker(_ id: String) {
+        let label = stickers.label(for: id)
+        sendExplicit(.sticker(id)) { .sticker(id, from: $0, label: label) }
+    }
+
+    /// 「💧 叫 TA 喝水」/「🧍 叫 TA 起来动动」.
+    private func sendRemind(_ kind: ReminderKind) {
+        sendExplicit(.remind(kind)) { .remind(kind, from: $0) }
+    }
+
+    // MARK: Multi-pair phase 2: the recipient picker (rules in LuluCore RecipientPicker)
+
+    private var picker: RecipientPickerWindow?
+
+    /// One per pair, in list order: the partner's pet in its current outfit (published presence, else the last
+    /// message's, else the character's preferred one), online, and whether the pair is a couple (the row's tag).
+    private func recipientCandidates() -> [RecipientCandidate] {
+        pairs.all.map { rt in
+            let character = rt.channel.partnerIdentity.character
+            let theirs = Role(rawValue: character.rawValue)!
+            let outfit = ThinkOutfit.pick(published: rt.channel.partnerPresence?.outfit, lastMessage: rt.lastPartnerOutfit,
+                                          available: sprites.outfits(for: theirs), preferred: sprites.preferredOutfit(for: theirs))
+            return RecipientCandidate(id: rt.id, name: pairs.displayName(rt.id), character: character, outfit: outfit,
+                                      online: rt.channel.partnerOnline, couple: sender(for: rt.id)?.policy.mode == .couple)
+        }
+    }
+
+    /// Asks who gets `item`: `then` runs once, with the picked pair's id or nil (cancelled), and the 传话 `draft`
+    /// unless a compose opened meanwhile took it over (`openCompose`).
+    private func pickRecipient(_ item: SendItem, draft: String?, then: @escaping (_ id: String?, _ draft: String?) -> Void) {
+        // An older picker still open: cancelled. Its 传话 text moves to this one (Esc here gives it back to compose), so
+        // no deferred compose reopen fires and closes this picker.
+        let inherited = picker?.draft
+        picker?.draft = nil
+        picker?.model.cancel()
+        let cur = pairs.current?.id
+        let rows = RecipientPicker.rows(recipientCandidates(), current: cur, item: item)
+        let preselected = rows.firstIndex { $0.id == RecipientPicker.initialSelection(rows) } ?? -1
+        NSLog("[lulu] picker: %@, %ld rows, preselected %ld", item.logName, rows.count, preselected)
+        var window: RecipientPickerWindow?
+        let finish: (String?) -> Void = { [weak self] id in
+            if let self, let w = window, self.picker === w { self.picker = nil }
+            let draft = window?.draft
+            window?.close()
+            window = nil
+            then(id, draft)
+        }
+        let model = RecipientPickerModel(title: RecipientPicker.title(for: item), rows: rows, thumbs: outfitThumbs,
+                                         onPick: { finish($0) }, onCancel: { finish(nil) })
+        let w = RecipientPickerWindow(model: model, item: item)
+        w.draft = draft ?? inherited
+        window = w
+        picker = w
+        // Async: the compose panel that asked finishes closing first.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !model.finished else { return }
+            let center = NSScreen.main.map { NSRect(x: $0.frame.midX, y: $0.frame.midY, width: 1, height: 1) } ?? .zero
+            w.present(beside: self.pet?.spriteScreenRect ?? center)
+        }
+    }
+
+    /// An explicit send (compose, menu): with two pairs or more the picker asks who gets it; with one, exactly
+    /// today's send to the current pair. `draft` (传话 text): a cancelled picker reopens compose with it.
+    private func sendExplicit(_ item: SendItem, draft: String? = nil, make: @escaping (Role) -> Message) {
+        guard !isSolo else { return }
+        guard RecipientPicker.needsPicker(pairCount: pairs.all.count) else {
+            guard let role else { return }
+            send(make(role))
+            return
+        }
+        pickRecipient(item, draft: draft) { [weak self] id, draft in
+            guard let self else { return }
+            guard let id else {
+                NSLog("[lulu] picker: cancelled")
+                // Next turn: a cancel can come from inside another window's focus change (resignKey), which must
+                // finish before compose opens and takes the focus.
+                if let draft { DispatchQueue.main.async { [weak self] in self?.openCompose(draft: draft) } }
+                return
+            }
+            guard self.pairs.runtime(id) != nil, let role = self.myRole(in: id) else {
+                NSLog("[lulu] picker: the picked pair is gone, nothing sent")
+                return
+            }
+            self.send(make(role), to: id)
+        }
     }
 
     /// "去找TA 🏃" (compose panel / menu): a `visit` message, delivered like everything else (10 s cooldown).
-    private func goVisit() {
+    /// `explicit` (compose, menu, hooks): with 2+ pairs the picker asks whom to visit; automatic callers (demo,
+    /// `--autovisit`, `--auto-send visit`) pass false and visit the current pair.
+    private func goVisit(explicit: Bool = true) {
         guard let role, !isSolo else { return }
         if hide.isHidden {
             showPetAgain(reason: "go visit")
             return   // the pet first has to be back on screen; "去找TA" again from there
         }
         compose?.dismiss()
-        send(.visit(from: role))
+        guard explicit else {
+            send(.visit(from: role))
+            return
+        }
+        sendExplicit(.visit) { .visit(from: $0) }
     }
 
     private lazy var pendingAutoSendTs = options.autoSendTs
@@ -2981,7 +3556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             m.ts = ts
             pendingAutoSendTs = nil
         }
-        if kind == .visit { goVisit() } else { send(m) }
+        if kind == .visit { goVisit(explicit: false) } else { send(m) }
     }
 
     /// v0.11 一个人: double-click opens just the sticker grid; tapping one makes the own pet act it out (nothing is sent).
@@ -3007,18 +3582,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !hide.isHidden else { return }
         let m = Message.sticker(id, from: seat)
         let label = stickers.label(for: id)
-        let (item, _) = bubbleItem(for: m, fromChannel: false)
+        let (item, _) = bubbleItem(for: m, from: nil)
         var shown = item
         shown?.header = myName
         shown?.autoHide = 4
-        let e = visitEvent(for: m, bubble: shown, label: label, live: true, local: true)
+        let e = visitEvent(for: m, bubble: shown, label: label, live: true, local: true, from: nil)
         NSLog("[lulu] solo sticker: %@ on the own pet (nothing sent)", id)
         showOnHomePet(e)
     }
 
-    private func openCompose(tab: ComposeWindow.Tab = .compose) {
+    /// `draft`: the text the 传话 field starts with (a text send whose picker was cancelled).
+    private func openCompose(tab: ComposeWindow.Tab = .compose, draft: String = "") {
         if isSolo { openSoloCompose(tab: tab); return }
         guard let role, let pet else { return }
+        var draft = draft
+        if let p = picker {   // ⌃⌥M / double-click / Dock while a picker asks: it is cancelled, its 传话 text moves here
+            draft = RecipientPicker.composeDraft(requested: draft, pickerDraft: p.draft)
+            p.draft = nil
+            p.model.cancel()
+        }
         noteActivity("compose")
         compose?.dismiss()
         notice.dismiss()
@@ -3037,7 +3619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                              unsent: { [weak self] in self?.unsentIds ?? [] },
                                              helper: { [weak self] in self?.unsentHelper },
                                              onResend: { [weak self] id in self?.resendUnsent(id) }), tab: tab,
-                              policy: contentPolicy, tools: tools.panel, weather: composeWeatherCard(), stickerPrefs: stickerPrefs)
+                              policy: contentPolicy, tools: tools.panel, weather: composeWeatherCard(), stickerPrefs: stickerPrefs,
+                              draft: draft)
         c.onOpenSettings = { [weak self] in self?.openSettings() }
         c.onOpenToolsSettings = { [weak self] in self?.tools.onOpenSettings?() }
         c.onOpenStickerSettings = { [weak self] in self?.openStickerSettings() }
@@ -3045,18 +3628,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self?.unseenAway != nil { NSLog("[lulu] history tab: \"你不在的时候\" batch seen") }
             self?.unseenAway = nil
         }
-        c.onSendText = { [weak self] text in self?.send(.text(text, from: role)) }
-        c.onSendSticker = { [weak self] id in self?.send(.sticker(id, from: role, label: self?.stickers.label(for: id))) }
+        c.onSendText = { [weak self] text in self?.composeSendText(text) }
+        c.onSendSticker = { [weak self] id in self?.composeSendSticker(id) }
         c.onSendChatText = { [weak self] text in self?.sendFromChat(.text(text, from: role)) }
         c.onSendChatSticker = { [weak self] id in self?.sendFromChat(.sticker(id, from: role, label: self?.stickers.label(for: id))) }
         c.onSendChatHeart = { [weak self] in self?.sendFromChat(.poke(from: role)) }
         c.onGoVisit = { [weak self] in self?.goVisit() }
         c.onPeek = { [weak self] in self?.peekAtPartner() }   // v0.14.3
         c.onSendHeart = { [weak self] in self?.sendHeart() }
-        c.onSendRemind = { [weak self] kind in
-            guard let self, let role = self.role else { return }
-            self.send(.remind(kind, from: role))
-        }
+        c.onSendRemind = { [weak self] kind in self?.sendRemind(kind) }
         compose = c
         // Keep clear of an open bubble so the message being answered stays readable.
         var anchor = pet.spriteScreenRect
@@ -3076,9 +3656,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings.show()
             return
         }
-        var warning: String?
-        if case .misconfigured(let reason)? = connection { warning = reason }
-        let prefs = SettingsWindow.Prefs(
+        let w = SettingsWindow(initial: config ?? store.load(), defaultRole: options.role ?? .lulu, warning: settingsWarning, prefs: settingsPrefs())
+        w.onSave = { [weak self] cfg in self?.saveGeneral(cfg) }
+        settings = w
+        settingsBuiltFor = (pairs.current?.id, pairs.state.items.count)
+        w.show()
+    }
+
+    private func settingsPrefs() -> SettingsWindow.Prefs {
+        let pairCount = pairs.state.items.count
+        return SettingsWindow.Prefs(
             shortcuts: storedShortcuts,
             autoHideFullscreen: store.autoHideInFullscreen,
             alwaysOnTopFullscreen: store.alwaysOnTopFullscreen,
@@ -3114,16 +3701,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             group: groups.settings,
             openFeedback: { [weak self] in self?.openFeedback() },   // v0.29
             openWardrobe: { [weak self] in self?.openWardrobe() },   // v0.30 造型衣橱
-            deleteHostedData: (config ?? store.load())?.isHosted == true && config?.effectiveMode != .solo
-                ? { [weak self] in self?.deleteHostedData() } : nil)
-        let w = SettingsWindow(initial: config ?? store.load(), defaultRole: options.role ?? .lulu, warning: warning, prefs: prefs)
-        w.onSave = { [weak self] cfg in
-            guard let self else { return }
-            self.store.save(cfg)
-            self.apply(cfg)
+            // With two or more pairs the 「配对」 page's 解除 covers it (and promotes the next pair).
+            deleteHostedData: (config ?? store.load())?.isHosted == true && config?.effectiveMode != .solo && pairCount < 2
+                ? { [weak self] in self?.deleteHostedData() } : nil,
+            pairs: pairsModel,
+            soloAllowed: pairCount <= 1,
+            setCharacter: pairCount == 0 ? nil : { [weak self] c in self?.setProfileCharacter(c) ?? false })
+    }
+
+    private var settingsWarning: String? {
+        if case .misconfigured(let reason)? = connection { return reason }
+        return nil
+    }
+
+    /// Multi-pair: the open Settings window follows the current pair and the number of pairs. Its 通用 page edits the
+    /// current pair, so another current pair (switched, removed, or the first one added) starts it again from that
+    /// pair; crossing two pairs changes 一个人 and 删除中转数据. A change the 通用 page made itself (一个人 → no pair)
+    /// leaves it alone.
+    private func refreshSettingsForPairs() {
+        guard let w = settings, w.isVisible, let built = settingsBuiltFor else { return }
+        let now = (current: pairs.current?.id, count: pairs.state.items.count)
+        settingsBuiltFor = now
+        let otherPair = now.current != nil && now.current != built.current
+        guard otherPair || (built.count >= 2) != (now.count >= 2) else { return }
+        // Not inside the button / picker action that got here: the window's content is replaced.
+        DispatchQueue.main.async { [weak self, weak w] in
+            guard let self, let w, w.isVisible, self.settings === w else { return }
+            w.reload(initial: self.config ?? self.store.load(), warning: self.settingsWarning, prefs: self.settingsPrefs())
         }
-        settings = w
-        w.show()
     }
 
     // MARK: v0.7 size (menu 大小 / resize handle)
@@ -3392,6 +3997,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hidden {
             compose?.dismiss()
             let waiting = visits.resetKeepingBubbles()
+            tripPair = nil   // the pet is home again
             moveTripMessagesToAwayBatch()
             waiting.forEach(bubble.enqueue)
             bubble.suspend()
@@ -3421,7 +4027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// "你不在的时候…": the visitor runs in with a summary card, the queued bubbles follow (at most 3;
     /// more collapse into the card, whose「看看」opens the history).
     private func playAwayMoment() {
-        guard !hide.isHidden, !dndOn, !holdingForFocus, let role, !awayMessages.isEmpty else { return }
+        guard !hide.isHidden, !dndOn, !holdingForFocus, role != nil, !awayMessages.isEmpty else { return }
         let batch = awayMessages
         awayMessages = []
         let sincerity = awayBatchIsDND   // v0.8: 勿扰 ended → 诚意清单
@@ -3429,17 +4035,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let focusBatch = awayBatchIsFocus && !sincerity   // v0.10: our focus round ended
         awayBatchIsFocus = false
         statusMenu.setUnseen(0)
-        guard let summary = AwaySummary.build(batch.map(\.message), me: role, stickerLabel: stickers.label(for:)) else { return }
+        // `me: nil`: every message here is a partner's; in a friend pair my seat may be the other pair's partner seat.
+        guard let summary = AwaySummary.build(batch.map(\.message), me: nil, stickerLabel: stickers.label(for:)) else { return }
         unseenAway = summary
         unseenAwayTitle = sincerity ? "🔕 你勿扰的时候" : focusBatch ? "🍅 你专注的时候" : "🍊 你不在的时候"
         let followers = batch.filter { $0.message.kind == .text || $0.message.kind == .sticker }
         let collapse = followers.count > 3
         let absorbed = batch.filter { collapse || !($0.message.kind == .text || $0.message.kind == .sticker) }
-        let card = BubbleItem(header: sincerity ? DND.cardTitle(count: batch.count) : focusBatch ? Visits.focusCardTitle : AwaySummary.title,
+        let card = BubbleItem(header: sincerity ? DND.cardTitle(count: batch.count) : focusBatch ? Visits.focusCardTitle
+                                  : AwaySummary.title(senders: awaySenders(batch)),
                               content: .card(lines: sincerity ? summary.sincerityLines : summary.lines,
                                              preview: collapse ? summary.latestText : nil, button: "看看"),
                               message: nil,
-                              alsoRead: absorbed.filter(\.fromChannel).map(\.message),
+                              alsoRead: Self.readable(absorbed),
                               action: { [weak self] in self?.openCompose(tab: .history) })
         NSLog("[lulu] away moment%@: %ld message(s): %@; %@", sincerity ? " (诚意清单)" : "", batch.count,
               (sincerity ? summary.sincerityLines : summary.lines).joined(separator: " / "),
@@ -3447,35 +4055,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         noteActivity("away moment")
         sound.beginAwayOnly()   // only the card's sound, not one per replayed message
         visits.partner(.init(kind: .visit, bubble: card, move: Visits.coupleMove(for: .visit, text: nil, label: nil), live: true,
-                             reaction: reactions.reaction(kind: .visit, stickerId: nil)))
+                             reaction: reactions.reaction(kind: .visit, stickerId: nil), sender: sender(for: nil)))
         if !collapse {
-            for f in followers { receive(f.message, live: false, fromChannel: f.fromChannel) }
+            for f in followers { receive(f.message, live: false, from: f.pair) }
         }
+    }
+
+    /// The names for the away card's header: none while every message is the current pair's, else each pair's name in
+    /// arrival order.
+    private func awaySenders(_ batch: [(message: Message, pair: PairSource)]) -> [String] {
+        let current = pairs.current?.id
+        guard batch.contains(where: { $0.pair != nil && $0.pair != current }) else { return [] }
+        var seen = Set<String>()
+        return batch.compactMap(\.pair).filter { seen.insert($0).inserted && pairs.runtime($0) != nil }.map(pairs.displayName)
+    }
+
+    /// The messages a card stands for that can be marked read, with their pairs.
+    private static func readable(_ batch: [(message: Message, pair: PairSource)]) -> [(Message, String)] {
+        batch.compactMap { m in m.pair.map { (m.message, $0) } }
     }
 
     /// v0.6 "在TA那边的时候，TA说：": what the partner sent while our pet was at theirs, shown on the home pet
     /// once it is back (the card, then at most 3 text / sticker bubbles; more collapse into the card).
     private func playTripCard() {
-        guard !hide.isHidden, !dndOn, let role, !tripMessages.isEmpty else { return }
+        guard !hide.isHidden, !dndOn, role != nil, !tripMessages.isEmpty else { return }
         let batch = tripMessages
         tripMessages = []
         // Single custom reply that arrived while our pet was returning: show it directly on the home pet
         // instead of wrapping it inside a generic summary card.
         if batch.count == 1, batch[0].message.kind == .text, batch[0].message.replyTo != nil,
-           let item = bubbleItem(for: batch[0].message, fromChannel: batch[0].fromChannel).0 {
+           let item = bubbleItem(for: batch[0].message, from: batch[0].pair).0 {
             noteActivity("trip reply")
             bubble.enqueueAtHome(item)
             petMoved()
             return
         }
-        guard let summary = AwaySummary.build(batch.map(\.message), me: role, stickerLabel: stickers.label(for:)) else { return }
+        guard let summary = AwaySummary.build(batch.map(\.message), me: nil, stickerLabel: stickers.label(for:)) else { return }
         let followers = batch.filter { $0.message.kind == .text || $0.message.kind == .sticker }
         let collapse = followers.count > 3
         let absorbed = batch.filter { collapse || !($0.message.kind == .text || $0.message.kind == .sticker) }
         let card = BubbleItem(header: Visits.tripCardTitle,
                               content: .card(lines: summary.lines, preview: collapse ? summary.latestText : nil, button: "看看"),
                               message: nil,
-                              alsoRead: absorbed.filter(\.fromChannel).map(\.message),
+                              alsoRead: Self.readable(absorbed),
                               action: { [weak self] in self?.openCompose(tab: .history) })
         NSLog("[lulu] trip card: %ld message(s): %@; %@", batch.count, summary.lines.joined(separator: " / "),
               collapse ? "\(followers.count) bubbles collapsed into the card" : "\(followers.count) bubble(s) follow")
@@ -3483,7 +4105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sound.beginAwayOnly()   // only the card's sound, not one per replayed message
         bubble.enqueue(card)
         if !collapse {
-            for f in followers { if let item = bubbleItem(for: f.message, fromChannel: f.fromChannel).0 { bubble.enqueue(item) } }
+            for f in followers { if let item = bubbleItem(for: f.message, from: f.pair).0 { bubble.enqueue(item) } }
         }
         petMoved()
     }
@@ -3548,7 +4170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         housekeeping.setNeedsArm()   // 勿扰 end; fidgets (none in the quiet pose)
         let on = dndOn
         statusMenu.setDND(dnd)
-        channel?.dnd = dnd.status(now: wallClock)
+        let status = dnd.status(now: wallClock)
+        pairs.forEachChannel { $0.dnd = status }
         pet?.setMoodSign(on ? dnd.mood.sign : nil)
         applyRestPose()
         statusMenu.setUnseen(awayMessages.count)
@@ -3575,9 +4198,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Battery-aware timings (`PowerProfile`); `--presence-fast` keeps its test timings.
     private func applyPower() {
         let p = PowerProfile.current(onBattery: power.onBattery)
-        if let channel, !options.presenceFast {
-            channel.heartbeatInterval = p.heartbeat
-            channel.presencePollInterval = p.presencePoll
+        if !options.presenceFast {
+            pairs.forEachChannel {
+                $0.heartbeatInterval = p.heartbeat
+                $0.presencePollInterval = p.presencePoll
+            }
         }
         pet?.hoverInterval = p.hoverInterval
         fullscreenWatcher.pollInterval = p.fullscreenPoll
@@ -3606,7 +4231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     var m = samples[i % samples.count]
                     m.id = UUID().uuidString
                     m.ts = nowMs()
-                    self?.receive(m, live: true, fromChannel: false)
+                    self?.receive(m, live: true, from: nil)
                 }
             }
         }
@@ -3744,7 +4369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for t in options.demoSend {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
                 NSLog("[lulu] demo: 发送爱心")
-                self?.sendHeart()
+                self?.sendHeart(explicit: false)
             }
         }
     }
@@ -3818,7 +4443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func runAutotest() {
         guard let role else { return }
-        sendHeart()
+        sendHeart(explicit: false)
         send(.text("自动测试 你好", from: role))
         send(.sticker("hug", from: role))
     }
@@ -3845,7 +4470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         m.outfit = options.demoVisitOutfit
         NSLog("[lulu] demo: partner %@ %@ (%@)", kind.rawValue, m.stickerId ?? "", from.rawValue)
-        receive(m, live: true, fromChannel: false)
+        receive(m, live: true, from: nil)
         if options.demoMerge { demoMergeWhenStaying() }
     }
 
@@ -3871,11 +4496,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let from = role.partner
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             if text {
-                self?.receive(Message(from: from, kind: .text, text: "今天也好想你呀～下班早点回家，一起吃火锅好不好？🍲", ts: nowMs()), live: true, fromChannel: false)
+                self?.receive(Message(from: from, kind: .text, text: "今天也好想你呀～下班早点回家，一起吃火锅好不好？🍲", ts: nowMs()), live: true, from: nil)
             }
             if let id = self?.stickers.stickers.first?.id {
-                self?.receive(Message(from: from, kind: .sticker, stickerId: id, ts: nowMs()), live: true, fromChannel: false)
+                self?.receive(Message(from: from, kind: .sticker, stickerId: id, ts: nowMs()), live: true, from: nil)
             }
         }
+    }
+}
+
+// MARK: Multi-pair test hooks (`PairHooks`, --demo-hooks --pair-control F): the same paths the windows and menus use.
+
+extension AppDelegate: PairHooksHost {
+    var hookPairs: PairsController { pairs }
+    var hookProfileCharacter: PetCharacter { store.profileCharacter ?? config?.myCharacter ?? PetCharacter(options.role ?? .lulu) }
+
+    func hookAdd(_ cfg: AppConfig, alias: String?) -> PairsError? {   // the 添加配对 window's onFinish
+        if case .failure(let e) = addPair(cfg, alias: alias) { return e }
+        return nil
+    }
+
+    func hookSetAlias(_ alias: String?, for id: String) { setPairAlias(alias, for: id) }
+
+    func hookRemove(_ id: String, wipe: Bool, relay: Bool) {   // the 解除 dialog's answer
+        performPairRemoval(id, wipeLocal: wipe, relay: relay, interactive: false)
+    }
+
+    func hookSend(_ make: (Role) -> Message) -> Bool {
+        guard let role, pet != nil, !isSolo else { return false }
+        send(make(role))
+        return true
+    }
+
+    func hookSendTo(pair: String, _ make: (Role) -> Message) -> Bool {
+        guard let role = myRole(in: pair), pet != nil, !isSolo else { return false }
+        send(make(role), to: pair)
+        return true
+    }
+
+    func hookExplicit(_ send: ExplicitSend) -> Bool {
+        guard role != nil, pet != nil, !isSolo else { return false }
+        switch send {
+        case .text(let t): composeSendText(t)
+        case .sticker(let id): composeSendSticker(id)
+        case .heart: sendHeart()
+        case .remind(let k): sendRemind(k)
+        case .visit: goVisit()
+        }
+        return true
+    }
+
+    var hookPicker: RecipientPickerWindow? { picker }
+
+    func hookComposeShortcut() { composeShortcut() }
+
+    func hookReply(pair: String?, text: String) -> Bool {
+        guard let item = bubble.queuedItems.last(where: { $0.message != nil && $0.pair != nil && (pair == nil || $0.pair == pair) }) else { return false }
+        sendBubbleReply(text, to: item)
+        return true
+    }
+
+    func hookAck() -> Int {
+        var n = 0
+        while bubble.isShowingSomething, n < 100 {
+            bubble.dismissCurrent()
+            n += 1
+        }
+        return n
+    }
+
+    func hookWelcomeSolo(_ cfg: AppConfig) -> Bool {
+        guard let w = welcome, let finish = w.onFinish else { return false }
+        finish(cfg, nil)
+        w.close()
+        return true
+    }
+
+    func hookEyedropDone() {
+        eyedrops.markDone(EyeDrops.slotId(day: EyeDrops.dayKey(nowMs(), tz: .current), time: "08:00"))
+    }
+
+    func hookStateExtras(index: (String?) -> Int?) -> [String: Any] {
+        let eyedropsTarget: String
+        if let t = eyedrops.syncTarget {
+            eyedropsTarget = pairs.primary.map { EyeDropsController.syncKey(for: $0.entry.config) == t } == true ? "primary" : "other"
+        } else {
+            eyedropsTarget = "none"
+        }
+        // nil visitorPair = the current pair's visitor
+        let visitorPair: Any = visits.visitorState == .absent ? NSNull() : index(visits.visitorPair ?? pairs.current?.id) ?? NSNull()
+        let rows = (hookPairsSubmenu?.items ?? []).filter { $0.representedObject is String }.map { ($0.state == .on ? "✓ " : "") + $0.title }
+        return [
+            "launch": !pairs.state.items.isEmpty ? "paired" : soloConfig != nil ? "solo" : "welcome",
+            "character": hookProfileCharacter.rawValue,
+            "menuRows": rows,
+            "configMatchesPrimary": pairs.primary.map { store.load() == $0.entry.config } ?? false,
+            "eyedropsTarget": eyedropsTarget,
+            "home": visits.homeState.rawValue,
+            "visitor": visits.visitorState.rawValue,
+            "tripPair": index(tripPair) ?? NSNull(),
+            "bubbles": bubble.queuedItems.map { ["pair": index($0.pair) ?? NSNull(), "header": $0.header] as [String: Any] },
+            "outfit": outfit ?? NSNull(),
+            "visitorPair": visitorPair,
+            "compose": ["open": compose?.isVisible == true, "draft": compose?.isVisible == true ? compose?.draft ?? "" : ""],
+        ]
+    }
+
+    func hookOpenSettingsPairs() -> NSWindow? {
+        settings?.close()
+        settings = nil
+        SettingsWindow.demoPairsPage = true
+        openSettings()
+        SettingsWindow.demoPairsPage = false
+        return settings
+    }
+
+    /// The 和谁玩 submenu while it is shown (two pairs or more).
+    var hookPairsSubmenu: NSMenu? { statusMenu.menu.items.first { $0.title == "和谁玩" && !$0.isHidden }?.submenu }
+
+    var hookMenuAnchor: NSPoint {
+        guard let r = pet?.spriteScreenRect else { return NSPoint(x: 200, y: 600) }
+        return NSPoint(x: r.minX - 260, y: r.maxY + 320)
     }
 }

@@ -813,17 +813,41 @@ function togglePetVisible() {
   rebuildTrayMenu();
 }
 
+// 渲染进程报上来的配对列表（和谁玩）：跨 IPC，逐项校验。最多 5 个；id 只认路由 id（小写字母数字 8-40 位），
+// 名字截 20 字，未读 0-99；渲染进程内存兜底的 "primary" 不合格，直接丢（那时只有 1 个配对，本来也不显示菜单）。
+function cleanTrayPairs(x) {
+  if (!Array.isArray(x)) return null;
+  const out = [];
+  for (const p of x) {
+    if (out.length >= 5) break;
+    if (!p || typeof p !== "object" || typeof p.id !== "string" || !/^[a-z0-9]{8,40}$/.test(p.id) || typeof p.name !== "string") continue;
+    const n = Math.trunc(Number(p.unread));
+    out.push({ id: p.id, name: p.name.slice(0, 20), online: p.online === true || p.online === 1, unread: Number.isFinite(n) ? Math.max(0, Math.min(99, n)) : 0, current: !!p.current });
+  }
+  return out;
+}
+
 // Windows 系统托盘菜单 🍊 的内容。一个人用（没有配对，渲染进程报 solo）时不放传话 / 去找 TA / 偷看 TA，
 // 「打开完整面板」照样有（面板自己只显示客厅 / 小工具 / 设置）。
 function trayTemplate() {
   const profileTag = cli.profile && cli.profile !== "default" ? ` [${cli.profile}]` : "";
   const solo = lastTrayInfo.solo === true;
+  const pairs = lastTrayInfo.pairs || [];
   const statusLabel = lastTrayInfo.partnerLine && !solo
     ? `${lastTrayInfo.partnerLine}`
     : `噜噜桌宠${profileTag}`;
 
   return [
     { label: statusLabel, enabled: false },
+    ...(pairs.length >= 2 && !solo ? [{
+      label: "👥 和谁玩",
+      submenu: pairs.map((p) => ({
+        label: `${p.name}${p.online ? " ●" : ""}${p.unread ? `（${p.unread}）` : ""}`,
+        type: "radio",
+        checked: p.current,
+        click: () => sendToRenderer("setPair", { id: p.id }),
+      })).concat({ type: "separator" }, { label: "添加配对…", click: () => sendToRenderer("openPanel", { tab: "settings" }) }),
+    }] : []),
     { type: "separator" },
     {
       label: (isPetHiddenByTray ? "显示桌宠" : "隐藏桌宠") + hotkeyHint("L"),
@@ -1269,7 +1293,7 @@ ipcMain.on("desktop:setLoungeBadge", (event, n) => {
 });
 
 ipcMain.on("desktop:updateTray", (_event, info = {}) => {
-  lastTrayInfo = { ...lastTrayInfo, ...info, solo: info?.solo === true };
+  lastTrayInfo = { ...lastTrayInfo, ...info, solo: info?.solo === true, pairs: cleanTrayPairs(info?.pairs) };
   rebuildTrayMenu();
 });
 
@@ -1422,4 +1446,4 @@ app.on("window-all-closed", () => {
 });
 
 // 测试用（web/tests/windows-solo.test.mjs、linux-desktop.test.mjs）：托盘菜单的内容、开机自启
-module.exports = { trayTemplate, applyAutoLaunch, feedbackMenuItem, wardrobeMenuItem };
+module.exports = { trayTemplate, cleanTrayPairs, applyAutoLaunch, feedbackMenuItem, wardrobeMenuItem };

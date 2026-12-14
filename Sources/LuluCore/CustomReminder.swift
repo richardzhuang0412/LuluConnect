@@ -509,6 +509,15 @@ public struct CustomRemindersSyncState: Codable, Equatable, Sendable {
         pendingOcc = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .pendingOcc)) ?? [:]
     }
 
+    /// The same list synced to another room: occurrence writes meant for the old one are dropped; tombstones and items
+    /// from newer clients stay, so the next refresh merges and uploads the whole list there.
+    public func retargeted(to key: String?) -> CustomRemindersSyncState {
+        var s = self
+        s.target = key
+        s.pendingOcc = [:]
+        return s
+    }
+
     /// The local copy as wire items: live reminders + tombstones + unknown.
     public func items(_ live: [CustomReminder]) -> [String: CustomReminderRules.Item] {
         var out: [String: CustomReminderRules.Item] = [:]

@@ -19,6 +19,14 @@
 //   sealBatch(raw)          → the batch the store accepts: every id replaced by SHA-256 (namespaced, 16 bytes)
 //   StatsStore              SQLite (node:sqlite or a Durable Object's ctx.storage.sql): ingest / day / days / purge
 //   tokenMatches(a, b)      constant-time bearer-token check of GET /_relay/stats
+//
+// Per-source volume (v0.30.3): a "source" = one client label in one room (≈ one device: a pair has two seats, and the
+// two devices of a pair almost never run the same version). Its daily request + frame count and what it mostly does are
+// kept as HMAC(daily salt, SHA-256("s:" room|client)) — the same daily salt as rooms and devices, deleted two days later,
+// so a source cannot be followed from one day to the next. What leaves the store: a per-day summary (how many sources,
+// median, p90, a histogram) and the top SOURCES_TOP by volume with their client label, main operations and the first 8
+// hex digits of that day's hash (never a room id, a device id or an IP). Once a day's salt is gone only the summary
+// stays, without the hashes.
 
 /** Stats days are Asia/Shanghai days (fixed UTC+8: China has no DST). */
 export const TZ = "Asia/Shanghai";
@@ -37,6 +45,11 @@ export const SOCKET_FLUSH_CHARS = 2_000;
 /** Bounds (a flood of strange User-Agents or ids must not grow memory or rows without limit). */
 const MAX_KEYS_PER_HOUR = 2_000;
 const MAX_IDS_PER_DAY = 100_000;
+/** Per-source counters: at most this many sources per day per collector / per ingest, kinds per source. */
+const MAX_SOURCES_PER_DAY = 20_000;
+const MAX_KINDS_PER_SOURCE = 24;
+/** How many of the busiest sources a day's summary lists. */
+export const SOURCES_TOP = 10;
 const MAX_LABEL = 40;
 
 export const STATS_PATH = "/_relay/stats";
@@ -152,11 +165,13 @@ export function kindOf(transport, method, segs = [], root = "pairs") {
   return `${transport}.w.${sec}`;
 }
 
-/** Status class: "2xx" (101 counts as success), "3xx", "4xx", "429", "429room" / "429writes" (the room's request /
- * write bucket, core/relay.js THROTTLE_HEADER), "429memo" (repeated by the Worker without waking the object), "5xx". */
-export function statusClass(status, throttle = null, memo = false) {
+/** Status class: "2xx" (101 counts as success), "2xxedge" (v0.30.3: a ≤ 0.25 client's tools read answered from the
+ * Worker's edge cache, worker/src/edge-cache.js, without the Durable Object), "3xx", "4xx", "429", "429room" /
+ * "429writes" (the room's request / write bucket, core/relay.js THROTTLE_HEADER), "429memo" (repeated by the Worker
+ * without waking the object), "5xx". */
+export function statusClass(status, throttle = null, memo = false, edge = false) {
   if (status === 429) return memo ? "429memo" : throttle === "room" || throttle === "writes" ? `429${throttle}` : "429";
-  if (status === 101 || (status >= 200 && status < 300)) return "2xx";
+  if (status === 101 || (status >= 200 && status < 300)) return edge ? "2xxedge" : "2xx";
   if (status >= 300 && status < 400) return "3xx";
   if (status >= 400 && status < 500) return "4xx";
   return "5xx";
@@ -187,16 +202,20 @@ const SOCKET_ROUTE = /^\/(pairs|groups)\/([^/]+)\/ws$/;
 
 /**
  * What an HTTP request to the relay is, for the statistics (Worker and Node server alike): {section, client, kind,
- * room, device}. Reads the body only of a presence write, and of that only `device`.
+ * room, device, source}. Reads the body only of a presence write, and of that only `device`. `source` = the room the
+ * request is about, for the per-source volume (also on a preflight, which has no `room`).
  */
 export async function describeRequest(request, url = new URL(request.url)) {
   const client = clientOfRequest(request.headers, url);
   const method = request.method.toUpperCase();
-  const base = { section: "-", client, room: null, device: null };
-  if (method === "OPTIONS") return { ...base, kind: "preflight" };
+  const base = { section: "-", client, room: null, device: null, source: null };
+  if (method === "OPTIONS") {
+    const r = restRoute(url.pathname), w = SOCKET_ROUTE.exec(url.pathname);
+    return { ...base, kind: "preflight", source: r ? `${r.root}/${r.id}` : w ? `${w[1]}/${w[2]}` : null };
+  }
   if (url.pathname === "/" || url.pathname === "/_relay/health") return { ...base, kind: "health" };
   const ws = SOCKET_ROUTE.exec(url.pathname);
-  if (ws) return { ...base, section: ws[1], kind: "ws.open", room: `${ws[1]}/${ws[2]}` };
+  if (ws) return { ...base, section: ws[1], kind: "ws.open", room: `${ws[1]}/${ws[2]}`, source: `${ws[1]}/${ws[2]}` };
   const r = restRoute(url.pathname);
   if (!r) return { ...base, kind: "invalid" };
   const sse = method === "GET" && (request.headers.get("accept") ?? "").includes("text/event-stream");
@@ -204,17 +223,22 @@ export async function describeRequest(request, url = new URL(request.url)) {
   if (isPresenceWrite(method, r.segs)) {
     try { device = deviceOf(await request.clone().text()); } catch { device = null; }
   }
-  return { ...base, section: r.root, kind: kindOf(sse ? "sse" : "rest", method, r.segs, r.root), room: `${r.root}/${r.id}`, device };
+  const room = `${r.root}/${r.id}`;
+  return { ...base, section: r.root, kind: kindOf(sse ? "sse" : "rest", method, r.segs, r.root), room, device, source: room };
 }
 
-/** Counts a described request once its answer is known. Rooms only when the relay knew the id; devices on success. */
-export function recordRequest(collector, d, status, { throttle = null, memo = false, country = null, at } = {}) {
+/**
+ * Counts a described request once its answer is known. Rooms only when the relay knew the id; devices on success;
+ * sources (per-source volume) unless the id was unknown (404: scanners must not make a source per guess).
+ */
+export function recordRequest(collector, d, status, { throttle = null, memo = false, edge = false, country = null, at } = {}) {
   if (!collector || !d) return;
-  const cls = statusClass(status, throttle, memo);
+  const cls = statusClass(status, throttle, memo, edge);
   collector.add({
     section: d.section, client: d.client, kind: d.kind, status: cls, country, at,
     room: status !== 404 && status < 500 ? d.room : null,
     device: cls === "2xx" ? d.device : null,
+    source: status !== 404 ? d.source ?? d.room ?? null : null,
   });
 }
 
@@ -239,14 +263,16 @@ export class StatsCollector {
     this.hours = new Map();  // "day|hour" → {x: {}, cc: {}}
     this.rooms = new Map();  // day → Map(roomKey → section)
     this.devices = new Map();   // day → Map(device → client)
+    this.sources = new Map();   // day → Map("<room>|<client>" → {c: client, n, k: {kind: n}})
     this.events = 0;
     this.since = null;
   }
   /**
    * One request / socket open: {section: "pairs"|"groups"|"-", client, kind, status (class), country?, room?, device?}.
-   * `room` = "<pairs|groups>/<id>", `device` = presence `device`: both stay in memory until sealBatch hashes them.
+   * `room` = "<pairs|groups>/<id>", `device` = presence `device`, `source` = the room for the per-source volume: all
+   * stay in memory until sealBatch hashes them.
    */
-  add({ section = "-", client = "other", kind, status, country = null, room = null, device = null, at = this.now() }) {
+  add({ section = "-", client = "other", kind, status, country = null, room = null, device = null, source = null, at = this.now() }) {
     const { day, hour } = dayHour(at);
     const hk = `${day}|${hour}`;
     let h = this.hours.get(hk);
@@ -258,6 +284,7 @@ export class StatsCollector {
     if (country) bump(h.cc, /^[A-Z]{2}$/.test(country) ? country : "XX");
     if (room) this.noteId(this.rooms, day, "r", room, section);
     if (device) this.noteId(this.devices, day, "d", device, clean(client));
+    if (source) noteSource(this.sources, day, source, clean(client), clean(kind), 1);
     this.events++;
     this.since ??= at;
   }
@@ -280,6 +307,7 @@ export class StatsCollector {
       hours: [...this.hours].map(([hk, h]) => { const [day, hour] = hk.split("|"); return { day, hour: Number(hour), x: h.x, cc: h.cc }; }),
       rooms: Object.fromEntries([...this.rooms].map(([d, m]) => [d, [...m]])),
       devices: Object.fromEntries([...this.devices].map(([d, m]) => [d, [...m]])),
+      sources: sourcesOut(this.sources),
     };
     // Remember what was sent today (a room seen on every request is hashed and sent once per isolate per day).
     const today = dayOf(this.now());
@@ -296,6 +324,23 @@ export class StatsCollector {
     return batch;
   }
 }
+
+/** Counts `n` of `kind` for the source "<room>|<client>" of `day` (bounded: a flood of rooms drops new sources). */
+function noteSource(map, day, room, client, kind, n) {
+  let m = map.get(day);
+  if (!m) { m = new Map(); map.set(day, m); }
+  const id = `${room}|${client}`;
+  let e = m.get(id);
+  if (!e) {
+    if (m.size >= MAX_SOURCES_PER_DAY) return;
+    e = { c: client, n: 0, k: {} };
+    m.set(id, e);
+  }
+  e.n += n;
+  if (kind in e.k || Object.keys(e.k).length < MAX_KINDS_PER_SOURCE) bump(e.k, kind, n);
+}
+/** day → Map(id → {c, n, k}) → the raw batch's {day: [[id, client, n, {kind: n}], …]}. */
+const sourcesOut = (map) => Object.fromEntries([...map].map(([d, m]) => [d, [...m].map(([id, e]) => [id, e.c, e.n, e.k])]));
 
 /**
  * A socket frame, counted in the socket's own state (`state.st`, kept in the Durable Object's attachment across
@@ -320,6 +365,7 @@ export function socketBatch(state) {
   const room = `${state.root}/${state.id}`;
   const hours = [];
   const days = new Set();
+  const sources = new Map();
   for (const [hk, h] of Object.entries(st.h)) {
     const [day, hour] = hk.split("|");
     days.add(day);
@@ -328,6 +374,7 @@ export function socketBatch(state) {
     for (const [k, v] of Object.entries(h)) {
       const [kind, status] = k.split("|");
       x[`${section}|${st.c}|${kind}|${status}`] = v;
+      noteSource(sources, day, room, st.c, kind, v);
       n += v;
     }
     hours.push({ day, hour: Number(hour), x, cc: st.cc ? { [st.cc]: n } : {} });
@@ -336,6 +383,7 @@ export function socketBatch(state) {
     v: 1, hours,
     rooms: Object.fromEntries([...days].map((d) => [d, [[room, section]]])),
     devices: Object.fromEntries([...days].map((d) => [d, st.d.map((dev) => [dev, st.c])])),
+    sources: sourcesOut(sources),
   };
   st.h = {};
   st.d = [];
@@ -362,7 +410,11 @@ export async function sealBatch(raw) {
     }
     return out;
   };
-  return { v: 1, hours: raw.hours ?? [], rooms: await seal(raw.rooms, "r"), devices: await seal(raw.devices, "d") };
+  const sources = {};
+  for (const [day, list] of Object.entries(raw.sources ?? {})) {
+    sources[day] = await Promise.all(list.map(async ([id, label, n, k]) => [await prehash("s", id), label, n, k]));
+  }
+  return { v: 1, hours: raw.hours ?? [], rooms: await seal(raw.rooms, "r"), devices: await seal(raw.devices, "d"), sources };
 }
 
 /** Constant-time comparison of a presented bearer token with the configured one (both hashed first). */
@@ -387,8 +439,12 @@ export const STATS_SCHEMA = [
   // HMAC(salt, prehash) of every room ('r', label = pairs | groups) and device ('d', label = client) seen that day
   `CREATE TABLE IF NOT EXISTS stats_seen (day TEXT NOT NULL, kind TEXT NOT NULL, h TEXT NOT NULL, label TEXT NOT NULL,
      PRIMARY KEY (day, kind, h, label)) WITHOUT ROWID`,
-  // the distinct counts of a day whose hashes are gone (JSON of distinctOf())
+  // the distinct counts of a day whose hashes are gone (JSON of distinctOf(), plus `sources`: sourcesSummary without hashes)
   `CREATE TABLE IF NOT EXISTS stats_days (day TEXT PRIMARY KEY, distinct_json TEXT NOT NULL) WITHOUT ROWID`,
+  // v0.30.3 per-source volume: HMAC(salt, SHA-256("s:" room|client)) → client label, requests + frames, {kind: n};
+  // deleted with the day's salt (only the summary stays, in stats_days)
+  `CREATE TABLE IF NOT EXISTS stats_src (day TEXT NOT NULL, h TEXT NOT NULL, label TEXT NOT NULL, n INTEGER NOT NULL,
+     k TEXT NOT NULL, PRIMARY KEY (day, h)) WITHOUT ROWID`,
 ];
 
 const parseObj = (s) => { try { const v = JSON.parse(s); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
@@ -433,6 +489,20 @@ export class StatsStore {
     const hours = (Array.isArray(batch.hours) ? batch.hours : []).slice(0, 500)
       .filter((h) => isDay(h?.day) && h.day >= oldest && h.day <= tomorrow && Number.isInteger(h.hour) && h.hour >= 0 && h.hour < 24);
     const seen = [];
+    const src = [];
+    for (const [day, list] of Object.entries(batch.sources ?? {})) {
+      if (!isDay(day) || day < idsFrom || day > tomorrow || !Array.isArray(list)) continue;
+      const key = await this.keyOf(day);
+      for (const e of list.slice(0, MAX_SOURCES_PER_DAY)) {
+        if (!Array.isArray(e) || !isHash(e[0]) || !Number.isSafeInteger(e[2]) || e[2] <= 0) continue;
+        const k = {};
+        for (const [kind, n] of Object.entries(e[3] && typeof e[3] === "object" ? e[3] : {}).slice(0, MAX_KINDS_PER_SOURCE)) {
+          if (Number.isSafeInteger(n) && n > 0) k[clean(kind)] = n;
+        }
+        const mac = hex(await crypto.subtle.sign("HMAC", key, utf8(e[0]))).slice(0, 16);
+        src.push([day, mac, clean(e[1]), e[2], k]);
+      }
+    }
     for (const [kind, byDay] of [["r", batch.rooms], ["d", batch.devices]]) {
       for (const [day, list] of Object.entries(byDay ?? {})) {
         if (!isDay(day) || day < idsFrom || day > tomorrow || !Array.isArray(list)) continue;
@@ -461,9 +531,16 @@ export class StatsStore {
           ON CONFLICT (day, hour) DO UPDATE SET x = excluded.x, cc = excluded.cc`, h.day, h.hour, JSON.stringify(x), JSON.stringify(cc));
       }
       for (const s of seen) this.db.run("INSERT OR IGNORE INTO stats_seen (day, kind, h, label) VALUES (?, ?, ?, ?)", ...s);
+      for (const [day, h, label, n, k] of src) {
+        const row = this.db.all("SELECT k FROM stats_src WHERE day = ? AND h = ?", day, h)[0];
+        const kk = row ? parseObj(row.k) : {};
+        for (const [kind, v] of Object.entries(k)) if (kind in kk || Object.keys(kk).length < MAX_KINDS_PER_SOURCE) bump(kk, kind, v);
+        this.db.run(`INSERT INTO stats_src (day, h, label, n, k) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT (day, h) DO UPDATE SET n = n + excluded.n, k = excluded.k`, day, h, label, n, JSON.stringify(kk));
+      }
     });
     if (now - this.lastPurge >= 3_600_000) this.purge(now);
-    return { hours: hours.length, ids: seen.length };
+    return { hours: hours.length, ids: seen.length, sources: src.length };
   }
 
   /** Distinct counts of `day` from its hashes: {rooms: {pairs, groups}, devices, devicesByClient: {client: n}}. */
@@ -481,8 +558,35 @@ export class StatsStore {
   }
   distinctOf(day) {
     const frozen = this.db.all("SELECT distinct_json FROM stats_days WHERE day = ?", day)[0];
-    if (frozen) return { ...parseObj(frozen.distinct_json), final: true };
+    if (frozen) {
+      const { sources, ...d } = parseObj(frozen.distinct_json);
+      return { ...d, final: true };
+    }
     return { ...this.distinctLive(day), final: false };
+  }
+
+  /**
+   * v0.30.3 per-source volume of `day` → {count, total, median, p90, max, hist: {"1-9", "10-99", "100-999",
+   * "1k-9.9k", "10k+"}, top: [{h, client, n, kinds: {kind: n} (its 3 biggest)}]} — `h` = first 8 hex digits of the
+   * day's salted hash (only while the salt exists; unlinkable to any other day). null when nothing was counted.
+   */
+  sourcesLive(day) {
+    const ns = this.db.all("SELECT n FROM stats_src WHERE day = ? ORDER BY n", day).map((r) => Number(r.n));
+    if (!ns.length) return null;
+    const at = (q) => ns[Math.min(ns.length - 1, Math.floor(q * ns.length))];
+    const hist = { "1-9": 0, "10-99": 0, "100-999": 0, "1k-9.9k": 0, "10k+": 0 };
+    for (const n of ns) hist[n < 10 ? "1-9" : n < 100 ? "10-99" : n < 1000 ? "100-999" : n < 10_000 ? "1k-9.9k" : "10k+"]++;
+    const median = ns.length % 2 ? ns[(ns.length - 1) / 2] : (ns[ns.length / 2 - 1] + ns[ns.length / 2]) / 2;
+    const top = this.db.all("SELECT h, label, n, k FROM stats_src WHERE day = ? ORDER BY n DESC, h LIMIT ?", day, SOURCES_TOP).map((r) => ({
+      h: String(r.h).slice(0, 8), client: r.label, n: Number(r.n),
+      kinds: Object.fromEntries(Object.entries(parseObj(r.k)).sort((a, b) => b[1] - a[1]).slice(0, 3)),
+    }));
+    return { count: ns.length, total: ns.reduce((a, b) => a + b, 0), median, p90: at(0.9), max: ns[ns.length - 1], hist, top };
+  }
+  sourcesOf(day) {
+    const frozen = this.db.all("SELECT distinct_json FROM stats_days WHERE day = ?", day)[0];
+    if (frozen) return parseObj(frozen.distinct_json).sources ?? null;
+    return this.sourcesLive(day);
   }
 
   /**
@@ -496,13 +600,18 @@ export class StatsStore {
     const days = new Set([
       ...this.db.all("SELECT day FROM stats_salts WHERE day < ?", cut).map((r) => r.day),
       ...this.db.all("SELECT DISTINCT day FROM stats_seen WHERE day < ?", cut).map((r) => r.day),
+      ...this.db.all("SELECT DISTINCT day FROM stats_src WHERE day < ?", cut).map((r) => r.day),
     ]);
     const done = [];
     for (const day of [...days].sort()) {
       this.db.tx(() => {
         const live = this.distinctLive(day);
+        const src = this.sourcesLive(day);
+        // the summary stays, the hashes go (even their first 8 digits: nothing left to link them to)
+        if (src) live.sources = { ...src, top: src.top.map(({ h, ...e }) => e) };
         this.db.run("INSERT OR IGNORE INTO stats_days (day, distinct_json) VALUES (?, ?)", day, JSON.stringify(live));
         this.db.run("DELETE FROM stats_seen WHERE day = ?", day);
+        this.db.run("DELETE FROM stats_src WHERE day = ?", day);
         this.db.run("DELETE FROM stats_salts WHERE day = ?", day);
       });
       this.keys.delete(day);
@@ -524,7 +633,7 @@ export class StatsStore {
     for (const r of this.db.all("SELECT hour, x, cc FROM stats_hours WHERE day = ? ORDER BY hour", day)) {
       hours[r.hour] = { x: parseObj(r.x), cc: parseObj(r.cc) };
     }
-    return { v: 1, tz: TZ, day, hours, distinct: this.distinctOf(day) };
+    return { v: 1, tz: TZ, day, hours, distinct: this.distinctOf(day), sources: this.sourcesOf(day) };
   }
 
   /** The last `n` days up to `until` (inclusive): per day the counters summed over its hours + distinct counts. */
@@ -539,7 +648,7 @@ export class StatsStore {
         for (const [k, v] of Object.entries(parseObj(r.x))) bump(x, k, v);
         for (const [k, v] of Object.entries(parseObj(r.cc))) bump(cc, k, v);
       }
-      out.push({ day, hours: hoursWithData, x, cc, distinct: this.distinctOf(day) });
+      out.push({ day, hours: hoursWithData, x, cc, distinct: this.distinctOf(day), sources: this.sourcesOf(day) });
     }
     return { v: 1, tz: TZ, until, days: out };
   }

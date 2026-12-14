@@ -12,6 +12,8 @@ import { store, deviceId } from "./store.js";
 import { helpButton } from "./help.js";
 import { outfitLabel } from "./assets.js";
 import { SEAT_NAME, SEAT_UNVERIFIED_KEY, createSeatCheck, seatReadFailure, blindSeatNote, blindSeatLine, initialPick } from "../core/seat-pick.js";
+import { loadPairs } from "./pairs-store.js";
+import { forgetOtherPairs } from "./pairs-runtime.js";
 
 
 /** GET /pairs/{code}/presence.json → {lulu, lumei} (10 s timeout). Throws {status} / Error. */
@@ -61,12 +63,28 @@ export const RELAY_PRIVACY = [
 ];
 
 /**
+ * Today's save: the pair becomes `lulupet.config`; a seat picked without seeing the seats is flagged for the app to
+ * check once it can read them (js/ui/seat-check.js).
+ */
+export function defaultPersist(cfg, { seatUnverified }) {
+  store.set("config", cfg.server === "hosted" ? storedConfig(cfg) : cfg);
+  if (seatUnverified) store.set(SEAT_UNVERIFIED_KEY, seatUnverified);
+  else store.remove(SEAT_UNVERIFIED_KEY);
+}
+
+const MODE_LABEL = { couple: "情侣", friend: "朋友" };
+const SAVE_FAILED = { full: "最多 5 个配对", duplicate: "已经和这个配对码配对了" };
+
+/**
  * The settings form. `onSave(config)` when a seat is confirmed; `seatsReader(db, code)` (dev swaps a fake one) for
  * Firebase, `hostedSeatsReader(config)` for the relay. v0.26.1: when the seats can't be read (relay busy / down, no
  * network) both seats are still offered, without their state; the pick is checked once the app can read them.
+ * 添加配对 (js/ui/pairs-section.js): `persist(cfg, {seatUnverified, mode})` saves instead of `lulupet.config`;
+ * `exists(cfg)` true → 「已经和这个配对码配对了」, nothing saved; `askMode` adds 情侣 / 朋友 under the seats.
  */
 export function createSetup({ current, onSave, heading = null, seatsReader = readSeats, hostedSeatsReader = readHostedSeats,
-  isOnline = () => globalThis.navigator?.onLine !== false }) {
+  isOnline = () => globalThis.navigator?.onLine !== false, persist = defaultPersist, askMode = false, exists = async () => false,
+  onClear = async () => {} }) {
   // The character this person already uses (一个人用 → 和 TA 配对): preselected when the seats can't be read.
   const preferred = current?.server === "solo" && (current.character === "lulu" || current.character === "lumei") ? current.character : null;
   // 一个人用 (no pair yet): adding a pair is a new pair, exactly like the first run (设置 → 连接 →「和 TA 配对…」).
@@ -137,6 +155,8 @@ export function createSetup({ current, onSave, heading = null, seatsReader = rea
   // The seat picked so far for `code` (kept when the seats are read again); failed reads of `code` in a row.
   let pick = { code: null, seat: null };
   let failures = 0;
+  let mode = "couple";   // askMode: 情侣 / 朋友 (the character is the profile's, never asked)
+  let saving = false;
 
   async function read() {
     let pending;   // {make(seat), seats(), code, hosted}
@@ -183,15 +203,26 @@ export function createSetup({ current, onSave, heading = null, seatsReader = rea
     const hosted = pending.hosted;
     const known = seats != null;
     if (pick.seat == null) pick.seat = initialPick({ current, code: pending.code, preferred, read: known });
-    const confirm = h("button.btn.primary", { type: "button", disabled: !pick.seat, onclick: () => {
-      if (!pick.seat) return;
+    const saveMsg = h("div.field-msg.bad", { hidden: true });
+    const confirm = h("button.btn.primary", { type: "button", disabled: !pick.seat, onclick: async () => {
+      if (!pick.seat || saving) return;
       const cfg = pending.make(pick.seat);
-      store.set("config", hosted ? storedConfig(cfg) : cfg);
-      // Picked without seeing the seats: the app checks the pick once it can read them (js/ui/seat-check.js).
-      if (known) store.remove(SEAT_UNVERIFIED_KEY);
-      else store.set(SEAT_UNVERIFIED_KEY, { seat: pick.seat, character: preferred });
+      saving = true;
+      confirm.disabled = true;
+      saveMsg.hidden = true;
+      try {
+        if (await exists(cfg)) return say(SAVE_FAILED.duplicate);
+        // Picked without seeing the seats: the app checks the pick once it can read them (js/ui/seat-check.js).
+        await persist(cfg, { seatUnverified: known ? null : { seat: pick.seat, character: preferred }, ...(askMode ? { mode } : {}) });
+      } catch (e) {
+        return say(SAVE_FAILED[e?.message] ?? "没保存上，稍后再试");
+      } finally {
+        saving = false;
+        confirm.disabled = !pick.seat;
+      }
       onSave(cfg);
     } }, current ? "保存" : "开始");
+    function say(text) { saveMsg.textContent = text; saveMsg.hidden = false; }
     const options = ["lulu", "lumei"].map((seat) => {
       const radio = h("input", { type: "radio", name: "seat", value: seat, checked: pick.seat === seat });
       radio.addEventListener("change", () => { pick.seat = seat; confirm.disabled = false; });
@@ -209,13 +240,29 @@ export function createSetup({ current, onSave, heading = null, seatsReader = rea
       // 「再读一次」 that failed again (or was held back by the relay's "wait") still visibly did something.
       !known && failures > 1 ? h("div.muted.small", `又读了一次，还是读不到（第 ${failures} 次）。不用等，选好就可以开始`) : null,
       hosted && old ? h("div.field-msg.bad", "有一边的噜噜桌宠版本太旧，需要升级才能用噜噜中转。") : null,
+      askMode ? modeChoice() : null,
+      saveMsg,
       h("div.row-end", reread, confirm));
   }
 
-  const clearBtn = h("button.btn.danger", { type: "button", onclick: () => {
+  /** 添加配对: 情侣 / 朋友 for this pair (default 情侣). */
+  function modeChoice() {
+    return h("div.field", h("span.field-label", "这一对是"),
+      ["couple", "friend"].map((value) => {
+        const radio = h("input", { type: "radio", name: "mode", value, checked: mode === value });
+        radio.addEventListener("change", () => { mode = value; });
+        return h("label.seat-option", radio, h("span.seat-text", MODE_LABEL[value]));
+      }));
+  }
+
+  // `onClear` (the running app): every pair's channel stops and the other pairs' push goes first (at most 8 s); then
+  // every pair's chat history and push key record go with the settings (the list is read before it is cleared).
+  const clearBtn = h("button.btn.danger", { type: "button", onclick: async () => {
     if (!window.confirm("清除这个浏览器里的噜噜设置（数据库地址、配对码、座位、已读位置、未发出的消息、聊天记录）？")) return;
+    const pairs = loadPairs();
+    await Promise.race([Promise.resolve().then(onClear).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
     store.clearAll();
-    Promise.resolve(deleteHistory()).catch(() => {}).finally(() => location.reload());
+    Promise.allSettled([deleteHistory(), forgetOtherPairs({ pairs })]).finally(() => location.reload());
   } }, "清除本机设置");
 
   const firebasePanel = h("div.setup-panel",
@@ -288,6 +335,6 @@ export function noteHostedPartner(config, presence) {
  * else's device is on my seat and the other seat was never used (core/seat-pick.js). Feed it the channel's
  * `mySeat` / `partner` presences.
  */
-export function watchBlindSeat(config) {
-  return createSeatCheck({ config, myDevice: deviceId(), st: store, show: (text) => toast(text, 15_000) });
+export function watchBlindSeat(config, st = store) {   // st: the pair's own keys (ui/pairs-store.js scopedStore)
+  return createSeatCheck({ config, myDevice: deviceId(), st, show: (text) => toast(text, 15_000) });
 }

@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRelay } from "../node/server.mjs";
-import { displayClient, buildReport, category, macVersionsFromGit } from "../../scripts/relay_daily_report.mjs";
+import { displayClient, buildReport, category, macVersionsFromGit, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR } from "../../scripts/relay_daily_report.mjs";
 import { dayHour, addDays } from "../core/stats.js";
 
 const SCRIPT = new URL("../../scripts/relay_daily_report.mjs", import.meta.url).pathname;
@@ -154,4 +154,85 @@ test("buildReport: an 'other' that is nearly all socket frames (no ws.open) is c
   const distinct = { rooms: { pairs: 1, groups: 0 }, devices: 1, devicesByClient: { other: 1 } };
   const { markdown } = buildReport({ day, dayData: { day, hours: { 3: { x, cc: {} } }, distinct }, daysData: { days: [{ day, hours: 1, x, distinct }] } });
   assert.match(markdown, /「other」100\.0% 是长连接的帧、没有一次 ws\.open/);
+});
+
+test("v0.30.3 report: 7-day trend of devices and rooms, monthly projection against the plan, abnormal single devices, edge-cache hits", () => {
+  const day = "2026-12-13";
+  const days = [];
+  for (let i = 7; i >= 0; i--) {
+    const d = addDays(day, -i);
+    if (d === "2026-12-09") { days.push({ day: d, hours: 0, x: {}, distinct: { devices: 0, rooms: { pairs: 0, groups: 0 } } }); continue; }   // a day without data
+    const x = {
+      "pairs|windows 0.25.2|rest.r.tools|2xx": 4_000, "pairs|windows 0.25.2|rest.r.tools|2xxedge": 32_000,
+      "pairs|web 0.30.2|ws.w.presence|2xx": 20_000, "pairs|web 0.30.2|ws.open|2xx": 1_000, "-|web|preflight|2xx": 500,
+    };
+    days.push({ day: d, hours: 24, x, distinct: { devices: 10 + i, rooms: { pairs: 5 + i, groups: i % 2 } } });
+  }
+  const sources = {
+    count: 12, total: 60_000, median: 1_500, p90: 2_500, max: 36_000,
+    hist: { "1-9": 0, "10-99": 1, "100-999": 2, "1k-9.9k": 8, "10k+": 1 },
+    top: [
+      { h: "0a1b2c3d", client: "windows 0.25.2", n: 36_000, kinds: { "rest.r.tools": 36_000 } },
+      { h: "99887766", client: "web 0.30.2", n: 2_500, kinds: { "ws.w.presence": 2_400, "ws.open": 100 } },
+    ],
+  };
+  days[days.length - 1].sources = sources;
+  const today = days[days.length - 1];
+  const { markdown, summary } = buildReport({ day, dayData: { day, hours: { 12: { x: today.x, cc: {} } }, distinct: today.distinct, sources }, daysData: { days } });
+
+  // 4. trend: the 7 days up to the report day, oldest first; a day without data is "–"
+  assert.match(markdown, /## 最近 7 天/);
+  assert.match(markdown, /\| 12-07 \| 16 \| 11 \| 11 \| 0 \|/);
+  assert.match(markdown, /\| 12-09 \| – \| – \| – \| – \|/);
+  assert.match(markdown, /\| 12-13（当天） \| 10 \| 5 \| 5 \| 0 \|/);
+  assert.match(markdown, /日活设备  ██ ▇▆▆▅  16 → 15 → – → 13 → 12 → 11 → 10/);
+  const t = trendDays({ day, byDay: new Map(days.map((d) => [d.day, d])) });
+  assert.equal(t.length, 7);
+  assert.deepEqual(t.map((x) => x.groups), [0, 1, null, 1, 0, 1, 0]);
+  assert.equal(sparkline([0, 0, null]), "▁▁ ");
+
+  // 2. projection: 6 days with data × 30, against the plan's quotas, with the list-price overage
+  const D = digest(today.x);
+  assert.equal(D.billing.worker, 37_500, "edge hits are Worker requests (socket frames are not)…");
+  assert.equal(D.billing.do, 6_000, "…but not Durable Object requests");
+  assert.equal(D.edge, 32_000);
+  const p = projection({ day, byDay: new Map(days.map((d) => [d.day, d])) });
+  assert.equal(p.days, 6);
+  assert.equal(p.rows[0].month, 37_500 * 30);
+  assert.equal(p.rows[0].over, 0);
+  assert.equal(p.rows[1].month, 180_000);
+  assert.equal(PLAN.workerIncluded, 10_000_000);
+  assert.equal(PLAN.doIncluded, 1_000_000);
+  assert.equal(p.cost, 0);
+  assert.match(markdown, /## 本月用量预估（Workers Paid）/);
+  assert.match(markdown, /按最近 6 天（12-07 – 12-13）的日均 × 30/);
+  assert.match(markdown, /\| Worker 请求 \| 37,500 \| 1,125,000 \| 10,000,000 \| 0（11\.3%） \| \$0\.00 \|/);
+  assert.match(markdown, /\| Durable Object 请求 \| 6,000 \| 180,000 \| 1,000,000 \| 0（18\.0%） \| \$0\.00 \|/);
+  assert.match(markdown, /请在 Cloudflare 后台（Workers & Pages → Plans）核对/);
+  assert.match(markdown, /边缘缓存最近 6 天日均省下 32,000 个 DO 请求/);
+  // an over-quota month: 400,000 REST writes a day = 12 M Worker + 12 M DO requests a month → 2 M × $0.30 + 11 M × $0.15
+  const big = { day, hours: 24, x: { "pairs|web|rest.w.presence|2xx": 400_000 }, distinct: {} };
+  const p2 = projection({ day, byDay: new Map([[day, big]]) });
+  assert.equal(p2.rows[0].over, 2_000_000);
+  assert.equal(p2.rows[1].over, 11_000_000);
+  assert.ok(Math.abs(p2.cost - (2 * PLAN.workerPerMillion + 11 * PLAN.doPerMillion)) < 1e-9);
+
+  // 3. abnormal single devices: > 10× the median and ≥ 1,000 a day; client, version, main operation; no ids
+  assert.equal(ABNORMAL_FACTOR, 10);
+  const ab = abnormalSources(sources);
+  assert.equal(ab.flagged.length, 1);
+  assert.equal(ab.flagged[0].client, "windows 0.25.2");
+  assert.match(markdown, /## 单台设备的请求量/);
+  assert.match(markdown, /共 12 个来源，每个来源一天的请求 \+ 帧：中位数 1,500、p90 2,500、最多 36,000/);
+  assert.match(markdown, /\| #0a1b2c3d \| windows 0\.25\.2 ⚠️旧版 \| 36,000 \| 1,500 \| 24× \| 62\.6% \| rest\.r\.tools（读取，100\.0%） \|/);
+  assert.ok(!markdown.includes("99887766"), "a normal source is not listed");
+  assert.match(markdown, /\*\*一台设备（windows 0\.25\.2）一天 36,000 次请求，占全部的 62\.6%\*\*/);
+  assert.ok(summary.some((l) => /1 个来源请求量异常/.test(l)));
+  assert.ok(summary.some((l) => /本月预估：Worker 1,125,000 \/ 10,000,000/.test(l)));
+  assert.equal(abnormalSources(null), null, "an older relay without per-source counts: no section");
+
+  // edge-cache hits: in the tools section and the status table, not errors
+  assert.match(markdown, /其中 \*\*32,000 次（88\.9%）由 Worker 的边缘缓存直接回答\*\*/);
+  assert.match(markdown, /\| 2xxedge \| 32,000 \| .* \| 成功，Worker 边缘缓存回答/);
+  assert.match(markdown, /\| 出错（4xx \/ 429 \/ 5xx） \| 0 \|/);
 });

@@ -54,8 +54,10 @@ export function segmented(label, options, value, onPick) {
     h("button.seg", { type: "button", role: "radio", "aria-checked": String(o.value === value), onclick: () => onPick(o.value) }, o.label)));
 }
 
-export function createSettingsTab({ config, me, seatInfo, editConnection, leaveRelay = () => {}, setCharacter = () => {}, placeWindow, canPlaceWindow, openTodos, openChangelog, todoCount, version, appVersion = () => null, onPrefs, downloadAll, intimate, friendFirst = () => false,
+export function createSettingsTab({ config, me, seatInfo, editConnection, leaveRelay = () => {},
+  deleteRelay = async () => { if (await deleteRelayData(config)) leaveRelay(); }, setCharacter = () => {}, placeWindow, canPlaceWindow, openTodos, openChangelog, todoCount, version, appVersion = () => null, onPrefs, downloadAll, intimate, friendFirst = () => false,
   backdrop, layout, canChooseLayout, setLayout, canChooseBackdrop = () => false, modeSection = () => null, minimal = false, groupSection = () => null,
+  pairsSection = () => null, pushPairs = [],
   outfitLabel = () => "", openWardrobe = null }) {
   const el = h("div.settings");
   let visible = false;
@@ -63,7 +65,7 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
   const section = (title, ...children) => h("section.set-section", h("h3.set-title", title), children);
   const row = (label, ...right) => h("div.set-row", h("span.set-label", label), h("span.set-right", right));
   const note = (text) => h("div.set-note", text);
-  initPush(config, () => render());   // 噜噜中转: the relay's push key arrives a moment later
+  initPush(pushPairs, () => render());   // 噜噜中转: the relay's push key arrives a moment later; every pair on the same sender
 
   function connection() {
     // 一个人用: no pair yet; 「和 TA 配对…」 opens the usual pairing form (js/ui/setup.js)
@@ -87,7 +89,7 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
         h("div.set-actions",
           h("button.pill-btn", { type: "button", onclick: editConnection }, "改连接设置…"),
           h("button.pill-btn", { type: "button", onclick: copy }, "复制配对码"),
-          h("button.pill-btn", { type: "button", onclick: async () => { if (await deleteRelayData(config)) leaveRelay(); } }, "删除我们在中转上的数据")));
+          h("button.pill-btn", { type: "button", onclick: () => deleteRelay() }, "删除我们在中转上的数据")));
     }
     const host = (() => { try { return new URL(config.databaseURL).host; } catch { return config.databaseURL; } })();
     return section("连接",
@@ -264,8 +266,8 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
     pending = false;
     const y = el.scrollTop;
     // 极简模式: no pet, so no size / window / character sounds / sticker pictures / sprite downloads.
-    if (minimal) setChildren(el, modeSection(), perms(), pushSection(renderNow), connection(), groupSection(renderNow), meSection(), more());
-    else setChildren(el, connection(), groupSection(renderNow), meSection(), modeSection(), windowSection(), display(), sound(), stickers(), perms(), pushSection(renderNow), offline(), more());
+    if (minimal) setChildren(el, modeSection(), perms(), pushSection(renderNow), connection(), pairsSection(renderNow), groupSection(renderNow), meSection(), more());
+    else setChildren(el, connection(), pairsSection(renderNow), groupSection(renderNow), meSection(), modeSection(), windowSection(), display(), sound(), stickers(), perms(), pushSection(renderNow), offline(), more());
     el.scrollTop = y;
   }
 

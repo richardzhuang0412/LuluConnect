@@ -62,10 +62,12 @@ export class Channel extends EventTarget {
    * config.server === "hosted" (噜噜中转): pairCode = "R1…", databaseURL = the relay; reads / writes go through pair-db.js.
    * Optional (tests): fetch, EventSource, scheduler, timing {…, feed: {…}, presence: {…}}, lock (false = no Web Lock),
    * lockName, lifecycle (false = no pagehide / visibility listeners), isHidden, now.
+   * identityDefaults {character?, mode?, extra?}: the profile character / the pair's mode published while no Mac has written
+   *   my seat; `extra` = not the primary pair (the Windows / Linux seat.js keeps its local identity for the primary only).
    * defaultOutfits {lulu?, lumei?}: the outfit published while no Mac has written my seat (§4.3).
    */
   constructor({ config, store, deviceId, fetch, EventSource, WebSocket, scheduler, timing = {}, lock = true, lockName = LOCK_NAME,
-                lifecycle, isHidden, now, defaultOutfits = {}, isOnline } = {}) {
+                lifecycle, isHidden, now, defaultOutfits = {}, identityDefaults = {}, isOnline } = {}) {
     super();
     if (config?.seat !== "lulu" && config?.seat !== "lumei") throw new Error("config.seat must be lulu or lumei");
     this.config = config;
@@ -95,7 +97,8 @@ export class Channel extends EventTarget {
     this._trouble = null;
 
     this.defaultOutfits = defaultOutfits;
-    this.identity = adoptIdentity(null, this.seat, defaultOutfits);
+    this.identityDefaults = identityDefaults;
+    this.identity = adoptIdentity(null, this.seat, defaultOutfits, identityDefaults);
     this.mySeatPresence = undefined;   // undefined = not read yet; null = never written
     this.yielding = false;
     this.partnerPresence = undefined;
@@ -584,8 +587,8 @@ export class Channel extends EventTarget {
       const before = { presence: this.mySeatPresence, yielding: this.yielding, identity: this.identity };
       this.mySeatPresence = mine ?? null;
       // §4.3: copy my Mac's identity; a seat written by a web client (which copied it earlier) only until a Mac's is known.
-      if (mine && !isWebDevice(mine.device)) { this.identity = adoptIdentity(mine, this.seat, this.defaultOutfits); this.identityFromMac = true; }
-      else if (mine && !this.identityFromMac) this.identity = adoptIdentity(mine, this.seat, this.defaultOutfits);
+      if (mine && !isWebDevice(mine.device)) { this.identity = adoptIdentity(mine, this.seat, this.defaultOutfits, this.identityDefaults); this.identityFromMac = true; }
+      else if (mine && !this.identityFromMac) this.identity = adoptIdentity(mine, this.seat, this.defaultOutfits, this.identityDefaults);
       this.yielding = seatYield({ mine: mine ?? null, myDevice: this.deviceId, now }) === "yield";
       if (before.presence === undefined || !same(before.presence, this.mySeatPresence) || before.yielding !== this.yielding || !same(before.identity, this.identity)) {
         this.emit("mySeat", { presence: this.mySeatPresence, yielding: this.yielding, identity: { ...this.identity } });

@@ -119,11 +119,13 @@ export function startDeviceActivity({
     now,
     hasSubs: async () => { const v = await fb.get(`push/${config.seat}`, { query: "shallow=true" }); return !!v && typeof v === "object" && Object.keys(v).length > 0; },
   }) : null;
+  let stopped = false;   // after stop() nothing is written (the pair may have been removed, its room deleted)
   const writer = createActivityWriter({
     kind, now, visible: doc.visibilityState !== "hidden",
     write: (rec, keepalive) => {
+      if (stopped) return;
       if (!gate) { fb.put(path, rec, { keepalive }).catch(() => {}); return; }
-      gate.allowed().then((ok) => (ok ? fb.put(path, rec, { keepalive }) : null)).catch(() => {});
+      gate.allowed().then((ok) => (ok && !stopped ? fb.put(path, rec, { keepalive }) : null)).catch(() => {});
     },
   });
 
@@ -158,6 +160,7 @@ export function startDeviceActivity({
     /** Hosted: push was just turned on / off here — ask again before the next write. */
     recheck() { gate?.recheck(); },
     stop() {
+      stopped = true;
       clearIv(timer);
       doc.removeEventListener("visibilitychange", onVis);
       for (const d of docs) for (const t of INPUT_EVENTS) d.removeEventListener(t, onInput, { capture: true });

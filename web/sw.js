@@ -166,7 +166,7 @@ function pushNotification(p) {
       body: text(p?.body, 160, "有新消息"), icon, badge: icon, tag, actions: actions.slice(0, max),
       silent: p?.silent === true, renotify: !!tag && kind !== "message",
       requireInteraction: kind !== "message",
-      data: { kind, key: id(p?.key), remind: id(p?.remind), slot: id(p?.slot), push: true },
+      data: { kind, key: id(p?.key), remind: id(p?.remind), slot: id(p?.slot), pair: id(p?.pair), push: true },
     },
   };
 }
@@ -185,26 +185,37 @@ self.addEventListener("push", (event) => {
 // ---- 噜噜中转 pushes (v0.30, docs/upgrade-compat.md §40; relay/core/push.js): the relay cannot read messages, so it
 // sends {v, kind: "sealed", key, tag, p, title, body, sealed?, silent?}: `sealed` is the message's end-to-end envelope
 // as stored, `title` / `body` a content-free line for when it cannot be opened here. The pair key is the page's
-// non-extractable CryptoKey, kept in IndexedDB "lulupet-push" (js/net/push-keys.js) while push is on. The copy below
-// is functions/src/rules.js messagePush (web/tests/push.test.mjs checks they agree).
+// non-extractable CryptoKey, kept in IndexedDB "lulupet-push" (js/net/push-keys.js) while push is on: one record per
+// pair ("pair" = the primary, "pair:<id>" = another pair). The copy below is functions/src/rules.js messagePush
+// (web/tests/push.test.mjs checks they agree).
 const PUSH_DB = "lulupet-push";
 const NAMES = { lulu: "噜噜", lumei: "噜妹" };
 
-function pushKeyRecord() {
+/** Every stored pair key record ({routingId, key}), the primary's first when it is there; [] when none / no IndexedDB. */
+function pushKeyRecords() {
   return new Promise((resolve) => {
     try {
       const req = self.indexedDB.open(PUSH_DB, 1);
       req.onupgradeneeded = () => req.result.createObjectStore("keys");
-      req.onerror = () => resolve(null);
+      req.onerror = () => resolve([]);
       req.onsuccess = () => {
         const db = req.result;
         try {
-          const get = db.transaction("keys", "readonly").objectStore("keys").get("pair");
-          get.onsuccess = () => { db.close(); resolve(get.result ?? null); };
-          get.onerror = () => { db.close(); resolve(null); };
-        } catch { db.close(); resolve(null); }
+          const st = db.transaction("keys", "readonly").objectStore("keys");
+          const ids = st.getAllKeys(), recs = st.getAll();
+          let left = 2;
+          const done = () => {
+            if (--left) return;
+            db.close();
+            const all = (recs.result ?? []).map((rec, i) => ({ id: ids.result?.[i], rec })).filter((r) => r.rec);
+            all.sort((a, b) => (a.id === "pair" ? -1 : b.id === "pair" ? 1 : 0));
+            resolve(all.map((r) => r.rec));
+          };
+          ids.onsuccess = done; recs.onsuccess = done;
+          ids.onerror = recs.onerror = () => { db.close(); resolve([]); };
+        } catch { db.close(); resolve([]); }
       };
-    } catch { resolve(null); }
+    } catch { resolve([]); }
   });
 }
 
@@ -216,23 +227,28 @@ function unb64url(s) {
   return Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 }
 
-/** The relay's payload → the payload pushNotification shows: the real message when it opens, else its fallback. */
+/**
+ * The relay's payload → the payload pushNotification shows: the real message when it opens, else its fallback (no
+ * `pair`). The AAD binds the pair's routing id, so each stored pair key is tried until one opens it; that pair's
+ * routing id (= its pair id) rides along as `pair`, so a click answers the pair the message came from.
+ */
 async function openSealedPush(p) {
   const fallback = { v: 1, kind: "message", key: p.key, tag: p.tag, title: p.title, body: p.body, silent: p.silent === true };
-  try {
-    const env = p.sealed;
-    const rec = env && typeof p.key === "string" ? await pushKeyRecord() : null;
-    if (!rec?.key || typeof rec.routingId !== "string") return fallback;
-    const { n, c, ...outer } = env;
-    const aad = new TextEncoder().encode(`lulupet/e2e/v1\n${rec.routingId}\nmessages/${p.key}\n${canonicalOuter(outer)}`);
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64url(n), additionalData: aad, tagLength: 128 }, rec.key, unb64url(c));
-    const msg = JSON.parse(new TextDecoder().decode(pt));
-    if (msg?.from !== outer.from || msg?.ts !== outer.ts) return fallback;
-    const copy = sealedCopy(msg);
-    return copy ? { ...copy, v: 1, key: p.key, tag: p.tag, silent: p.silent === true } : fallback;
-  } catch {
-    return fallback;
+  const env = p.sealed;
+  if (!env || typeof env !== "object" || typeof p.key !== "string") return fallback;
+  for (const rec of await pushKeyRecords()) {
+    try {
+      if (!rec?.key || typeof rec.routingId !== "string") continue;
+      const { n, c, ...outer } = env;
+      const aad = new TextEncoder().encode(`lulupet/e2e/v1\n${rec.routingId}\nmessages/${p.key}\n${canonicalOuter(outer)}`);
+      const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64url(n), additionalData: aad, tagLength: 128 }, rec.key, unb64url(c));
+      const msg = JSON.parse(new TextDecoder().decode(pt));
+      if (msg?.from !== outer.from || msg?.ts !== outer.ts) return fallback;
+      const copy = sealedCopy(msg);
+      return copy ? { ...copy, v: 1, key: p.key, tag: p.tag, silent: p.silent === true, pair: rec.routingId } : fallback;
+    } catch { /* not this pair's key: try the next */ }
   }
+  return fallback;
 }
 
 /** Body text: ≤ 80 UTF-16 units (79 + 「…」), never inside a character. */

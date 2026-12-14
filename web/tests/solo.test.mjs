@@ -98,8 +98,10 @@ test("SoloChannel: my seat once (not yielding, my character, mode solo), no netw
 
 test("app.js gates every pair feature on pairFeatures (and keeps the paired calls as they were)", () => {
   const app = src("../js/app.js");
-  assert.match(app, /const channel = can\.channel \? createChannel\(\{ config, store: createStore\(\), deviceId: deviceId\(\),/);
-  assert.match(app, /: new SoloChannel\(\{ config \}\);/);
+  // multi-pair: the pairs runtime has no pairs in solo, and a stand-in pair carries SoloChannel
+  assert.match(app, /pairs: pairsFor\(can, booted\)/);
+  assert.match(app, /if \(!can\.channel\) return \{ v: 1, current: null, items: \[\] \};/);
+  assert.match(app, /const soloPair = can\.channel \? null : \{[^]*?channel: new SoloChannel\(\{ config \}\)/);
   assert.match(app, /if \(can\.channel && DEV !== "fake"/, "device activity (push routing) only with a pair");
   assert.match(app, /sync: can\.toolsSync \? createToolsSync\(/, "眼药水 sync only with a pair");
   assert.match(app, /can\.history \? createHistoryTab\(/);

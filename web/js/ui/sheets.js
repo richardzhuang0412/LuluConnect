@@ -10,21 +10,23 @@ import { getManifest } from "./assets.js";
 
 let open = null;
 let sheetDoc = null;
-/** Sheets open in this document while the panel has its own window (null = the main page). */
-export function setSheetDoc(doc) { sheetDoc = doc; }
+/** Sheets open in this document while the panel has its own window (null = the main page). → the previous one. */
+export function setSheetDoc(doc) { const was = sheetDoc; sheetDoc = doc; return was; }
 
 export function closeSheet() {
   if (!open) return;
-  const { el, onKey, restore, doc } = open;
+  const { el, onKey, restore, doc, onClose } = open;
   open = null;
   doc.removeEventListener("keydown", onKey, true);
+  onClose?.();
   el.classList.add("out");
   setTimeout(() => el.remove(), 160);
   restore?.focus?.({ preventScroll: true });
 }
 
-/** A modal card: icon + title + subtitle, body nodes, close button. */
-export function openSheet({ icon, title, subtitle, body }) {
+/** A modal card: icon + title + subtitle, body nodes, close button. onClose runs once when it closes (any way,
+ *  another sheet replacing it included). */
+export function openSheet({ icon, title, subtitle, body, onClose }) {
   closeSheet();
   const card = h("div.sheet-card", { role: "dialog", "aria-modal": "true", "aria-label": title },
     h("div.sheet-head",
@@ -37,7 +39,7 @@ export function openSheet({ icon, title, subtitle, body }) {
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); closeSheet(); } };
   const doc = sheetDoc || document;
   doc.addEventListener("keydown", onKey, true);
-  open = { el, onKey, restore: doc.activeElement, doc };
+  open = { el, onKey, restore: doc.activeElement, doc, onClose };
   doc.body.append(el);
   card.querySelector("button")?.focus({ preventScroll: true });
   return { el: card, set: (nodes) => setChildren(card.querySelector(".sheet-body"), nodes) };

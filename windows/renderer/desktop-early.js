@@ -561,6 +561,13 @@
     return line.includes("还没上线过") || line.includes("等 TA");
   }
 
+  // 发给谁？ (multi-pair): with 2+ pairs every send first asks which pair, and may be cancelled; TA's line is only the
+  // current pair, so these early "sent" lines would claim too much: they stay quiet then (the page shows the send once it
+  // went out: the pet runs, or its own line). One pair: as before.
+  function asksWho() {
+    try { return (window.__luluPairs?.() ?? []).length >= 2; } catch { return false; }
+  }
+
   function attachComposeFeedback(doc) {
     if (!doc || doc.body?.dataset.winFeedbackBound === "1") return;
     if (doc.body) doc.body.dataset.winFeedbackBound = "1";
@@ -568,6 +575,7 @@
     doc.addEventListener(
       "click",
       (e) => {
+        if (asksWho()) return;
         const stickerBtn = e.target?.closest?.(".compose .sticker");
         if (stickerBtn) {
           const label = stickerBtn.querySelector(".sticker-label")?.textContent?.trim() || "表情";
@@ -625,7 +633,8 @@
           !e.isComposing &&
           e.keyCode !== 229 &&
           e.target?.classList?.contains("compose-text") &&
-          e.target.value.trim()
+          e.target.value.trim() &&
+          !asksWho()
         ) {
           const online = isPartnerCurrentlyOnline();
           const never = isPartnerNeverPaired();
@@ -694,6 +703,7 @@
         partnerLine: taText,
         unread: m ? Number(m[1]) : 0,
         solo: isSoloConfig(),   // 一个人用：托盘里不放传话 / 去找 TA / 偷看 TA
+        pairs: window.__luluPairs?.() ?? null,   // 和谁玩：2 个以上配对时托盘才放（main.js 逐项校验）
       });
     }, 4000);
   }
@@ -736,6 +746,8 @@
           tabBtn?.click();
         }, 120);
       }
+    } else if (payload.type === "setPair") {
+      Promise.resolve(window.__luluSetPair?.(payload.id)).catch(console.error);
     } else if (payload.type === "visit") {
       if (!window.__luluDesktopMenuHooks?.triggerByLabel?.("去找TA")) window.__luluAct?.("visit");
     } else if (payload.type === "peek") {

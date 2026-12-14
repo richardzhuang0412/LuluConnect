@@ -86,5 +86,25 @@ public struct RemindReply: Equatable, Sendable {
 public struct RemindSnoozeOrigin: Codable, Equatable, Sendable {
     public var ackOf: String
     public var at: TimeInterval
-    public init(ackOf: String, at: TimeInterval) { self.ackOf = ackOf; self.at = at }
+    /// Multi-pair: the pair the reminder came from (nil = recorded by an older version, or no pair id known).
+    public var pair: String?
+    public init(ackOf: String, at: TimeInterval, pair: String? = nil) { self.ackOf = ackOf; self.at = at; self.pair = pair }
+
+    /// Where the late 「终于做到了」 receipt goes.
+    public enum LateTarget: Equatable, Sendable {
+        case pair(String)
+        /// The current pair (an older record with a single pair: today's behaviour).
+        case current
+        /// Nobody: the pair is gone, or it can't be told which pair it was.
+        case drop
+    }
+
+    /// `pairs`: the profile's pair ids now. `pairContainingAck`: the pair whose history holds `ackOf` (nil = none).
+    /// A recorded pair is used only while it still exists (never someone else); an older record falls back to the
+    /// history lookup, and to the current pair only while there is at most one pair.
+    public func lateReceiptTarget(pairs: [String], pairContainingAck: String?) -> LateTarget {
+        if let pair { return pairs.contains(pair) ? .pair(pair) : .drop }
+        if let found = pairContainingAck { return .pair(found) }
+        return pairs.count <= 1 ? .current : .drop
+    }
 }

@@ -111,11 +111,15 @@ final class ComposeWindow: NSPanel {
     /// Called once the「记录」tab has been shown (the "你不在的时候" batch counts as seen).
     var onHistorySeen: (() -> Void)?
 
+    /// The text the 传话 field opened with (multi-pair: a text send whose recipient picker was cancelled).
+    let draft: String
+
     /// `statusNote` is a tiny warning under the title (e.g. when not connected yet); nil hides it.
     init(partnerName: String, stickers: StickerCatalog, partnerFocusNote: String? = nil, statusNote: String? = nil, partnerApp: String? = nil,
          history: HistorySource? = nil, tab: Tab = .compose,
          policy: ContentPolicy = .couple, solo: Bool = false, tools: ToolsPanelModel? = nil, weather: WeatherCardData = WeatherCardData(),
-         stickerPrefs sprefs: StickerPrefsModel) {
+         stickerPrefs sprefs: StickerPrefsModel, draft: String = "") {
+        self.draft = draft
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 240),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // our panels are drawn light (cream / orange); keep them light in Dark Mode
@@ -169,7 +173,8 @@ final class ComposeWindow: NSPanel {
             onOpenSettings: { [weak self] in self?.dismiss(); self?.onOpenSettings?() },
             onOpenToolsSettings: { [weak self] in self?.dismiss(); self?.onOpenToolsSettings?() },
             onOpenStickerSettings: { [weak self] in self?.dismiss(); self?.onOpenStickerSettings?() },
-            onClose: { [weak self] in self?.dismiss() }
+            onClose: { [weak self] in self?.dismiss() },
+            text: draft
         )
         let host = DemoHooks.enabled ? DemoFirstClickHostingView(rootView: view) : NSHostingView(rootView: view)
         host.sizingOptions = [.intrinsicContentSize]
@@ -290,7 +295,8 @@ private struct ComposeView: View {
     let onOpenStickerSettings: () -> Void
     let onClose: () -> Void
 
-    @State private var text = ""
+    /// Seeded with the panel's draft (`State(initialValue:)` through the memberwise init).
+    @State var text: String
     @State private var tab: ComposeWindow.Tab?
     @State private var pinned = false
     @FocusState private var focused: Bool

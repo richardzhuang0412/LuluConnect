@@ -41,16 +41,22 @@ export function messagesFetcher(config, { fetch, timeoutMs = 20_000 } = {}) {
 /**
  * @param {{pairCode: string, seat: string}} who
  * @param {object} [o]  backend: createMemoryBackend() / createIDBBackend(); default IndexedDB when there is one,
- *                      else memory. now: clock (decoding drops messages more than a day in the future).
+ *                      else memory. name: the IndexedDB name when it builds its own backend (extra pairs: historyDbName). now: clock (decoding drops messages more than a day in the future).
+ *                      archive: the primary's archived history (a backend, or a database name: `lulupet-pair-<id>`, where
+ *                      removing it as the primary with other pairs left put it). When `db` does not hold this pair's
+ *                      record and the archive does, the archive's rows and meta are copied in instead of starting empty.
  */
-export async function openHistory({ pairCode, seat }, { backend, now = () => Date.now() } = {}) {
-  const db = backend ?? (globalThis.indexedDB ? createIDBBackend(globalThis.indexedDB) : createMemoryBackend());
+export async function openHistory({ pairCode, seat }, { backend, now = () => Date.now(), name = DB_NAME, archive } = {}) {
+  const db = backend ?? (globalThis.indexedDB ? createIDBBackend(globalThis.indexedDB, name) : createMemoryBackend());
   await db.open();
   let meta = await db.getMeta();
   if (!meta || meta.pairCode !== pairCode || meta.seat !== seat) {
-    await db.clear();
-    meta = fresh();
-    await db.setMeta(meta);
+    meta = (archive && await adoptArchive(archive, db, { pairCode, seat })) || null;
+    if (!meta) {
+      await db.clear();
+      meta = fresh();
+      await db.setMeta(meta);
+    }
   }
   function fresh() { return { pairCode, seat, oldestComplete: false, oldestFetched: null, syncedTo: null }; }
 
@@ -171,14 +177,71 @@ export async function openHistory({ pairCode, seat }, { backend, now = () => Dat
 }
 
 /** 「清除本机设置」: drop the whole database. */
-export function deleteHistory(idb = globalThis.indexedDB) {
+export function deleteHistory(idb = globalThis.indexedDB, name = DB_NAME) {
   if (!idb) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const r = idb.deleteDatabase(DB_NAME);
+    const r = idb.deleteDatabase(name);
     r.onsuccess = () => resolve();
     r.onerror = () => reject(r.error);
     r.onblocked = () => resolve();   // finishes once the other tab closes its connection
   });
+}
+
+/**
+ * A promoted pair's history follows it to the primary's database: every row of `from` is copied to `to`, `to`'s meta
+ * becomes `from`'s, then `from` is cleared. Only moves a `from` that holds `who`'s record (else openHistory would wipe
+ * it anyway); then nothing is touched and 0 comes back. Resolves the number of rows copied.
+ * @param {{from: object, to: object, who: {pairCode: string, seat: string}}} o  `from` / `to` are backends.
+ */
+export async function moveHistory({ from, to, who }) {
+  await from.open();
+  await to.open();
+  try {
+    const meta = await from.getMeta();
+    if (!meta || meta.pairCode !== who.pairCode || meta.seat !== who.seat) return 0;
+    const rows = await from.before(Infinity, null, Number.MAX_SAFE_INTEGER);
+    await to.clear();
+    if (rows.length) await to.putMany(rows);
+    await to.setMeta(meta);
+    await from.clear();
+    return rows.length;
+  } finally {
+    from.close();
+    to.close();
+  }
+}
+
+/**
+ * openHistory's `archive`: copies (never moves: a second opener racing this one copies the same rows again) the
+ * archive's rows and meta into the opened `db` when the archive holds `who`'s record. Resolves that meta, else null.
+ * Never throws (a failure → null: the pair starts empty, as without an archive).
+ */
+async function adoptArchive(archive, db, who) {
+  let a = archive;
+  try {
+    if (typeof a === "string") {
+      const idb = globalThis.indexedDB;
+      if (!idb) return null;
+      // an archive that was never written is not created by looking for it (where the browser can list databases)
+      if (typeof idb.databases === "function" && !(await idb.databases()).some((d) => d?.name === a)) return null;
+      a = createIDBBackend(idb, a);
+    }
+    await a.open();
+    try {
+      const meta = await a.getMeta();
+      if (!meta || meta.pairCode !== who.pairCode || meta.seat !== who.seat) return null;
+      const rows = await a.before(Infinity, null, Number.MAX_SAFE_INTEGER);
+      await db.clear();
+      if (rows.length) await db.putMany(rows);
+      await db.setMeta(meta);
+      return meta;
+    } finally {
+      a.close();
+    }
+  } catch (e) {
+    console.warn("[lulu] history archive", e);
+    return null;
+  }
 }
 
 // ---- backends: {open, close, getMeta, setMeta, putMany([{id, ts, raw}]), removeMany(ids), before(ts, id, limit), maxTs, clear} ----
@@ -210,13 +273,13 @@ const done = (tx) => new Promise((resolve, reject) => {
 });
 
 /** IndexedDB (browser). */
-export function createIDBBackend(idb) {
+export function createIDBBackend(idb, name = DB_NAME) {
   let db = null;
   const tx = (stores, mode) => db.transaction(stores, mode);
   return {
     async open() {
       if (db) return;
-      const r = idb.open(DB_NAME, DB_VERSION);
+      const r = idb.open(name, DB_VERSION);
       r.onupgradeneeded = () => {
         const d = r.result;
         if (!d.objectStoreNames.contains("messages")) d.createObjectStore("messages", { keyPath: "id" }).createIndex("ts", ["ts", "id"]);
