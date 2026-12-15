@@ -27,6 +27,7 @@ const updateCheck = require("./update-check");
 const { createFullscreenProbe } = require("./fullscreen");
 const { createNotifier } = require("./notify");
 const { createStorageFlusher } = require("./storage-flush");
+const { createBoundsKeeper } = require("./pet-bounds");
 const linux = require("./linux");
 const IS_LINUX = process.platform === "linux";
 const { execFile } = require("child_process");
@@ -1098,7 +1099,7 @@ ipcMain.on("desktop:setWindowMode", (_event, mode) => {
     const h = Math.min(700, wa.height - 40);
     const x = Math.round(wa.x + (wa.width - w) / 2);
     const y = Math.round(wa.y + (wa.height - h) / 2);
-    mainWin.setBounds({ x, y, width: w, height: h });
+    setMainBounds({ x, y, width: w, height: h });
     mainWin.show();
     mainWin.focus();
   } else if (mode === "minimal") {
@@ -1109,7 +1110,7 @@ ipcMain.on("desktop:setWindowMode", (_event, mode) => {
     const h = Math.min(620, wa.height - 60);
     const x = Math.round(wa.x + wa.width - w - 24);
     const y = Math.round(wa.y + wa.height - h - 24);
-    mainWin.setBounds({ x, y, width: w, height: h });
+    setMainBounds({ x, y, width: w, height: h });
     mainWin.show();
   } else {
     // 桌宠透明模式
@@ -1121,16 +1122,17 @@ ipcMain.on("desktop:setWindowMode", (_event, mode) => {
 // 渲染进程刚记下要紧的东西（「放回右下角」后的位置）：马上写盘
 ipcMain.on("desktop:flushStorage", () => storageFlush.now());
 
+// 主窗口的位置 / 大小都从这里设：只挪位置（拖动桌宠）时用记下的大小，不用 getBounds 读回来的——Windows 125% / 150%
+// 缩放下读回来的会多 1～2 像素，拖一路就越拖越大（GitHub issue #7，pet-bounds.js）
+const petBounds = createBoundsKeeper();
+function setMainBounds(bounds) {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  mainWin.setBounds(petBounds.resolve(mainWin.getBounds(), bounds));
+}
+
 ipcMain.on("desktop:setBounds", (_event, bounds) => {
-  if (!mainWin || mainWin.isDestroyed() || !bounds) return;
-  const cur = mainWin.getBounds();
-  const next = {
-    x: Number.isFinite(bounds.x) ? Math.round(bounds.x) : cur.x,
-    y: Number.isFinite(bounds.y) ? Math.round(bounds.y) : cur.y,
-    width: Number.isFinite(bounds.width) && bounds.width > 40 ? Math.round(bounds.width) : cur.width,
-    height: Number.isFinite(bounds.height) && bounds.height > 40 ? Math.round(bounds.height) : cur.height,
-  };
-  mainWin.setBounds(next);
+  if (!bounds) return;
+  setMainBounds(bounds);
 });
 
 ipcMain.on("desktop:getBoundsSync", (event) => {

@@ -649,6 +649,7 @@ WebSocket（v0.27 §30，55 秒保活和退避都是网页版自己的代码）�
 （编号跳过 35：iOS 分支已经占了 §35；§36 是 Android。）
 
 - **新的 release 资产（发版约定，冻结）**：每个附带的 Windows 安装包 / Linux 包旁边多一个 **`<文件名>.sig`**（`LuluPet-Windows-Setup-x64.exe.sig`、`LuluPet-Windows-Setup-arm64.exe.sig`、`LuluPet-Linux-{x64,arm64}.{AppImage,deb,rpm}.sig`，.rpm 是 v0.29.0 之后加的）：该文件原始字节的 Ed25519 签名，base64 文本，和 `LuluPet.zip.sig` 同一把钥匙、同一个 `scripts/update_signing_key.sh sign`（`scripts/release.sh` 的 `sign_installers`）。安装包的文件名也冻结：客户端按名字找 `LuluPet-Windows-Setup-<arch>.exe` / `LuluPet-Linux-<arch>.AppImage`。
+- **带版本号的副本（给人手动下载，v0.33.0 起补传）**：每个 release 在固定名资产之外**多传**一份副本：`LuluPet-vX.Y.Z-Mac.zip`、`LuluPet-vX.Y.Z-Windows-Setup-x64.exe` / `-arm64.exe`、`LuluPet-vX.Y.Z-Android.apk`、`LuluPet-vX.Y.Z-Linux-{x64,arm64}.{deb,rpm,AppImage}`（内容和对应的固定名文件逐字节相同，**没有 `.sig`**）。更新器和 README 的 `releases/latest/download/<固定名>` 链接**只认固定名**，一个都不能改名或删除；副本只是让下载下来的文件名带版本号。命名在 `scripts/release_versioned_names.sh`（`release.sh` 与补传脚本 `scripts/release_add_versioned_copies.sh <版本>` 共用）。
 - 客户端（`windows/update-check.js`，公钥 `windows/update-key.js` = `UpdateKey.swift`）：没有 `.sig`、签名不对 → 不运行，提示后留「去下载」。下载地址白名单、`--update-feed` 只认 https / 本机 http，和 §10 的 Mac 规则一样。
 - **v0.28.x 及以前的 Windows / Linux 客户端没有一键更新**（只有「去下载」），也不认识 `.sig`：它们照旧只看 `tag_name`，多出来的资产不影响。从它们升级要手动装一次 v0.29+。
 - 数据：没有新的远端字段。`desktop-prefs.json` 里沿用 v0.2x 的 `updateNotified`（已经提醒过的版本）。安装包只换安装文件夹里的程序，`%APPDATA%\LuluPet-Windows`（Linux：`~/.config/lulupet`）不动；开机启动项指着同一个 exe，不变。

@@ -757,7 +757,7 @@
       const b = api.getBoundsSync();
       const x = Math.round(wa.left + wa.width - b.width - 24);
       const y = Math.round(wa.top + wa.height - b.height - 8);
-      api.setBounds({ x, y, width: b.width, height: b.height });
+      api.setBounds({ x, y });   // 只挪位置：宽高不读回来再写（Windows 非整数缩放下会越写越大，windows/pet-bounds.js）
       try { localStorage.setItem("lulupet.petWindow", JSON.stringify({ x, y })); } catch {}
       api.flushStorage?.();   // 马上写盘：放回右下角后很快注销也不丢（windows/storage-flush.js）
     } else if (payload.type === "prefsChanged") {

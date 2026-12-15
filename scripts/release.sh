@@ -52,6 +52,7 @@ APP_ID="com.lulupet.app"
 INSTALLED="/Applications/LuluPet.app"
 HISTORY="$HOME/Library/Application Support/LuluPet/default/history.jsonl"
 # Tracked files a release may leave uncommitted (they go into the release commit).
+source "$(dirname "$0")/release_versioned_names.sh"   # versioned_name / make_versioned_copies
 RELEASE_FILES=(VERSION assets/changelog.json Resources/changelog.json CHANGELOG.md README.md docs/features.md docs/firebase-setup.md docs/DOCS_SYNC.md docs/demo)
 
 TMP="$(mktemp -d -t lulupet-release)"
@@ -339,6 +340,7 @@ sign_installers() {
 release_notes() {
   WIN="${#WIN_ASSETS[@]}" LIN="${#LIN_ASSETS[@]}" AND="${#AND_ASSETS[@]}" python3 - "$VER" <<'PY'
 import json, sys
+v = sys.argv[1]
 for e in json.load(open("assets/changelog.json", encoding="utf-8")):
     if e["version"] == sys.argv[1]:
         print("\n".join("- " + it for it in e["items"]))
@@ -346,19 +348,20 @@ for e in json.load(open("assets/changelog.json", encoding="utf-8")):
         print("\n---\n第一次安装？先把 LuluPet 拖进「应用程序」，再按 "
               "[README「安装」第 3 步](https://github.com/richardzhuang0412/LuluConnect#mac-安装3-步)放行"
               "（macOS 15 / 26：系统设置 → 隐私与安全性 → 仍要打开）。"
-              "Apple 芯片（M1 及以后）、macOS 14+，约 190 MB。")
+              "Apple 芯片（M1 及以后）、macOS 14+，约 190 MB。"
+              "手动下载请选 `LuluPet-v" + v + "-Mac.zip`。")
         import os
         if os.environ.get("WIN", "0") != "0":
-            print("\nWindows 10 / 11：下载 `LuluPet-Windows-Setup-x64.exe`（大多数电脑）或 `-arm64.exe`（骁龙等 ARM 电脑），"
+            print("\nWindows 10 / 11：下载 `LuluPet-v" + v + "-Windows-Setup-x64.exe`（大多数电脑）或 `LuluPet-v" + v + "-Windows-Setup-arm64.exe`（骁龙等 ARM 电脑），"
                   "双击安装；第一次会出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」"
                   "（[说明](https://github.com/richardzhuang0412/LuluConnect/blob/main/windows/README.md#安装windows-10--11)）。")
         if os.environ.get("LIN", "0") != "0":
-            print("\nLinux（x64 或 arm64）：Ubuntu / Debian 等下载 `LuluPet-Linux-x64.deb` 用 `sudo apt install ./LuluPet-Linux-x64.deb` 安装，"
-                  "Fedora / openSUSE 等下载 `LuluPet-Linux-x64.rpm` 用 `sudo dnf install ./LuluPet-Linux-x64.rpm` 安装，"
+            print("\nLinux（x64 或 arm64）：Ubuntu / Debian 等下载 `LuluPet-v" + v + "-Linux-x64.deb` 用 `sudo apt install ./LuluPet-v" + v + "-Linux-x64.deb` 安装，"
+                  "Fedora / openSUSE 等下载 `LuluPet-v" + v + "-Linux-x64.rpm` 用 `sudo dnf install ./LuluPet-v" + v + "-Linux-x64.rpm` 安装，"
                   "或者用 `.AppImage`（加执行权限后双击）；ARM 电脑选 `-arm64`"
                   "（[说明](https://github.com/richardzhuang0412/LuluConnect/blob/main/linux/README.md)）。")
         if os.environ.get("AND", "0") != "0":
-            print("\n安卓（实验版，还没在真机上大量测试）：手机上下载 `LuluPet-Android.apk` 点开安装，允许「安装未知应用」"
+            print("\n安卓（实验版，还没在真机上大量测试）：手机上下载 `LuluPet-v" + v + "-Android.apk` 点开安装，允许「安装未知应用」"
                   "（[说明](https://github.com/richardzhuang0412/LuluConnect#安卓安装实验版)）。")
 PY
 }
@@ -391,6 +394,8 @@ publish_github() {
   scripts/update_signing_key.sh verify "$TMP/asset/LuluPet.zip" "$TMP/asset/LuluPet.zip.sig" || die "上传前签名校验失败 / signature check failed before upload"
   sign_installers
   local f; for f in ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}; do cp "$f" "$TMP/asset/"; done   # the APK is not signed with the update key (Android has its own signature)
+  # Versioned copies for humans (LuluPet-vX.Y.Z-Mac.zip, -Windows-Setup-*.exe, -Android.apk; no .sig) — the fixed names above stay.
+  make_versioned_copies "$VER" "$TMP/asset" "$TMP/asset/LuluPet.zip" "$TMP/asset/"LuluPet-Windows-Setup-*.exe ${LIN_ASSETS[@]+"${LIN_ASSETS[@]}"} ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}
   gh release create "v$VER" --repo "$REPO" --target main --title "v$VER" --notes "$notes" "$TMP/asset/"*
   ok "GitHub release v$VER（附件 $(cd "$TMP/asset" && ls | tr '\n' ' ')）"
 }
@@ -407,6 +412,7 @@ if [[ $DRY == 1 ]]; then
   step "Dry run 通过 / passed — 正式发版会做 / a real run would:"
   echo "    build dist/LuluPet.app + zip → $([[ $INSTALL == 1 ]] && echo "install to $INSTALLED, ~/Desktop/LuluPet-v$VER.zip → ")commit on master → public tree → release branch → push github main → gh release v$VER"
   echo "    Release assets: LuluPet.zip LuluPet.zip.sig$(for f in ${WIN_ASSETS[@]+"${WIN_ASSETS[@]}"} ${LIN_ASSETS[@]+"${LIN_ASSETS[@]}"}; do printf ' %s %s.sig' "$(basename "$f")" "$(basename "$f")"; done)$(for f in ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}; do printf ' %s' "$(basename "$f")"; done)"
+  echo "    Versioned copies (no .sig):$(for f in dist/LuluPet.zip ${WIN_ASSETS[@]+"${WIN_ASSETS[@]}"} ${LIN_ASSETS[@]+"${LIN_ASSETS[@]}"} ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}; do n="$(versioned_name "$VER" "$(basename "$f")")" && printf ' %s' "$n"; done)"
   echo "    Release notes:"; release_notes | sed 's/^/      /'
   exit 0
 fi
