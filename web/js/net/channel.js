@@ -347,6 +347,15 @@ export class Channel extends EventTarget {
   /** Hosted pairs: envelopes that did not open (dropped messages; presence read as lastSeen / device only). */
   get undecryptable() { return this.fb.stats?.dropped ?? 0; }
 
+  /**
+   * 停用旧版本: when the relay last saw a ≤ 0.25 client write on each seat of this pair → {lulu: ms|null, lumei: ms|null}.
+   * null = not 噜噜中转 / no such answer; undefined = this read failed (the caller keeps what it had).
+   */
+  async oldClientSeenAt() {
+    if (!this.hosted || typeof this.fb.oldClientSeenAt !== "function") return null;
+    try { return await this.fb.oldClientSeenAt({ timeoutMs: 8000 }); } catch { return undefined; }
+  }
+
   /** The presence of `seat`: from the hosted presence stream while it is live, else a GET. */
   async readPresence(seat) {
     if (this.presenceStream?.live) return this.presenceStream.get(seat);

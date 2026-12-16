@@ -130,8 +130,8 @@ public enum VisitGeometry {
     /// The visitor enters from the screen edge nearer the host and stands on that side, unless there is no
     /// room there, in which case it runs past the host and stands on the other side.
     public static func arrival(host: CGRect, visitorWindowWidth w: CGFloat, visitorSpriteWidth s: CGFloat,
-                               screen: CGRect, gap: CGFloat = Visits.standGap, others: [CGRect] = []) -> VisitPlan {
-        let entry: Side = host.midX < screen.midX ? .left : .right
+                               screen: CGRect, bounds: CGRect? = nil, gap: CGFloat = Visits.standGap) -> VisitPlan {
+        let entry = tripSide(for: host, screen: screen)
         let inset = (w - s) / 2
         let leftX = host.minX - gap - s - inset       // visitor sprite's maxX = host.minX - gap
         let rightX = host.maxX + gap - inset          // visitor sprite's minX = host.maxX + gap
@@ -142,39 +142,69 @@ public enum VisitGeometry {
         case .left: stand = leftFits || !rightFits ? .left : .right
         case .right: stand = rightFits || !leftFits ? .right : .left
         }
-        let entryX = offscreenX(side: entry, windowWidth: w, screen: screen, others: others)
+        let entryX = offscreenX(side: entry, windowWidth: w, screen: bounds ?? screen)
         return VisitPlan(entrySide: entry, entryX: entryX, standX: stand == .left ? leftX : rightX, standSide: stand)
     }
 
     /// Where the home pet runs for "去找TA". `window` = the home pet's window frame, `spriteWidth` its
-    /// visible sprite width.
-    public static func go(window: CGRect, spriteWidth s: CGFloat, screen: CGRect, others: [CGRect] = []) -> GoPlan {
+    /// visible sprite width, `screen` = visible frame of the display it is on (`displayIndex`), `bounds` = that display's
+    /// full frame (off screen means past it, not just past a side Dock; default `screen`).
+    public static func go(window: CGRect, spriteWidth s: CGFloat, screen: CGRect, bounds: CGRect? = nil) -> GoPlan {
         let inset = (window.width - s) / 2
-        if window.midX < screen.midX {
+        if tripSide(for: window, screen: screen) == .left {
             return GoPlan(side: .left, edgeX: screen.minX - inset,
-                          offscreenX: offscreenX(side: .left, windowWidth: window.width, screen: screen, others: others))
+                          offscreenX: offscreenX(side: .left, windowWidth: window.width, screen: bounds ?? screen))
         }
         return GoPlan(side: .right, edgeX: screen.maxX - window.width + inset,
-                      offscreenX: offscreenX(side: .right, windowWidth: window.width, screen: screen, others: others))
+                      offscreenX: offscreenX(side: .right, windowWidth: window.width, screen: bounds ?? screen))
     }
 
-    /// Window x where a window of `windowWidth` is past `screen`'s `side` edge AND not on any neighbouring display
-    /// (`others` = every display's frame; ones beside `screen`, overlapping it vertically, are skipped over). Without
-    /// this a pet "off screen" at `screen.maxX` is parked on the next monitor.
-    public static func offscreenX(side: Side, windowWidth w: CGFloat, screen: CGRect, others: [CGRect]) -> CGFloat {
-        let beside = others.filter { $0.minY < screen.maxY && $0.maxY > screen.minY }
-        var x = side == .left ? screen.minX - w : screen.maxX
-        for _ in 0..<beside.count + 1 {   // each pass can only move past one more display
-            switch side {
-            case .left:
-                guard let d = beside.first(where: { $0.minX < x + w && $0.maxX > x }) else { return x }
-                x = d.minX - w
-            case .right:
-                guard let d = beside.first(where: { $0.minX < x + w && $0.maxX > x }) else { return x }
-                x = d.maxX
-            }
+    /// The edge a trip leaves by / comes back by (and a visitor comes in by): the nearer horizontal edge of the pet's
+    /// OWN display `screen`, never one of another monitor — with several displays the pet slips out at its screen's
+    /// border (the app clips it there) instead of walking across the neighbouring one (0.33.2, dual-monitor feedback).
+    public static func tripSide(for rect: CGRect, screen: CGRect) -> Side {
+        rect.midX < screen.midX ? .left : .right
+    }
+
+    /// Window x where a window of `windowWidth` is just past `screen`'s `side` edge (pass the display's full frame). With a monitor beside that edge
+    /// the window then sits on it, so the app hides whatever part of the pet is outside its own display (`PetWindow.lane`).
+    public static func offscreenX(side: Side, windowWidth w: CGFloat, screen: CGRect) -> CGFloat {
+        side == .left ? screen.minX - w : screen.maxX
+    }
+
+    /// Whether a pet window that stopped at `window` stays clipped to `lane` (`PetWindow.lane`): only when it is wholly
+    /// past it (exited / parked off its display). Anywhere else — home, a spot straddling a border, a visitor's stand —
+    /// the clip goes, so it never lingers on a pet that is on screen.
+    public static func keepsLane(window: CGRect, lane: ClosedRange<CGFloat>) -> Bool {
+        window.maxX <= lane.lowerBound || window.minX >= lane.upperBound
+    }
+
+    /// The lane a pet window keeps when its run stops at `window`: all of it when another run takes over at once
+    /// (`superseded`, e.g. a deliver turning a pet that is running home around — the caller just set the lane for
+    /// the run back out), else only while `keepsLane`.
+    public static func laneAfterRun(_ lane: ClosedRange<CGFloat>, window: CGRect, superseded: Bool) -> ClosedRange<CGFloat>? {
+        superseded || keepsLane(window: window, lane: lane) ? lane : nil
+    }
+
+    /// Which of `screens` a pet with window `rect` is on: the one holding most of it (a pet straddling a shared
+    /// border belongs to the display with the larger share; a tie goes to the first listed), else — off every
+    /// display — the nearest one. nil only without screens.
+    public static func displayIndex(of rect: CGRect, in screens: [CGRect]) -> Int? {
+        guard !screens.isEmpty else { return nil }
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        func area(_ r: CGRect) -> CGFloat {
+            let i = r.intersection(rect)
+            return i.isNull ? 0 : i.width * i.height
         }
-        return x
+        func dist(_ r: CGRect) -> CGFloat {
+            let dx = max(r.minX - c.x, 0, c.x - r.maxX), dy = max(r.minY - c.y, 0, c.y - r.maxY)
+            return dx * dx + dy * dy
+        }
+        var best = 0
+        for i in screens.indices.dropFirst() where area(screens[i]) > area(screens[best]) { best = i }
+        if area(screens[best]) > 0 { return best }
+        for i in screens.indices.dropFirst() where dist(screens[i]) < dist(screens[best]) { best = i }
+        return best
     }
 
     /// The home pet's saved window origin, pulled back onto a display when the one it was on is gone (unplugged,

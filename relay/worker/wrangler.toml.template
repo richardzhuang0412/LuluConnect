@@ -16,6 +16,9 @@ workers_dev = false
 [vars]
 # hosted = 噜噜中转 (routing ids, sealed envelopes only); compat = today's plaintext clients and pair codes
 RELAY_MODE = "hosted"
+# 停用旧版本 (core/cutoff.js, docs/upgrade-compat.md §47): "1" = answer clients positively identified as <= 0.25 with 403. Keep the line
+# here (not only as a `--var` on one deploy): a later plain `wrangler deploy` re-reads this file and would otherwise switch it off again.
+REJECT_OLD_CLIENTS = "0"
 
 [[durable_objects.bindings]]
 name = "PAIRS"
@@ -47,3 +50,6 @@ head_sampling_rate = 0.01   # request logs carry the URL, i.e. the routing id: k
 
 # v0.30.3 edge cache for ≤ 0.25 clients' tools reads (worker/src/edge-cache.js, docs/upgrade-compat.md §42): on by
 # default with a 20 s window; EDGE_CACHE_S = "0" turns it off (seconds, at most 60). No binding needed (Cache API).
+
+# 停用旧版本: flip REJECT_OLD_CLIENTS in [vars] above ("1" on / "0" off) only with the owner's OK on the day, then `npx wrangler deploy`.
+# CUTOFF_DATE = "YYYY-MM-DD" (optional [vars] entry) only moves the day /notice.json announces (default 2026-12-29).

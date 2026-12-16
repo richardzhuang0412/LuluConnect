@@ -18,6 +18,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     var onFeedback: (() -> Void)?      // v0.29 意见反馈…
     var onWardrobe: (() -> Void)?      // v0.30 选择造型 → 打开造型衣橱…
     var onUpdateTapped: (() -> Void)?  // v0.14 「有新版本 vX」
+    var onUpdateSelf: (() -> Void)?   // 停用旧版本: my own version is too old → the line starts the updater
     var onPingUpgrade: (() -> Void)?   // v0.15.5 「TA 还在用 vX」 line → 叫 TA 升级
     /// v0.12: 「天气小组件」 toggled (the new state).
     var onTogglePin: (() -> Void)?
@@ -422,12 +423,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// v0.11.2: the upgrade line (nil / empty = hidden).
     /// `pingable` (v0.15.5): the 「TA 还在用 vX」 line is clickable and sends 「叫 TA 升级」.
-    func setVersionLine(_ text: String?, pingable: Bool = false) {
+    /// 停用旧版本: `urgent` draws the line in red; `updateSelf` makes a click start the updater instead of the ping.
+    func setVersionLine(_ text: String?, pingable: Bool = false, urgent: Bool = false, updateSelf: Bool = false) {
         versionLine.title = text ?? ""
+        if urgent, let text {
+            versionLine.attributedTitle = NSAttributedString(string: text, attributes: [
+                .foregroundColor: NSColor(red: 0.81, green: 0.20, blue: 0.16, alpha: 1), .font: NSFont.menuFont(ofSize: 0)])
+        } else {
+            versionLine.attributedTitle = nil
+        }
         versionLine.isHidden = text == nil
-        versionLine.isEnabled = pingable
-        versionLine.target = pingable ? self : nil
-        versionLine.action = pingable ? #selector(pingUpgrade) : nil
+        versionLine.isEnabled = pingable || updateSelf
+        versionLine.target = (pingable || updateSelf) ? self : nil
+        versionLine.action = updateSelf ? #selector(updateSelfTapped) : pingable ? #selector(pingUpgrade) : nil
     }
 
     var versionLineTitle: String? { versionLine.isHidden ? nil : versionLine.title }
@@ -705,6 +713,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func goVisit() { onGoVisit?() }
     @objc private func peek() { onPeek?() }
     @objc private func pingUpgrade() { onPingUpgrade?() }
+    @objc private func updateSelfTapped() { onUpdateSelf?() }
     @objc private func openSettings() { onSettings?() }
     @objc private func openWhatsNew() { onWhatsNew?() }
     @objc private func checkUpdate() { onCheckUpdate?() }

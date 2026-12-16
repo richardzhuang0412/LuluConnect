@@ -1061,3 +1061,45 @@ Mac 从 v0.11.2 / v0.15.5 起会提示「TA 还在用 vX · 📣 叫 TA 升级�
   测量：首次打开 142 个请求 / 480 KB / 4.0 s → 11 个请求 / 273 KB / 2.4 s（之后 service worker 预缓存其余 `build/`，共 26 个 / 335 KB）；回访 141 个 304 / 2.3 s → 4 个 304（含 `js/boot.js`）/ 0.7 s。
 - 测试：`web/tests/bundle.test.mjs`（没有 esbuild 时跳过打包那一项）、`web/tests/sw-build.test.mjs`（预缓存失败、两代保留、v2 清理）；
   `node tools/e2e_web_deploy.mjs`：开着 A 的标签页时换成 B，旧标签页照样拿到 A 的 css / worker；过时的 HTML 自己刷新一次。
+
+
+## 47. 停用旧版本（2026-12-29 起噜噜中转不再服务 ≤ 0.25；线上格式只加不改）
+
+决定：从 2026-12-29 起，作者的噜噜中转不再服务 0.25 及更早的客户端（它们占设备的约 18%，却占中转请求的约 55%）。这一节是「怎么做」的记录；
+**拒绝开关默认关，打开要作者当天明确同意。**
+
+- **中转拒绝（`relay/core/cutoff.js`，`worker/src/index.js`）**：环境变量 `REJECT_OLD_CLIENTS` = `1` / `on` / `true`（默认没有 = 关，行为和以前完全一样）时，
+  对**明确认出是 ≤ 0.25** 的客户端的房间请求（REST、SSE、WebSocket 升级；配对和群）回 **403**，不碰 Durable Object。
+  旧客户端对 401 / 403 显示「未连接：数据库规则拒绝访问」（至少不像网络抖动），不看响应体。认法：`core/stats.js clientOfRequest`（客户端自己的标签，否则 User-Agent）：
+  `windows|linux|mac 0.x.y`（x ≤ 25，Electron 的 User-Agent 里就有版本）；v0.29.1 以前的 Mac 只报 build 号（`mac b<N>`）：
+  100 ≤ N ≤ 427 算旧（v0.26.0 的发版提交是 430、它自己的构建是 429，留 2 个 build 的余量：个别 0.25 末尾的 build 仍被服务，0.26 绝不会被拒；N < 100 是公开仓库的源码构建，不拒）。
+  **认不出来的一律不拒**：没有 / 空 User-Agent、脚本、爬虫、浏览器（`web`）、没有版本的 `android app` / `ios app`、`mac dev`、所有 ≥ 0.26 的版本。
+  不碰：`/`、`/_relay/health`、`/notice.json`、推送公钥、OPTIONS 预检、意见反馈、统计（它们在房间路由之前或之外）。
+  **怎么安全地打开**：开关放在填好的 `wrangler.toml` 的 `[vars]` 里（模板里已有一行 `REJECT_OLD_CLIENTS = "0"`）。当天经作者明确同意后把它改成 `"1"`，`cd relay/worker && npx wrangler deploy`，
+  并把这次改动留在文件里。**不要只用 `npx wrangler deploy --var REJECT_OLD_CLIENTS:1`**：`--var` 只管这一次部署，之后任何不带它的普通 `wrangler deploy`（比如发别的修复）都会按 wrangler.toml 重新部署、把开关悄悄关回去
+  （Cloudflare 面板里手填的变量同理会被覆盖）。关掉：改回 `"0"` 再部署。部署后用 `curl <中转>/notice.json` 看 `enforced` 是不是 `true`，它就是开关的当前状态。
+- **公告（`GET /notice.json`）**：公开、可缓存（`Cache-Control: public, max-age=3600`）、不进 Durable Object：
+  `{"minVersion":"0.26.0","cutoff":"2026-12-29","enforced":false}`；`enforced` = 拒绝开关现在开着；`CUTOFF_DATE`（YYYY-MM-DD）可以不改代码就把公告的日子挪走。
+  日子按 Asia/Shanghai 当天 00:00。为什么放在中转而不写死在客户端：① 日期和开关是中转的事，客户端写死了日期，作者一推迟就说错话；② 只在用噜噜中转的配对才请求
+  （自己的 Firebase 不受影响，所以不会看到提示）；③ 以后再有一次停用不用等用户升级。拿不到（离线 / 404 / 乱码）= 没有公告 = 不提示，已拿到的公告存在本机（网页 `lulupet.cutoffNotice`、Mac 档案的 `cutoffNotice`），启动时没网也知道。
+- **客户端（0.33.1 之后的版本：Mac + 网页 / Windows / Linux / 安卓壳）**：启动时和之后每 6 小时读一次公告。
+  ① 我自己的版本低于 `minVersion`：Mac 🍊 菜单里一行红字（点一下启动更新）+ 宠物旁一个红色提示；网页顶部一条红条，「更新」按钮（网页：刷新；Windows / Linux：一键更新）。
+  ② TA（任何一个配对）的 presence `app` 低于 `minVersion`：红字「TA 的噜噜版本太旧，12 月 29 日起将无法连接，叫 TA 更新吧」（当天起「…已被停用，叫 TA 更新」），
+  复用「📣 叫 TA 升级」（同一条 `upgradeTo` 文字消息、每个版本每个配对一次）；有多个配对时每个配对一行、写名字。TA 在线时宠物旁再出一次提示，每个（TA 版本，阶段）一次（`cutoffNoticedFor`），日子一到再来一次；代替普通的「还在用 vX」那条。
+  逻辑在 `web/js/core/cutoff.js` 和 `LuluCore/ClientCutoff.swift`（同样的规则、同样的字、两边测试一致，`now` 注入）；今天没有 ≥ 0.26 的客户端低于 0.26，所以 ① 是留给以后的停用的。
+- **怎么知道 TA 的版本，以及漏报**：先看 TA 的 presence `app`（再加上面的「老版本来过」标记）。Mac 从 0.11.2 起就写它，所以 TA 是 Mac ≤ 0.25 一定能认出来；网页 / Windows / Linux / 安卓从 0.33 才写，
+  **0.26 – 0.32 和 ≤ 0.25 的这几个平台都不写 `app`，在 presence 里长得一样**，所以只看 `app` 时，不写 `app` = 不知道 = 不提醒；TA 是 Windows / Linux ≤ 0.25 时靠中转的「老版本来过」标记补上（TA 3 天内没开过就不会有，宁可漏报，不误报）。
+  还没发过 presence 的 TA（刚配对、`app` 还没读到）同样不提醒。`app` 解析不了（空、`mac b412`、`0.0.0`、四段、字母）也不提醒。
+- **「老版本来过」标记（补上 Windows / Linux ≤ 0.25 的漏报）**：中转对每个请求都认得客户端，所以由它按**座位**记下「最近一次 ≤ 0.25 的客户端在这个座位上写东西是什么时候」。
+  座位只能从**写**判断：≤ 0.25 的客户端只写自己的座位（心跳 PUT `presence/<座位>`、`tools/<座位>/…`、`read/<座位>`、`devices/<座位>`），它的读却会碰到 TA 的座位，所以读、消息流、群都不记（没有座位 = 不提醒）。
+  Worker 把这样的写转给配对的 Durable Object 时加一个只有 Worker 能设的内部头 `x-relay-old: <座位>`（客户端自己带的同名头一律丢掉）；对象把时间按座位记在内存里，**最多每小时写一次存储**，并且**用到才读**存储（只有来过旧客户端的房间才读，`core/cutoff.js OldMarker`），所以几乎不增加存储读写。
+  成员读：`GET /pairs/<id>/oldclient.json` → `{"oldClientSeenAt": {"lulu": 毫秒|null, "lumei": 毫秒|null}}`（REST 和房间 WebSocket 都行，由 `core/relay.js` 在对象里直接回答；群不提供；只读）。
+  新客户端（Mac + 网页 / Windows / Linux / 安卓壳）**只看 TA 的座位**：我自己另一台没升级的旧设备写的是我的座位，不会被当成 TA。
+  **TA 的 `app` 能解析时只看 `app`**（≥ 最低版本 = 不提醒，不管标记多新，TA 已经升级了）；`app` 没有 / 解析不了 / `0.0.0` 时才用标记：3 天内 TA 的座位有标记就显示同一条「TA 的噜噜版本太旧…」，「📣 叫 TA 升级」照样可用（TA 的版本不知道也发，每个我的版本一次）。
+  **读标记要省**：只在有公告、而且 TA 的版本不知道或低于最低版本时读，每 30 分钟一次，停用日之后一周停止；读失败保留上一次的值。群：成员不好分，客户端不提示。
+  **边缘缓存不影响**：`edge-cache.js` 只缓存 ≤ 0.25 的 `tools` 读取，命中时确实不进 Durable Object；但旧客户端每 20 秒的 presence 心跳是写、没命中的请求也都照常进对象，请求头在命中检查之后才加，所以标记不会丢（`relay/test/cutoff.test.mjs` 里有一条覆盖）。
+  **开关打开时**：403 在 Worker 里就回了、到不了对象（先验证房间 id：乱编的 id + 旧 User-Agent 不会造出 Durable Object），所以 Worker 自己替该房间的座位续标记：每个房间每个座位每个实例最多每小时给对象发一次内部请求（不是每次被拒的重试）。
+  选这个而不是「标记冻结在停用那刻」，是因为冻结的话 3 天后 TA 的提醒就消失了，而 TA 其实还在被拒。标记和开关无关：开关关着也照常记。
+- **没做**：群（客厅）成员的版本（成员记录里有 `app?`，但还没接到这条提醒上）；Node 版中转（自建的）不带公告。
+- 测试：`relay/test/cutoff.test.mjs`（开 / 关 × 旧 / 新 / 认不出的 × REST / SSE / 升级；公告）；`web/tests/cutoff*.test.mjs`；`LuluCoreTests`（`CutoffTests.swift`）；
+  端到端 `tools/e2e_upgrade_nudge.mjs`（第 5 段：网页红条、两个配对、当天前后、自己的版本、没有公告）、`tools/e2e_cutoff_mac.py`（Mac 的菜单红字、宠物旁提示、当天前后、自己的版本、没有公告）。

@@ -111,6 +111,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .conn { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
 .conn:empty { display: none; }
 .conn[data-tone="bad"] { color: var(--bad); }
+/* 停用旧版本 (ui/cutoff-banner.js): the red strip under the title bar */
+.cutoff-banner { flex: none; background: #fdecea; color: #a8271b; border-bottom: 1px solid #f2b8b0; font-size: 13px; font-weight: 600; }
+.cutoff-banner[hidden] { display: none; }
+.cutoff-line { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+.cutoff-line + .cutoff-line { border-top: 1px solid #f2b8b0; }
+.cutoff-text { flex: 1; min-width: 0; }
+.cutoff-btn { appearance: none; border: 0; border-radius: 999px; background: #cf4a3c; color: #fff; padding: 3px 12px; font-size: 12px; font-weight: 700; cursor: pointer; flex: none; }
+.cutoff-btn:hover { background: #b93d30; }
 .conn-short { display: none; }   /* the 桌宠 window's pill (below) */
 .update { background: var(--accent-soft); border-radius: 999px; padding: 1px 4px 1px 10px; font-size: 12px; white-space: nowrap; }
 body.first-run .titlebar .ta-line { visibility: hidden; }

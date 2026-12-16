@@ -40,6 +40,8 @@ import { modeSection } from "./settings-section.js";
 import { icon } from "./icons.js";
 import { createMiniLounge } from "./lounge-row.js";
 import { createUpgradeNudge, PING_BUTTON } from "../upgrade-nudge.js";
+import { createCutoff } from "../cutoff-banner.js";
+import { relayURL as hostedRelayURL } from "../deps.js";
 
 const WIDE = "(min-width: 720px)";
 
@@ -340,6 +342,12 @@ export async function runMinimal(config, { version, pairs }) {
   }
 
   // ---- 叫 TA 升级 (ui/upgrade-nudge.js): per pair, once per TA version, as a card ----
+  // 停用旧版本 (ui/cutoff-banner.js): the same red strip as the panel's
+  const cutoff = createCutoff({
+    el: $("#cutoff-banner"), store, fetchFn: (...a) => fetch(...a), base: () => hostedRelayURL(), list: () => rt.list(),
+    mine: () => (window.luluDesktop?.isDesktop && window.luluDesktop.version) || version(),
+    update: () => (window.luluDesktop?.isDesktop ? window.luluDesktop.installUpdate?.() : location.reload()),
+  });
   const upgrade = createUpgradeNudge({
     mine: () => version(),
     show: ({ pair, line, onShown }) => {
@@ -350,8 +358,9 @@ export async function runMinimal(config, { version, pairs }) {
     },
     send: (partial, pair) => send(partial, pair),
     quiet: () => document.hidden || dnd.isOn() || pomodoro.focusing(),
-    toast, name: nameFor,
+    toast, name: nameFor, cutoff: cutoff.source,
   });
+  cutoff.attach(upgrade);
   let upgradeTodoKey = "null";
   function upgradeTodo(pair) {
     const s = pair ? upgrade.status(pair) : null;
@@ -649,6 +658,7 @@ export async function runMinimal(config, { version, pairs }) {
     noteHostedPartner(pair.config, presence);   // 噜噜中转: TA's Mac too old for the hosted protocol → one toast
     st.online = !!online;
     upgrade.check(pair);   // TA's Mac older than mine → 「叫 TA 升级」 once per TA version
+    cutoff.refresh();      // 停用旧版本: TA's version below the announced minimum → the red strip
     if (pair === cur()) {
       renderPartner();
       const k = JSON.stringify(upgrade.status(pair));   // 待设置's 「TA 的版本比你旧」 follows
@@ -832,6 +842,7 @@ export async function runMinimal(config, { version, pairs }) {
     pair.st.conn = { error: "未连接：" + (e?.message || "出错了") };
     if (pair === cur()) renderConn();
   } });
+  cutoff.start();
   rt.watchOtherTabs(() => location.reload());   // another tab added / removed / promoted a pair: this copy is stale
   const pendingAction = await notify.takePending();
   if (pendingAction) handleAction(pendingAction);

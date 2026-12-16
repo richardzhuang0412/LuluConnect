@@ -147,6 +147,41 @@ final class PetWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    // MARK: Trip lane (0.33.2, multi-monitor)
+
+    /// Screen x range of the display a trip runs on. While set, the part of the pet outside it is not drawn, so a
+    /// pet leaving by (or parked just past) a border shared with another monitor slips out there instead of showing
+    /// up on the neighbour. Transient: cleared when a run ends anywhere but wholly past it (`VisitGeometry.keepsLane`),
+    /// on a drag, and by the visit reset.
+    var lane: ClosedRange<CGFloat>? {
+        didSet { applyLane() }
+    }
+
+    override func setFrameOrigin(_ point: NSPoint) {
+        super.setFrameOrigin(point)
+        if lane != nil { applyLane() }
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(frameRect, display: flag)
+        if lane != nil { applyLane() }
+    }
+
+    private func applyLane() {
+        guard let layer = petView.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let lane else { layer.mask = nil; return }
+        let lo = min(max(lane.lowerBound - frame.minX, 0), frame.width)
+        let hi = min(max(lane.upperBound - frame.minX, lo), frame.width)
+        if lo <= 0, hi >= frame.width { layer.mask = nil; return }
+        let mask = layer.mask ?? CALayer()
+        mask.backgroundColor = NSColor.black.cgColor
+        mask.frame = CGRect(x: lo, y: 0, width: hi - lo, height: frame.height)
+        layer.mask = mask
+    }
+
     // MARK: Character
 
     /// Loads the three clips for `character`/`outfit` and resizes the window so idle is 170 pt tall.
@@ -737,7 +772,7 @@ final class PetWindow: NSPanel {
     /// Uses the `run` clip (facing right, mirrored when running left); without one, idle with a
     /// small vertical bob. The saved position is not touched.
     func run(toX targetX: CGFloat, speed: CGFloat = Visits.runSpeed, completion: (() -> Void)? = nil) {
-        stopRunning()
+        stopRunning(superseded: true)   // a new run (e.g. turning around mid-run) keeps the lane its caller just set
         let startX = frame.minX, y = frame.minY
         let duration = max(0.05, VisitGeometry.runDuration(targetX - startX, speed: speed))
         let runClip = clips[.run]
@@ -763,15 +798,17 @@ final class PetWindow: NSPanel {
     }
 
     /// Cancels a run in place (no completion).
-    func stopRunning() {
+    /// `superseded`: another run starts right away (`run(toX:)`), so the trip lane stays.
+    func stopRunning(superseded: Bool = false) {
         guard runTimer != nil else { return }
         runFinish = nil
-        finishRunning()
+        finishRunning(superseded: superseded)
     }
 
-    private func finishRunning() {
+    private func finishRunning(superseded: Bool = false) {
         runTimer?.invalidate()
         runTimer = nil
+        if let l = lane { lane = VisitGeometry.laneAfterRun(l, window: frame, superseded: superseded) }   // only an exited pet stays clipped
         player.verticalOffset = 0
         player.mirrored = false
         returnToRest()
@@ -1022,6 +1059,7 @@ private final class PetView: NSView {
         if !dragging && hypot(dx, dy) < Self.dragThreshold { return }
         if !dragging {
             dragging = true
+            w.lane = nil   // 0.33.2: a dragged pet is never clipped
             pendingClick?.cancel()
             pendingClick = nil
         }

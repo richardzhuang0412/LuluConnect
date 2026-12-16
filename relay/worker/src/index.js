@@ -35,10 +35,11 @@ import {
   StatsStore, sealBatch, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS,
 } from "../../core/stats.js";
 import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../../core/feedback.js";
-import { THROTTLE_MEMO_MS, throttle, collector } from "./isolate.js";
+import { THROTTLE_MEMO_MS, throttle, collector, oldMarks } from "./isolate.js";
 import { PushSender, vapidFromEnv } from "../../core/push.js";
 import { PUSH_KEY_PATH } from "../../core/relay.js";
 import { restRoute } from "../../core/stats.js";
+import { isCutoffClient, cutoffOn, noticeBody, NOTICE_PATH, OldMarker, OLD_HEADER, MARK_HEADER, OLD_PERSIST_MS, OLD_SEATS, oldSeatOf } from "../../core/cutoff.js";
 import { edgeCache, edgeWindow, isOldClient, toolsPath, touchesTools, edgeLookup, edgeStore, edgeMarkWrite } from "./edge-cache.js";
 
 const CORS = {
@@ -137,6 +138,10 @@ async function route(request, env, url, ctx) {
     const vapid = vapidFromEnv(env);
     return done(vapid ? json(200, { publicKey: vapid.publicKey }, { "Cache-Control": "public, max-age=3600" }) : json(404, { error: "Not found" }));
   }
+  if (url.pathname === NOTICE_PATH && (request.method === "GET" || request.method === "HEAD")) {
+    // 停用旧版本 (core/cutoff.js): a public notice for new clients; answered here, no Durable Object, cacheable
+    return done(json(200, noticeBody(env), { "Cache-Control": "public, max-age=3600" }));
+  }
   const m = /^\/(pairs|groups)\/([^/]+?)(?:\.json$|\/)/.exec(url.pathname);
   const ids = m?.[1] === "groups" || env.RELAY_MODE !== "compat" ? HOSTED_ID : PAIR_CODE;
   const sock = socketRoute(url.pathname);
@@ -145,12 +150,26 @@ async function route(request, env, url, ctx) {
     if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") return done(json(426, { error: "Upgrade Required" }));
     if (!ids.test(sock.id)) return done(refuseSocket({ status: 404 }), 404);
   } else if (!m || !ids.test(m[2])) return done(json(404, { error: "Not found" }));
+  // 停用旧版本 (core/cutoff.js), OFF unless REJECT_OLD_CLIENTS is set: a room request of a client positively identified
+  // as ≤ 0.25 gets 403 (old clients show 「数据库规则拒绝访问」, not a network blip). Unknown clients are never refused.
+  // After the id check above, so a made-up id with an old User-Agent never reaches a Durable Object.
+  const old = !!(m || sock) && isCutoffClient(clientOfRequest(request.headers, url));
+  // the seat an old client is proven to hold: only by a write to its own seat's nodes (REST, pairs; core/cutoff.js oldSeatOf)
+  const oldSeat = old && !sock ? oldSeatOf(m[1], request.method, restRoute(url.pathname)?.segs) : null;
+  if (old && cutoffOn(env)) {
+    // The 403 never reaches the object, so the seat's 「老版本来过」 mark (core/cutoff.js OldMarker) is renewed from here, at
+    // most once an hour per room per isolate (a retrying old client must not cost a Durable Object request each time):
+    // without it the mark would freeze at the cutoff and the partner's warning would vanish 3 days later while still blocked.
+    if (oldSeat) markRoomOld(env, m[2], oldSeat, ctx);
+    return done(json(403, { error: "This version is no longer supported. Please update LuluPet." }));
+  }
   const stub = env.PAIRS.get(env.PAIRS.idFromName(m[1] === "groups" ? `g:${m[2]}` : m[2]));
   if (sock) {
     let res;
     try {
       const headers = new Headers(request.headers);
       headers.set("x-relay-ip", request.headers.get("cf-connecting-ip") ?? "?");
+      oldHeader(headers, null);
       if (statsOn(env) && request.cf?.country) headers.set("x-relay-country", request.cf.country);   // §38: frames' country
       // §38 (v0.29.1): the frames' client as the Worker sees it (tag or User-Agent), so the object needs neither
       if (statsOn(env)) headers.set("x-relay-client", clientOfRequest(request.headers, url));
@@ -178,6 +197,7 @@ async function route(request, env, url, ctx) {
   if (memo) return done(memo, 429, { memo: true });
   const headers = new Headers(request.headers);
   headers.set("x-relay-ip", request.headers.get("cf-connecting-ip") ?? "?");
+  oldHeader(headers, oldSeat);
   try {
     if (sse) {
       headers.set("Upgrade", "websocket");
@@ -198,6 +218,30 @@ async function route(request, env, url, ctx) {
   } catch (e) {
     return done(unavailable(e));
   }
+}
+
+/** x-relay-old is the Worker's alone: whatever a client sent is dropped, then set to the seat a ≤ 0.25 client wrote (core/cutoff.js). */
+function oldHeader(headers, seat) {
+  headers.delete(OLD_HEADER);
+  headers.delete(MARK_HEADER);
+  if (seat) headers.set(OLD_HEADER, seat);
+}
+
+/** Tells the pair's object that a ≤ 0.25 client was seen on `seat` (the switch is on: its request is refused here). ≤ 1 per room and seat per hour. */
+function markRoomOld(env, id, seat, ctx) {
+  const key = `${id} ${seat}`;
+  const now = Date.now();
+  if ((oldMarks.get(key) ?? 0) + OLD_PERSIST_MS > now) return;
+  if (oldMarks.size >= 10_000) for (const [k, t] of oldMarks) if (t + OLD_PERSIST_MS <= now) oldMarks.delete(k);
+  if (oldMarks.size >= 10_000) oldMarks.clear();
+  oldMarks.set(key, now);
+  const p = (async () => {
+    try {
+      await env.PAIRS.get(env.PAIRS.idFromName(id)).fetch(new Request(`https://room.internal/pairs/${id}/oldclient.json`,
+        { method: "POST", headers: { [OLD_HEADER]: seat, [MARK_HEADER]: "1" } }));
+    } catch { /* the mark is best effort */ }
+  })();
+  try { ctx.waitUntil(p); } catch { /* no ctx (tests): it still runs */ }
 }
 
 /**
@@ -334,7 +378,10 @@ export class PairRelay {
       run: (q, ...args) => { sql.exec(q, ...args); },
       tx: (fn) => ctx.storage.transactionSync(fn),
     };
+    // 停用旧版本: when a ≤ 0.25 client was last seen here — memory, persisted at most hourly (core/cutoff.js OldMarker)
+    this.old = new OldMarker({ load: () => ctx.storage.get("oldSeen"), save: (o) => { ctx.storage.put("oldSeen", o); } });   // read lazily
     this.relay = createRelay({
+      oldClientSeenAt: () => this.old.seen(),
       store: new SqlStore(adapter),
       mode: env.RELAY_MODE === "compat" ? "compat" : "hosted",
       externalSinks: () => this.socketSinks(),
@@ -400,6 +447,11 @@ export class PairRelay {
   ridOf(state) { return state.root === "groups" ? `g:${state.id}` : state.id; }
 
   async fetch(request) {
+    // only the Worker sets these (it drops any a client sent): a ≤ 0.25 client was seen in this room
+    if (OLD_SEATS.includes(request.headers.get(OLD_HEADER))) {
+      await this.old.mark(request.headers.get(OLD_HEADER));
+      if (request.headers.get(MARK_HEADER) === "1") return new Response(null, { status: 204 });
+    }
     const route = socketRoute(new URL(request.url).pathname);
     if (route && (request.headers.get("upgrade") ?? "").toLowerCase() === "websocket") {
       const ok = admitSocket(this.relay, route);

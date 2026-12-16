@@ -202,7 +202,7 @@ export class Relay {
    * @param {(raw: object) => void} [o.statsSink]  §38: receives a socket's frame counters (core/stats.js socketBatch,
    *        ids still in clear: the sink seals them) when it closes or every few hours; null = frames are not counted
    */
-  constructor({ store, mode = "hosted", idPattern, limits = {}, now = () => Date.now(), externalSinks, onWrite, reject = false, sockets, statsSink = null }) {
+  constructor({ store, mode = "hosted", idPattern, limits = {}, now = () => Date.now(), externalSinks, onWrite, reject = false, sockets, statsSink = null, oldClientSeenAt = null }) {
     this.store = store;
     this.mode = mode;
     this.idPattern = idPattern ?? (mode === "hosted" ? HOSTED_ID : PAIR_CODE);
@@ -217,6 +217,7 @@ export class Relay {
     this.sockets = sockets ?? ((rid) => this.socketsByRoom.get(rid) ?? []);
     this.onWrite = onWrite ?? (() => {});
     this.reject = reject;
+    this.oldClientSeenAt = oldClientSeenAt;   // async () => {lulu, lumei}: when a ≤ 0.25 client was last seen on each seat (core/cutoff.js)
     this.statsSink = statsSink;
     this.pushPublicKey = null;   // v0.30: set by core/push.js PushSender
     this.stats = { requests: 0, status: {}, streamsOpened: 0, messagesWritten: 0, bytesIn: 0, socketsOpened: 0, frames: 0, presenceHeld: 0 };
@@ -361,6 +362,10 @@ export class Relay {
     const sp = this.space(rid);
     const lim = sp.limits;
     if (!this.buckets.take(`r:${rid}`, lim.requestsPerMin, lim.requestBurst)) return throttled("room");
+    // 停用旧版本 (core/cutoff.js OldMarker): a room-scoped read the Durable Object answers from its own memory
+    if (this.oldClientSeenAt && !sp.group && method === "GET" && segs.length === 1 && segs[0] === "oldclient") {
+      return json(200, { oldClientSeenAt: await this.oldClientSeenAt() });
+    }
     try {
       const info = sp.checkPath(segs);
       const q = parseQuery(url.searchParams);

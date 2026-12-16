@@ -101,6 +101,15 @@ public final class PairChannel {
     private let client: FirebaseClient
     /// Hosted relay: the pair's room on 噜噜中转 (every write sealed, every read opened; presence via its stream).
     public var isHosted: Bool { client.isHosted }
+
+    /// 停用旧版本: when the relay last saw a ≤ 0.25 client WRITE on each seat of this pair → ["lulu": ms, "lumei": ms] (a seat
+    /// never seen is absent). nil = the read failed (the caller keeps what it had); empty = not 噜噜中转 / nothing seen.
+    public func oldClientSeenAt() async -> [String: Int64]? {
+        guard client.isHosted else { return [:] }
+        guard let obj = try? await client.room.request("GET", "oldclient", timeout: 8) as? [String: Any],
+              let seen = obj["oldClientSeenAt"] as? [String: Any] else { return nil }
+        return seen.reduce(into: [:]) { out, kv in if let n = kv.value as? NSNumber, ["lulu", "lumei"].contains(kv.key) { out[kv.key] = n.int64Value } }
+    }
     /// Hosted relay: envelopes that did not open and were dropped (never delivered, never crash).
     public var droppedEnvelopes: Int { client.droppedEnvelopes.total }
     /// Hosted relay (DESIGN §3.2): the presence stream replaces the two presence polls while it is up.

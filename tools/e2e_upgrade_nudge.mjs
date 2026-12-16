@@ -14,7 +14,11 @@
 //   2 A: 待设置 → 「TA 的版本比你旧」 → 📣 叫 TA 升级 → B gets the Mac's text with upgradeTo = 0.32.0, once; the row is settled
 //   3 A adds C (朋友): C's notice (噜噜, v0.24.1) → 📣 → C gets the ping, B nothing new; C's keys are C's own
 //   4 after a reload: no notice for either pair
-//   5 no page errors; no console line contains either code
+//   5 停用旧版本 (§47): the relay's /notice.json is stubbed at the page (the Node relay has no such route; the Worker's own is
+//     tested in relay/test/cutoff.test.mjs): before the day, A's red strip says 「噜妹的噜噜版本太旧，M 月 D 日起…」 for B and
+//     「噜噜的…」 for C (two pairs → their names) and each old TA gets one cutoff notice; after the day 「…已被停用，叫 TA 更新」;
+//     my own version below the minimum → 「此版本已停用，请更新」; no notice (a relay without it) → no strip
+//   6 no page errors; no console line contains either code
 //
 // Needs Playwright (playwright-core from the npx cache, or PW=<dir>) and a Chromium headless shell (SHELL_BIN=<path>).
 // Relay only (relay/node/server.mjs --mode hosted, temp sqlite). LULU_E2E_PORT_BASE moves the ports (default 18851:
@@ -287,10 +291,50 @@ async function main() {
   ok((await notices(A)).length === 0, "4. A after a reload with two pairs: no notice", JSON.stringify(await notices(A)));
   ok((await pings(B)).length === 1 && (await pings(C)).length === 1, "4. no ping went out again");
 
-  // ---- 5.
-  ok(pageErrors.length === 0, "5. no page errors", pageErrors.slice(0, 6).join(" | "));
+  // ---- 5. 停用旧版本: the relay's notice (stubbed here), red strip + notice per old TA
+  const ymd = (ms) => new Date(ms + 8 * 3_600_000).toISOString().slice(0, 10);
+  const md = (d) => `${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日`;
+  const soon = ymd(Date.now() + 14 * 86_400_000), gone = ymd(Date.now() - 2 * 86_400_000);
+  const ctxA = A.context();
+  const stub = async (cutoff, enforced = false) => {
+    await ctxA.unroute("**/notice.json*").catch(() => {});
+    await ctxA.route("**/notice.json*", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ minVersion: "0.26.0", cutoff, enforced }) }));
+  };
+  const strip = (page) => page.evaluate(() => [...document.querySelectorAll("#cutoff-banner .cutoff-line")].map((x) => x.textContent));
+  const cutoffBubbles = (page) => page.evaluate(() => window.__cutoffSeen ?? []);
+  const watchCutoff = (page) => page.evaluate(() => {
+    window.__cutoffSeen = [];
+    const scan = () => { const t = document.querySelector(".lw-bubble.show .lw-b-text")?.textContent ?? ""; if (t.includes("版本太旧") && !window.__cutoffSeen.includes(t)) window.__cutoffSeen.push(t); };
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] }); scan();
+  });
+  await A.evaluate(() => { localStorage.removeItem("lulupet.cutoffNotice"); });
+  await stub(soon);
+  await A.reload(); await ready(A); await watchNotices(A); await watchCutoff(A); await allOnline(A);
+  ok(await waitFor(async () => (await strip(A)).length === 2, { timeout: 20_000 }), "5. A: two red lines (B and C are both below 0.26)", JSON.stringify(await strip(A)));
+  let lines = await strip(A);
+  ok(lines.some((t) => t.startsWith("噜妹的噜噜版本太旧，" + md(soon) + "起将无法连接，叫 TA 更新吧")) && lines.some((t) => t.startsWith("噜噜的噜噜版本太旧，" + md(soon) + "起将无法连接，叫 TA 更新吧")),
+    "5. A: before the day, the named line for each pair", JSON.stringify(lines));
+  ok(await waitFor(async () => (await cutoffBubbles(A)).length >= 1, { timeout: 20_000 }), "5. A: a cutoff notice beside the pet for an old TA", JSON.stringify(await cutoffBubbles(A)));
+  ok((await notices(A)).length === 0, "5. the plain 「还在用」 notice does not stack on the cutoff one", JSON.stringify(await notices(A)));
+  await shot(A, "cutoff-strip-soon");
+  await stub(gone, true);
+  await A.reload(); await ready(A); await allOnline(A);
+  ok(await waitFor(async () => (await strip(A)).length === 2 && (await strip(A)).every((t) => /已被停用，叫 TA 更新/.test(t)), { timeout: 20_000 }), "5. A: after the day 「…已被停用，叫 TA 更新」", JSON.stringify(await strip(A)));
+  await shot(A, "cutoff-strip-over");
+  await ctxA.route("**/version.json*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: "0.25.0" }) }));
+  await A.reload(); await ready(A); await allOnline(A);
+  ok(await waitFor(async () => (await strip(A))[0] === "此版本已停用，请更新更新", { timeout: 20_000 }), "5. A on 0.25.0: first line 「此版本已停用，请更新」 + the 更新 button", JSON.stringify(await strip(A)));
+  await ctxA.unroute("**/notice.json*");
+  await ctxA.route("**/notice.json*", (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+  await A.evaluate(() => localStorage.removeItem("lulupet.cutoffNotice"));
+  await A.reload(); await ready(A); await allOnline(A);
+  await sleep(2500);
+  ok((await strip(A)).length === 0 && await A.evaluate(() => document.getElementById("cutoff-banner").hidden), "5. no notice from the relay → no strip", JSON.stringify(await strip(A)));
+
+  // ---- 6.
+  ok(pageErrors.length === 0, "6. no page errors", pageErrors.slice(0, 6).join(" | "));
   const leaks = consoleLines.filter((l) => SECRETS.some((x) => l.includes(x)));
-  ok(leaks.length === 0, `5. no console line (${consoleLines.length} seen) contains either code`, `${leaks.length} line(s)`);
+  ok(leaks.length === 0, `6. no console line (${consoleLines.length} seen) contains either code`, `${leaks.length} line(s)`);
 }
 
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });

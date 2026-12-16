@@ -29,10 +29,10 @@ final class NoticeWindow: NSPanel {
     /// Shows the notice beside `petFrame` (the pet sprite's screen rect). With `autoHide`, it
     /// fades away by itself after that many seconds.
     func show(title: String?, body: String, actionTitle: String? = nil, action: (() -> Void)? = nil,
-              autoHide: TimeInterval? = nil, beside petFrame: NSRect) {
+              autoHide: TimeInterval? = nil, urgent: Bool = false, beside petFrame: NSRect) {
         guard !suppressed else { return }
         let view = NoticeView(
-            title: title, message: body, actionTitle: actionTitle,
+            title: title, message: body, actionTitle: actionTitle, urgent: urgent,
             onAction: { [weak self] in self?.dismiss(); action?() },
             onClose: { [weak self] in self?.dismiss() }
         )
@@ -97,10 +97,14 @@ private struct NoticeView: View {
     let title: String?
     let message: String
     let actionTitle: String?
+    /// 停用旧版本: red instead of orange.
+    var urgent = false
     let onAction: () -> Void
     let onClose: () -> Void
 
-    private static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
+    private static let orange = Color(red: 0.91, green: 0.54, blue: 0.29)
+    private static let red = Color(red: 0.81, green: 0.29, blue: 0.24)
+    private var accent: Color { urgent ? Self.red : Self.orange }
     private static let cream = Color(red: 1.0, green: 0.97, blue: 0.93)
 
     var body: some View {
@@ -109,7 +113,7 @@ private struct NoticeView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(Self.accent)
+                        .foregroundStyle(accent)
                     Spacer(minLength: 8)
                     Button(action: onClose) {
                         Image(systemName: "xmark.circle.fill")
@@ -122,7 +126,7 @@ private struct NoticeView: View {
             }
             Text(message)
                 .font(.system(size: 12, design: .rounded))
-                .foregroundStyle(Color(white: 0.3))
+                .foregroundStyle(urgent ? Self.red : Color(white: 0.3))
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let actionTitle {
@@ -134,7 +138,7 @@ private struct NoticeView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
-                            .background(Capsule().fill(Self.accent))
+                            .background(Capsule().fill(accent))
                     }
                     .buttonStyle(.plain)
                 }
@@ -149,7 +153,7 @@ private struct NoticeView: View {
                 .fill(Self.cream)
                 .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
         )
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Self.accent.opacity(0.25), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(accent.opacity(0.25), lineWidth: 1))
         .padding(12)
         .fixedSize()
         .environment(\.colorScheme, .light)

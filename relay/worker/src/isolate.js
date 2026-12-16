@@ -12,3 +12,5 @@ export const THROTTLE_MEMO_MS = 2_000;
 export const throttle = new Map();
 /** §38: this isolate's statistics counters (memory only; core/stats.js). */
 export const collector = new StatsCollector();
+/** 停用旧版本: room → when this isolate last told the room's object about a request it rejected (≤ 1 per room per hour). */
+export const oldMarks = new Map();

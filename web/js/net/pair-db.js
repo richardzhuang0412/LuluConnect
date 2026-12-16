@@ -221,6 +221,14 @@ function createSealedDb(config, { fetch, EventSource, WebSocket }) {
       if (/(^|&)shallow=true(&|$)/.test(opts.query ?? "")) return fb.get(path, opts);
       return openAt(keys, path, await fb.get(path, opts), stats);
     },
+    /** 停用旧版本: when the relay last saw a ≤ 0.25 client write on each seat → {lulu, lumei} (ms | null), or null if not answered. Not sealed. */
+    async oldClientSeenAt(opts = {}) {
+      const { fb } = await ready;
+      const r = (await fb.get("oldclient", opts))?.oldClientSeenAt;
+      if (!r || typeof r !== "object") return null;
+      const at = (v) => (Number.isSafeInteger(v) ? v : null);
+      return { lulu: at(r.lulu), lumei: at(r.lumei) };
+    },
     async put(path, body, opts = {}) {
       const { keys, fb } = await ready;
       await fb.put(path, await sealAt(keys, path, body), opts);

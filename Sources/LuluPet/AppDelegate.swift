@@ -40,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var demoDismissBubble: TimeInterval?  // click away every bubble after N s (lets a text visit end)
         var autovisit: [TimeInterval] = []   // "去找TA" through the real channel at these seconds after launch
         var snapshotAt: [TimeInterval] = []  // with --snapshot DIR: capture at these seconds into DIR/t<sec>/
+        var fakeCutoffNotice: String?   // --fake-cutoff-notice JSON: this 停用旧版本 notice instead of the relay's /notice.json (testing)
+        var fakeOldSeen: TimeInterval?   // --fake-old-seen SECONDS: the relay's 「≤ 0.25 client seen in the room」 marker is that long ago (testing)
+        var fakeNow: Date?   // --fake-now ISO8601: the clock the cutoff day is compared with (testing)
         var fakeAppVersion: String?   // --fake-app-version X: report X as my app version (testing the upgrade nudge)
         var presenceFast = false  // 2 s heartbeat / poll, offline after 6 s (testing)
         var seatCheckInterval: TimeInterval?   // --seat-check-interval S: read my own seat every S s instead of ~3 min (testing)
@@ -187,6 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "--autovisit": autovisit = Self.seconds(it.next())
                 case "--snapshot-at": snapshotAt = Self.seconds(it.next())
                 case "--presence-fast": presenceFast = true
+                case "--fake-cutoff-notice": fakeCutoffNotice = it.next()
+                case "--fake-old-seen": fakeOldSeen = it.next().flatMap(TimeInterval.init)
+                case "--fake-now": fakeNow = it.next().flatMap { ISO8601DateFormatter().date(from: $0) }
                 case "--fake-app-version": fakeAppVersion = it.next(); AppVersionSource.override = fakeAppVersion; RelayClientTag.version = fakeAppVersion
                 case "--seat-check-interval": seatCheckInterval = it.next().flatMap(TimeInterval.init)
                 case "--demo-settings-character":
@@ -582,6 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.onWhatsNew = { [weak self] in self?.openWhatsNew(page: .updates) }   // v0.13
         statusMenu.onSetupTodos = { [weak self] in self?.openWhatsNew(page: .todos) }
         statusMenu.onPingUpgrade = { [weak self] in self?.pingPartnerToUpgrade() }   // v0.15.5
+        statusMenu.onUpdateSelf = { [weak self] in self?.updater.updateTapped() }   // 停用旧版本
         statusMenu.onCheckUpdate = { [weak self] in self?.updater.check(manual: true) }   // v0.14
         statusMenu.onFeedback = { [weak self] in self?.openFeedback() }   // v0.29
         statusMenu.onWardrobe = { [weak self] in self?.openWardrobe() }   // v0.30 造型衣橱
@@ -787,6 +794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // --- end v0.11 welcome
         planUpgradeCard(hadConfig: hadConfig)
+        startCutoff()
         syncSetupTodoMenu()
         if let text = options.demoFeedback {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -1177,6 +1185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         ch.onPartnerPresence = { [weak self, weak ch] _ in
             self?.pairs.partnerChanged()   // 和谁玩 rows (every pair)
+            self?.evaluateCutoffNotices()   // 停用旧版本: any pair's TA below the minimum (a notice once per launch)
             guard let self, let ch, self.pairs.isCurrent(ch) else { return }   // prelaunch-A
             if let p = ch.partnerPresence {   // v0.23: one line per change (hosted interop checks read it)
                 let line = "place \(p.place?.name ?? "-"), outfit \(p.outfit ?? "-"), dnd \(p.dnd?.mood ?? "-"), app \(p.app ?? "-")"
@@ -1562,6 +1571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func evaluateUpgradeNudge() {
         // v0.15.5: an open 更新日志 window follows the partner's version / my ping state.
         defer { if let w = whatsNewWindow, w.isVisible { w.model.refresh() } }
+        if showCutoffLine() { return }   // 停用旧版本: the red line wins over the plain 「还在用 vX」 ones
         guard let config, config.effectiveMode != .solo, let channel, partnerOnline == true else {
             statusMenu.setVersionLine(nil)
             return
@@ -1611,6 +1621,125 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     actionTitle: pingable ? "📣 叫 TA 升级" : "知道了",
                     action: { [weak self] in if pingable { self?.pingPartnerToUpgrade() } },
                     beside: pet.spriteScreenRect)
+    }
+
+    // MARK: 停用旧版本 (LuluCore ClientCutoff, docs/upgrade-compat.md §47)
+
+    private lazy var cutoff = CutoffController(defaults: store.defaults)
+    /// "self <phase>" / "<pair id> <TA version> <phase>": the notices already shown in this launch.
+    private var cutoffShown = Set<String>()   // also stored (`cutoffNoticedFor`), like the web's: once per phase, across launches
+    /// pair id → the relay's 「≤ 0.25 client wrote on this seat」 markers (ms per seat), read every 30 min while TA's version is
+    /// unknown or low (CutoffNotice.shouldPollOld); a failed read keeps the last value.
+    private var cutoffOldSeen: [String: [String: Int64]] = [:]
+    private var cutoffHostedCount = 0
+    private var cutoffOldTimer: Timer?
+
+    private func rememberCutoffShown(_ key: String) {
+        cutoffShown.insert(key)
+        store.defaults.set(Array(cutoffShown.sorted().suffix(60)), forKey: "cutoffNoticedFor")
+    }
+
+    private var cutoffNow: Date { options.fakeNow ?? Date() }
+    /// 噜噜中转 is only the pairs on the owner's relay: the notice means nothing for the others.
+    private var hostedPairs: [PairsController.PairRuntime] { pairs.all.filter { $0.entry.config.isHosted } }
+    private var cutoffBase: URL? {
+        guard let cfg = hostedPairs.first?.entry.config ?? (config?.isHosted == true ? config : nil) else { return nil }
+        return URL(string: HostedRelay.url(config: cfg, defaults: store.defaults))
+    }
+
+    private func startCutoff() {
+        cutoffShown = Set(store.defaults.stringArray(forKey: "cutoffNoticedFor") ?? [])
+        cutoff.onChange = { [weak self] in
+            self?.pollCutoffOldSeen()
+            self?.evaluateUpgradeNudge()
+            self?.evaluateCutoffNotices()
+        }
+        if let json = options.fakeCutoffNotice { cutoff.fix(json) } else { cutoff.start(base: { [weak self] in self?.cutoffBase }) }
+        cutoffOldTimer = Timer.scheduledTimer(withTimeInterval: CutoffNotice.oldPollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollCutoffOldSeen() }
+        }
+        pollCutoffOldSeen()
+    }
+
+    /// The relay's marker for each hosted pair whose TA's version is unknown or low (only while a notice exists).
+    private func pollCutoffOldSeen() {
+        guard let n = cutoff.notice else { return }
+        let now = cutoffNow
+        for rt in hostedPairs where n.shouldPollOld(partnerApp: rt.channel.partnerPresence?.app, now: now) {
+            let id = rt.id, ch = rt.channel
+            if let ago = options.fakeOldSeen {
+                cutoffOldSeen[id] = [rt.entry.config.role.partner.rawValue: Int64((now.timeIntervalSince1970 - ago) * 1000)]
+                evaluateUpgradeNudge(); evaluateCutoffNotices()
+                continue
+            }
+            Task { [weak self] in
+                guard let at = await ch.oldClientSeenAt() else { return }   // a failed read keeps the last value
+                await MainActor.run {
+                    guard let self, self.cutoffOldSeen[id] != at else { return }
+                    self.cutoffOldSeen[id] = at
+                    self.evaluateUpgradeNudge()
+                    self.evaluateCutoffNotices()
+                }
+            }
+        }
+    }
+
+    /// TA's version below the minimum (presence `app`, which decides alone when it parses), else the relay's marker for TA's seat.
+    private func partnerCutoffWarning(_ rt: PairsController.PairRuntime, _ n: CutoffNotice, _ now: Date) -> CutoffNotice.Warning? {
+        n.partnerCutoffWarning(app: rt.channel.partnerPresence?.app,
+                               oldSeenAt: cutoffOldSeen[rt.id]?[rt.entry.config.role.partner.rawValue], now: now, who: partnerWho(for: rt))
+    }
+
+    /// The red menu line: my own version below the minimum first, else the current pair's TA (online or not).
+    /// true = the line is set (the plain upgrade lines stay out of the way).
+    private func showCutoffLine() -> Bool {
+        guard let n = cutoff.notice, !hostedPairs.isEmpty || config?.isHosted == true else { return false }
+        let now = cutoffNow, mine = AppVersionSource.current
+        if let w = n.selfWarning(mine: mine, now: now) {
+            statusMenu.setVersionLine(w.line, urgent: true, updateSelf: true)
+            return true
+        }
+        guard config?.isHosted == true, config?.effectiveMode != .solo, let cur = pairs.current,
+              let w = partnerCutoffWarning(cur, n, now) else { return false }
+        // TA's version may be unknown (only the relay's marker): one ping per my version still goes out
+        let pingable = partnerOnline == true && !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(currentScope)) && AppVersion(mine) != nil
+        statusMenu.setVersionLine(pingable ? w.line + " · 📣 叫 TA 升级" : w.line, pingable: pingable, urgent: true)
+        return true
+    }
+
+    /// 「TA」 with one pair, the pair's name with several.
+    private func partnerWho(for rt: PairsController.PairRuntime?) -> String {
+        guard pairs.all.count > 1, let rt else { return "TA" }
+        return pairs.displayName(rt.id)
+    }
+
+    /// A notice beside the pet, once per launch for each (me | pair + TA's version) and phase: my own version first, then
+    /// each online TA below the minimum (any pair; the next one on the next presence read, not stacked over this one).
+    private func evaluateCutoffNotices() {
+        guard let n = cutoff.notice, !hostedPairs.isEmpty, let pet, !hide.isHidden, !dndOn, !holdingForFocus else { return }
+        let now = cutoffNow, mine = AppVersionSource.current
+        if let w = n.selfWarning(mine: mine, now: now) {
+            let key = "self \(w.phase.rawValue)"
+            guard !cutoffShown.contains(key) else { return }
+            rememberCutoffShown(key)
+            NSLog("[lulu] cutoff: my version %@ is below the minimum v%@ (%@)", mine ?? "?", n.minVersion.description, w.phase.rawValue)
+            notice.show(title: w.phase == .over ? "此版本已停用" : "当前版本即将停用", body: w.line, actionTitle: "更新",
+                        action: { [weak self] in self?.updater.updateTapped() }, urgent: true, beside: pet.spriteScreenRect)
+            return
+        }
+        for rt in hostedPairs where rt.channel.partnerOnline == true {
+            guard let w = partnerCutoffWarning(rt, n, now) else { continue }
+            let v = w.version ?? "old"
+            let key = "\(rt.id) \(v) \(w.phase.rawValue)"
+            guard !cutoffShown.contains(key) else { continue }
+            rememberCutoffShown(key)
+            let isCurrent = rt.id == pairs.current?.id
+            let pingable = isCurrent && !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(rt.scope)) && AppVersion(mine) != nil
+            NSLog("[lulu] cutoff: a partner on v%@ is below the minimum v%@ (%@)", v, n.minVersion.description, w.phase.rawValue)
+            notice.show(title: "TA 的噜噜版本太旧", body: w.line, actionTitle: pingable ? "📣 叫 TA 升级" : "知道了",
+                        action: { [weak self] in if pingable { self?.pingPartnerToUpgrade() } }, urgent: true, beside: pet.spriteScreenRect)
+            return
+        }
     }
 
     // MARK: 噜噜中转: 「删除我们在中转上的数据」 (DESIGN §6.3)
@@ -1878,13 +2007,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Once per my version: a normal text message + `upgradeTo`, sent like any text (queues when TA is offline).
     private func pingPartnerToUpgrade() {
         guard let role, !isSolo, let mine = AppVersionSource.current,
-              UpgradePing.canPing(mine: mine, partner: channel?.partnerPresence?.app, sent: store.upgradePingSent(currentScope)),
+              UpgradePing.canPing(mine: mine, partner: channel?.partnerPresence?.app, sent: store.upgradePingSent(currentScope)) || cutoffPingAllowed(mine: mine),
               let ping = UpgradePing.message(from: role, version: mine) else { return }
         store.setUpgradePingSent(mine, currentScope)
         NSLog("[lulu] upgrade ping: v%@ → partner on v%@", mine, channel?.partnerPresence?.app ?? "?")
         send(ping)
         pet?.showToast("已经叫 TA 升级啦")
         evaluateUpgradeNudge()   // the menu line stops being clickable
+    }
+
+    /// 停用旧版本: TA's version is unknown but the relay saw a ≤ 0.25 client in this room: the ping still goes out, once per my version.
+    private func cutoffPingAllowed(mine: String) -> Bool {
+        guard let n = cutoff.notice, let cur = pairs.current, cur.entry.config.isHosted, partnerCutoffWarning(cur, n, cutoffNow) != nil else { return false }
+        return !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(currentScope))
     }
 
     /// The current pair's key scope (the upgrade nudge / ping are remembered per pair).
@@ -1913,6 +2048,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Multi-pair: some pair's presence / online state / unread changed, or the list / the current pair: the 和谁玩
     /// rows, the Settings 「配对」 rows and an open Settings window follow.
     private func pairsChanged() {
+        // 停用旧版本: a hosted pair was added mid-session → read the notice now (not at the next 6 h tick)
+        let hosted = hostedPairs.count
+        if hosted > cutoffHostedCount, cutoff.notice == nil || cutoffHostedCount == 0 { cutoff.refreshNow(base: cutoffBase) }
+        if hosted != cutoffHostedCount { cutoffHostedCount = hosted; pollCutoffOldSeen() }
         let menuRows = pairs.menuRows
         let cur = pairs.current?.id
         statusMenu?.setPairs(menuRows)
@@ -4810,6 +4949,8 @@ extension AppDelegate: PairHooksHost {
             "seatConfirmAsks": seatConfirmAsks,
             "waitingVisitors": visits.waitingPairs.map { index($0) ?? NSNull() as Any },
             "awayQueued": awayMessages.count + tripMessages.count,
+            "versionLine": statusMenu.versionLineTitle ?? NSNull(),   // 叫 TA 升级 / 停用旧版本 lines
+            "cutoffNotices": cutoffShown.count,
         ]
     }
 

@@ -270,23 +270,67 @@ do {
     check(h.side == .left && h.edgeX == -20 && h.offscreenX == -150, "go: left edge \(h)")
     check(abs(VisitGeometry.runDuration(440) - 2) < 1e-9, "run duration at 220 pt/s")
 }
-// prelaunch B (B16): "off screen" must not be a neighbouring display; a home origin on a vanished display is pulled back.
+// 0.33.2 (dual-monitor feedback, replaces B16's "skip past the neighbour"): a trip leaves / comes back by the nearer
+// horizontal edge of the pet's OWN display and never walks across another one (the app clips it at that border);
+// a home origin on a vanished display is pulled back.
 do {
     let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let right = CGRect(x: 1440, y: -100, width: 1920, height: 1080)   // a monitor to the right
-    let left = CGRect(x: -1280, y: 0, width: 1280, height: 800)       // and one to the left
-    let all = [main, right, left]
-    check(VisitGeometry.offscreenX(side: .right, windowWidth: 150, screen: main, others: []) == 1440, "offscreen: single display, right")
-    check(VisitGeometry.offscreenX(side: .right, windowWidth: 150, screen: main, others: all) == 3360, "offscreen: past the right neighbour")
-    check(VisitGeometry.offscreenX(side: .left, windowWidth: 150, screen: main, others: all) == -1430, "offscreen: past the left neighbour")
-    check(VisitGeometry.offscreenX(side: .left, windowWidth: 150, screen: main, others: [main, right]) == -150, "offscreen: no left neighbour")
-    let above = CGRect(x: 1440, y: 2000, width: 1000, height: 800)   // beside in x but nowhere near vertically
-    check(VisitGeometry.offscreenX(side: .right, windowWidth: 150, screen: main, others: [main, above]) == 1440, "offscreen: a non-adjacent display is ignored")
-    let g = VisitGeometry.go(window: CGRect(x: 1250, y: 8, width: 150, height: 214), spriteWidth: 110, screen: main, others: all)
-    check(g.side == .right && g.offscreenX == 3360 && g.edgeX == 1440 - 150 + 20, "go: offscreen skips the neighbour, edge unchanged")
-    let a = VisitGeometry.arrival(host: CGRect(x: 1000, y: 8, width: 100, height: 170), visitorWindowWidth: 150, visitorSpriteWidth: 110, screen: main, others: all)
-    check(a.entryX == 3360, "arrival: enters from beyond the neighbour")
-    let size = CGSize(width: 150, height: 214)
+    let right = CGRect(x: 1440, y: -100, width: 1920, height: 1080)   // a taller monitor to the right
+    let left = CGRect(x: -1280, y: 0, width: 1280, height: 800)       // a shorter one to the left
+    let above = CGRect(x: 200, y: 900, width: 1000, height: 700)      // and one above the main display
+    let all = [main, right, left, above]
+    let win = CGSize(width: 150, height: 214)
+    func lane(_ x: CGFloat, _ y: CGFloat = 8, _ screens: [CGRect] = all) -> (Int?, Side?, CGFloat?) {
+        let r = CGRect(origin: CGPoint(x: x, y: y), size: win)
+        guard let i = VisitGeometry.displayIndex(of: r, in: screens) else { return (nil, nil, nil) }
+        let g = VisitGeometry.go(window: r, spriteWidth: 110, screen: screens[i])
+        return (i, g.side, g.offscreenX)
+    }
+    // Single display: unchanged — nearer edge, just past it.
+    check(lane(1250, 8, [main]) == (0, .right, 1440) && lane(100, 8, [main]) == (0, .left, -150), "trip edge: single display, right / left half")
+    check(lane(645, 8, [main]) == (0, .right, 1440) && lane(644, 8, [main]) == (0, .left, -150), "trip edge: single display, the middle splits")
+    // Pet on the main display's right half (the feedback): out by main's right edge, not past the right monitor.
+    check(lane(1250) == (0, .right, 1440), "trip edge: main right half → main's right edge (not 3360)")
+    check(lane(100) == (0, .left, -150), "trip edge: main left half → main's left edge (not past the left monitor)")
+    // Pet on the right monitor: its own edges (left half → the shared border, right half → its far edge).
+    check(lane(1600, 0) == (1, .left, 1440 - 150) && lane(3000, 0) == (1, .right, 3360), "trip edge: on the right monitor")
+    // Pet on the shorter left monitor, and on the one above the main display.
+    check(lane(-1200) == (2, .left, -1280 - 150) && lane(-300) == (2, .right, 0), "trip edge: on the left monitor")
+    check(lane(300, 1000) == (3, .left, 50) && lane(1000, 1000) == (3, .right, 1200), "trip edge: on the display above")
+    // Straddling the shared border: the display holding most of the window owns it.
+    check(lane(1330) == (0, .right, 1440), "trip edge: straddling, mostly on main → main's right edge")
+    check(lane(1400) == (1, .left, 1290), "trip edge: straddling, mostly on the right monitor → its left edge")
+    check(lane(1365) == (0, .right, 1440), "trip edge: straddling 75/75 → the first listed display")
+    // Off every display (unplugged): the nearest one.
+    check(VisitGeometry.displayIndex(of: CGRect(x: 5000, y: 8, width: 150, height: 214), in: all) == 1, "displayIndex: off every display → nearest")
+    check(VisitGeometry.displayIndex(of: .zero, in: []) == nil, "displayIndex: no screens")
+    // The visitor comes in on the host's display, from its nearer edge.
+    let a = VisitGeometry.arrival(host: CGRect(x: 1000, y: 8, width: 100, height: 170), visitorWindowWidth: 150, visitorSpriteWidth: 110, screen: main)
+    check(a.entrySide == .right && a.entryX == 1440, "arrival: enters from the host display's own edge")
+    let a2 = VisitGeometry.arrival(host: CGRect(x: 1600, y: 0, width: 100, height: 170), visitorWindowWidth: 150, visitorSpriteWidth: 110, screen: right)
+    check(a2.entrySide == .left && a2.entryX == 1440 - 150 && a2.standSide == .left, "arrival: host on the right monitor → in by its shared border \(a2)")
+    // A side Dock: visible frame inset, but "off screen" is past the display's full frame (not over the Dock strip).
+    let dockLeft = CGRect(x: 80, y: 0, width: 1360, height: 900), dockRight = CGRect(x: 0, y: 0, width: 1360, height: 900)
+    let gl = VisitGeometry.go(window: CGRect(x: 150, y: 8, width: 150, height: 214), spriteWidth: 110, screen: dockLeft, bounds: main)
+    check(gl.side == .left && gl.offscreenX == -150 && gl.edgeX == 80 - 20, "side Dock (left): leaves past the display edge, turns at the Dock \(gl)")
+    let gr = VisitGeometry.go(window: CGRect(x: 1150, y: 8, width: 150, height: 214), spriteWidth: 110, screen: dockRight, bounds: main)
+    check(gr.side == .right && gr.offscreenX == 1440 && gr.edgeX == 1360 - 150 + 20, "side Dock (right): leaves past the display edge \(gr)")
+    let ad = VisitGeometry.arrival(host: CGRect(x: 1200, y: 8, width: 100, height: 170), visitorWindowWidth: 150, visitorSpriteWidth: 110, screen: dockRight, bounds: main)
+    check(ad.entrySide == .right && ad.entryX == 1440, "side Dock: the visitor starts past the display edge, not over the Dock \(ad)")
+    check(VisitGeometry.go(window: CGRect(x: 150, y: 8, width: 150, height: 214), spriteWidth: 110, screen: dockLeft).offscreenX == -70, "no bounds → the visible frame (old callers)")
+    // The trip clip is transient: kept only on a window wholly past it (exited / parked), dropped anywhere on screen.
+    let mainLane: ClosedRange<CGFloat> = 0...1440
+    check(VisitGeometry.keepsLane(window: CGRect(x: 1440, y: 8, width: 150, height: 214), lane: mainLane), "lane: parked past the right edge → kept")
+    check(VisitGeometry.keepsLane(window: CGRect(x: -150, y: 8, width: 150, height: 214), lane: mainLane), "lane: parked past the left edge → kept")
+    check(!VisitGeometry.keepsLane(window: CGRect(x: 600, y: 8, width: 150, height: 214), lane: mainLane), "lane: home on screen → dropped")
+    check(!VisitGeometry.keepsLane(window: CGRect(x: 1365, y: 8, width: 150, height: 214), lane: mainLane), "lane: home straddling the shared border → dropped")
+    check(!VisitGeometry.keepsLane(window: CGRect(x: 1400, y: 8, width: 150, height: 214), lane: mainLane), "lane: stopped mid-exit (reset / turn) → dropped")
+    let midRun = CGRect(x: 1365, y: 8, width: 150, height: 214)   // straddling the border, running home
+    check(VisitGeometry.laneAfterRun(mainLane, window: midRun, superseded: true) == mainLane, "lane: a run started mid-run (turn around) keeps the caller's lane")
+    check(VisitGeometry.laneAfterRun(mainLane, window: midRun, superseded: false) == nil, "lane: a run that just stops mid-way drops it")
+    check(VisitGeometry.laneAfterRun(mainLane, window: CGRect(x: 1440, y: 8, width: 150, height: 214), superseded: false) == mainLane, "lane: a run ending parked off screen keeps it")
+    check(VisitGeometry.laneAfterRun(mainLane, window: CGRect(x: 600, y: 8, width: 150, height: 214), superseded: true) == mainLane, "lane: superseded on screen still keeps it (the new run decides)")
+    let size = win
     check(VisitGeometry.clampHome(origin: CGPoint(x: 600, y: 8), size: size, screens: [main]) == CGPoint(x: 600, y: 8), "clampHome: on a display → unchanged")
     check(VisitGeometry.clampHome(origin: CGPoint(x: 2500, y: 8), size: size, screens: [main]) == CGPoint(x: 1290, y: 8), "clampHome: display unplugged → clamped to the nearest one")
     check(VisitGeometry.clampHome(origin: CGPoint(x: 500, y: 5000), size: size, screens: [main]) == CGPoint(x: 500, y: 686), "clampHome: far above → clamped down")
@@ -4776,6 +4820,7 @@ runHistorySwitcherTests()   // multi-pair phase 3: 记录 person switcher rules 
 runVisitorQueueTests()   // multi-pair phase 3: visitor queue rules (Phase3Tests.swift)
 await runPairsSyncTests()   // multi-pair phase 1: PairChannel scope + parallel sign-off (PairsTests.swift)
 await runFeedbackTests()   // v0.29 意见反馈: contract payload, validation, draft, stubbed answers (FeedbackTests.swift)
+runCutoffTests()   // 停用旧版本: notice, the day, my / TA's version below the minimum, the words (CutoffTests.swift; the same cases as web/tests/cutoff.test.mjs)
 await runRoomSocketTests()   // v0.27 room socket on 噜噜中转: frames vs relay/spec/ws-frames.json, Node relay round trip (RoomSocketTests.swift)
 // MARK: NoticePlacement (v0.27.1: the notice beside the pet never covers the pet window / its resize handle)
 do {

@@ -50,6 +50,8 @@ import * as notify from "./ui/notify.js";
 import { stopPairPush } from "./ui/push-section.js";
 import { watchVersion } from "./ui/version.js";
 import { createUpgradeNudge, PING_BUTTON } from "./ui/upgrade-nudge.js";
+import { createCutoff } from "./ui/cutoff-banner.js";
+import { relayURL as hostedRelayURL } from "./ui/deps.js";
 import { setClientVersion } from "./net/relay-socket.js";
 import { setAppVersion } from "./net/channel.js";
 import { minimalPrefs, finePointer, switchMode, setFavicon } from "./ui/minimal/mode.js";
@@ -706,14 +708,22 @@ async function run(config, booted) {
   }
 
   // ---- 叫 TA 升级 (ui/upgrade-nudge.js): per pair, once per TA version, beside the pet ----
+  // 停用旧版本 (ui/cutoff-banner.js): the relay announces the day it stops serving old versions; a red strip says so for
+  // me and for each TA, and the notice below uses the same words
+  const cutoff = createCutoff({
+    el: $("#cutoff-banner"), store, fetchFn: (...a) => fetch(...a), base: () => hostedRelayURL(), list: () => allPairs(),
+    mine: () => (window.luluDesktop?.isDesktop && window.luluDesktop.version) || version,
+    update: () => (window.luluDesktop?.isDesktop ? window.luluDesktop.installUpdate?.() : location.reload()),
+  });
   const upgrade = createUpgradeNudge({
     mine: () => version,
     show: ({ pair, line, onShown }) => world.bubble({ header: pair.name(), line, tag: "upgrade-" + pair.id, sound: null, onShown,
       buttons: [{ title: PING_BUTTON, primary: true }, { title: "知道啦" }] }),
     send: (partial, pair) => send(partial, pair),
     quiet: () => !worldVisible() || dnd.isOn() || pomodoro.focusing(),
-    toast,
+    toast, cutoff: cutoff.source,
   });
+  cutoff.attach(upgrade);
   let upgradeTodoKey = "null";
   function upgradeTodo(pair) {
     const s = pair && !solo ? upgrade.status(pair) : null;
@@ -1161,6 +1171,7 @@ async function run(config, booted) {
     noteHostedPartner(pair.config, presence);   // 噜噜中转: TA's Mac too old for the hosted protocol → one toast
     st.online = !!online;
     upgrade.check(pair);   // TA's Mac older than mine → 「叫 TA 升级」 once per TA version
+    cutoff.refresh();      // 停用旧版本: TA's version below the announced minimum → the red strip
     if (pair === cur()) {   // 待设置's 「TA 的版本比你旧」 follows
       const k = JSON.stringify(upgrade.status(pair));
       if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
@@ -1251,7 +1262,7 @@ async function run(config, booted) {
     notifyIncoming(msg);
     readViewed();   // 记录 shows this pair on screen: read (its notification closes again)
   });
-  if (!soloPair) rt.on("added", (_, pair) => { deviceActivity(pair); renderTitle(); pairsChanged(); refreshPickers(); });
+  if (!soloPair) rt.on("added", (_, pair) => { deviceActivity(pair); renderTitle(); pairsChanged(); refreshPickers(); cutoff.notice.refresh(); cutoff.refresh(); });
   // A removed pair: its device-activity writer stops (no write recreates its room's devices node), its seat check goes.
   if (!soloPair) rt.on("removed", (_, pair) => {
     deviceWriters.get(pair.id)?.then((w) => w?.stop());
@@ -1260,12 +1271,13 @@ async function run(config, booted) {
     world.dropWaiting(pair.id);   // its messages waiting behind another pair's visitor go (never shown, never answered)
     for (const [k, m] of unreadMsgs) if (!pairOf(m)) unreadMsgs.delete(k);   // removed with its unread
     refreshPickers();   // an open 发给谁？ closes (the set of pairs changed)
+    cutoff.refresh();
     if (!rt.count()) return;   // the last pair: the page reloads to the welcome page (nothing left to view)
     // 记录 viewed it: back to the current pair (never another pair's view of a gone one); else just the pills
     viewPair(viewedAfter({ viewed: viewed?.id, current: cur()?.id, ids: rt.list().map((p) => p.id) }));
     pairsChanged();
   });
-  if (!soloPair) rt.on("renamed", () => { pairsChanged(); refreshPickers(); });   // 改备注: the 和谁玩 list shows the new name
+  if (!soloPair) rt.on("renamed", () => { pairsChanged(); refreshPickers(); cutoff.refresh(); });   // 改备注: the 和谁玩 list shows the new name
   // Another pair is chosen (🍊 和谁玩, the tray): 记录, TA's line, the pill and 传话 follow it; nothing reloads.
   rt.onCurrentChange((pair) => {
     viewPair(pair.id);   // 记录 follows the new current pair
@@ -1364,6 +1376,7 @@ async function run(config, booted) {
   if (soloPair) Promise.resolve(soloPair.channel.start()).catch((e) => startFailed(soloPair, e));
   else {
     rt.startAll({ onError: startFailed });
+    cutoff.start();
     rt.watchOtherTabs(() => location.reload());   // another tab added / removed / promoted a pair: this copy is stale
   }
   const pendingAction = await notify.takePending();

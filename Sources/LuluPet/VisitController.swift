@@ -275,6 +275,8 @@ final class VisitController {
         visitor?.stopRunning()
         visitor?.setRest(.idle)
         visitor?.orderOut(nil)
+        visitor?.lane = nil
+        host?.lane = nil   // 0.33.2: a reset mid-trip leaves no clip behind
         if homeState != .home, let host {
             host.stopRunning()
             host.setFrameOrigin(homeOrigin)
@@ -515,24 +517,36 @@ final class VisitController {
         return w
     }
 
-    /// Every display's frame, so "off screen" never lands on a neighbouring monitor (B16).
-    private var allScreenFrames: [NSRect] { NSScreen.screens.map(\.frame) }
+    /// The display a pet with window `rect` is on (LuluCore `VisitGeometry.displayIndex`): trips leave and come back
+    /// by its edges only, never across another monitor (0.33.2).
+    private func display(for rect: NSRect) -> NSScreen? {
+        let screens = NSScreen.screens
+        return VisitGeometry.displayIndex(of: rect, in: screens.map(\.visibleFrame)).map { screens[$0] } ?? NSScreen.main
+    }
 
     private func screenFrame(for rect: NSRect) -> NSRect {
-        (NSScreen.screens.first { $0.frame.intersects(rect) } ?? NSScreen.main)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        display(for: rect)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    /// The full frame of that display: "off screen" is past it (a side Dock is inside it).
+    private func fullFrame(for rect: NSRect) -> NSRect? { display(for: rect)?.frame }
+
+    /// The x range a pet running for a trip from / to `rect` is drawn in (`PetWindow.lane`): its display's full width.
+    private func lane(for rect: NSRect) -> ClosedRange<CGFloat>? {
+        display(for: rect).map { $0.frame.minX...$0.frame.maxX }
     }
 
     private func arrive(_ e: Event, host: PetWindow, visitor: PetWindow) {
         let p = VisitGeometry.arrival(host: host.visibleSpriteScreenRect, visitorWindowWidth: visitor.frame.width,
-                                      visitorSpriteWidth: visitor.idleSpriteWidth, screen: screenFrame(for: host.frame),
-                                      gap: Visits.standGap * petScale, others: allScreenFrames)
+                                      visitorSpriteWidth: visitor.idleSpriteWidth, screen: screenFrame(for: host.frame), bounds: fullFrame(for: host.frame),
+                                      gap: Visits.standGap * petScale)
         startVisitor(e, plan: p, host: host, visitor: visitor)
         visitor.run(toX: p.standX, completion: current { [weak self] in self?.meet() })
     }
 
     /// Puts the visitor at the edge, ready to run in for `e` (the caller starts the run).
-    private func startVisitor(_ e: Event, plan p: VisitPlan, host: PetWindow, visitor: PetWindow) {
+    /// `homeFrame` = where the host stands for this meeting (default: its window now).
+    private func startVisitor(_ e: Event, plan p: VisitPlan, host: PetWindow, visitor: PetWindow, homeFrame: NSRect? = nil) {
         plan = p
         visitorState = .entering
         pending = []
@@ -540,6 +554,7 @@ final class VisitController {
         load(e)
         visitStay = visitor.stayNames.randomElement()
         visitor.setRest(.idle)
+        visitor.lane = lane(for: homeFrame ?? host.frame)   // 0.33.2: comes in at the host display's border, not across a neighbour
         visitor.setFrameOrigin(NSPoint(x: p.entryX, y: host.frame.minY))
         visitor.setPetHidden(false)
         visitor.inputLocked = true
@@ -766,6 +781,7 @@ final class VisitController {
         visitor.playOnce(.wave, completion: current { [weak self, weak visitor] in
             guard let self, let visitor, self.visitorState == .leaving else { return }
             self.sound(.leave)   // v0.15.4: the footsteps start with the walk off screen (after the wave)
+            if let host = self.host { visitor.lane = self.lane(for: host.frame) }
             visitor.run(toX: plan.entryX) { [weak self, weak visitor] in
                 guard let self, self.visitorState == .leaving else { return }
                 visitor?.orderOut(nil)
@@ -790,8 +806,8 @@ final class VisitController {
         case .staying:
             visitor.setPetScale(s)
             let p = VisitGeometry.arrival(host: host.visibleSpriteScreenRect, visitorWindowWidth: visitor.frame.width,
-                                          visitorSpriteWidth: visitor.idleSpriteWidth, screen: screenFrame(for: host.frame),
-                                          gap: Visits.standGap * s, others: allScreenFrames)
+                                          visitorSpriteWidth: visitor.idleSpriteWidth, screen: screenFrame(for: host.frame), bounds: fullFrame(for: host.frame),
+                                          gap: Visits.standGap * s)
             plan = p
             visitor.setFrameOrigin(NSPoint(x: p.standX, y: host.frame.minY))
             Self.log("visitor resized to \(String(format: "%.2f", Double(s))), now \(p.standSide.rawValue) of host; frame \(NSStringFromRect(visitor.frame))")
@@ -875,9 +891,11 @@ final class VisitController {
             let m = send(Message.tripDeliver) ?? Message(from: hostSeat ?? hostCharacter ?? .lulu, kind: kind, ts: nowMs(), trip: Message.tripDeliver)
             tripMessage = m
             location.sent(ts: m.ts)
-            let p = VisitGeometry.go(window: host.frame, spriteWidth: host.idleSpriteWidth, screen: screenFrame(for: host.frame), others: allScreenFrames)
+            let home = NSRect(origin: homeOrigin, size: host.frame.size)   // (turning around: still its home display)
+            let p = VisitGeometry.go(window: host.frame, spriteWidth: host.idleSpriteWidth, screen: screenFrame(for: home), bounds: fullFrame(for: home))
             Self.log("deliver: \(before == .returning ? "turning around, " : "")running off the \(p.side.rawValue) edge with the \(kind.rawValue) "
                      + "(trip ts \(location.tripTs.map(String.init) ?? "-"), away \(Int(away)) s)")
+            host.lane = lane(for: home)
             host.run(toX: p.offscreenX) { [weak self, weak host] in
                 guard let self, self.homeState == .leaving, !self.location.bouncing else { return }
                 self.location.reachedAway(now: self.now)
@@ -912,9 +930,10 @@ final class VisitController {
                 host.inputLocked = true
                 notice.dismiss()
                 homeSound(.goVisit)
-                let p = VisitGeometry.go(window: host.frame, spriteWidth: host.idleSpriteWidth, screen: screenFrame(for: host.frame), others: allScreenFrames)
+                let p = VisitGeometry.go(window: host.frame, spriteWidth: host.idleSpriteWidth, screen: screenFrame(for: host.frame), bounds: fullFrame(for: host.frame))
                 Self.log("bounce: partner \(dnd ? (partnerDND == nil && partnerFocusHold ? "专注" : "勿扰") : "offline") → run off the \(p.side.rawValue) edge, look for TA, come back (\(sent ? "sent, queued for TA" : "nothing sent"))")
                 // Run off-screen like a real trip, "look around" out there for a moment, then come back.
+                host.lane = lane(for: host.frame)
                 host.run(toX: p.offscreenX) { [weak self] in
                     guard let self, self.homeState == .leaving else { return }
                     Self.log(String(format: "bounce: off-screen, back in %.1f s", Visits.bounceAwaySeconds))
@@ -964,6 +983,7 @@ final class VisitController {
             host.setFrameOrigin(NSPoint(x: host.frame.minX, y: safe.y))
         }
         location.startReturn()
+        host.lane = lane(for: NSRect(origin: homeOrigin, size: host.frame.size))   // in by its home display's border
         host.orderFrontRegardless()
         if !bounced { Self.log("running home") }
         host.run(toX: homeOrigin.x) { [weak self, weak host] in
@@ -1102,7 +1122,9 @@ final class VisitController {
         location.leaveAgain(away: 0)
         sound(.leave)
         let screen = screenFrame(for: host.frame)
-        let hostX = VisitGeometry.offscreenX(side: plan.entrySide, windowWidth: host.frame.width, screen: screen, others: allScreenFrames)
+        let hostX = VisitGeometry.offscreenX(side: plan.entrySide, windowWidth: host.frame.width, screen: fullFrame(for: host.frame) ?? screen)
+        host.lane = lane(for: host.frame)
+        visitor.lane = lane(for: host.frame)
         Self.log("leave together: both pets run off the \(plan.entrySide.rawValue) edge")
         var running = 2
         let done: () -> Void = { [weak self] in
@@ -1137,10 +1159,11 @@ final class VisitController {
         let homeFrame = NSRect(origin: homeOrigin, size: host.frame.size)
         let homeSprite = host.visibleSpriteScreenRect.offsetBy(dx: homeOrigin.x - host.frame.minX, dy: 0)
         let p = VisitGeometry.arrival(host: homeSprite, visitorWindowWidth: visitor.frame.width,
-                                      visitorSpriteWidth: visitor.idleSpriteWidth, screen: screenFrame(for: homeFrame),
-                                      gap: Visits.standGap * petScale, others: allScreenFrames)
+                                      visitorSpriteWidth: visitor.idleSpriteWidth, screen: screenFrame(for: homeFrame), bounds: fullFrame(for: homeFrame),
+                                      gap: Visits.standGap * petScale)
+        host.lane = lane(for: homeFrame)
         host.orderFrontRegardless()
-        startVisitor(e, plan: p, host: host, visitor: visitor)
+        startVisitor(e, plan: p, host: host, visitor: visitor, homeFrame: homeFrame)
         danceEvent?.bubble = nil   // B8: now in `pending` (a reset hands it back from there, not twice)
         // A step behind ours, so the two are seen running in one after the other.
         let behind = visitor.idleSpriteWidth * 0.8
