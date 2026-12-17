@@ -1,11 +1,14 @@
 // 新版本：检查 + 一键更新（Windows 安装版、Linux AppImage）。
 //
-// 检查：问 GitHub 最新的 release 是哪个版本（每 6 小时一次），比当前新就在托盘 / 右键菜单 / 设置里显示，并弹一次系统通知
+// 检查：先问我们自己域名上的下载镜像（https://app.richzlulupet.com/dl/latest.json，国内能连，6 秒超时），连不上再问 GitHub
+// 最新的 release 是哪个版本（每 6 小时一次），比当前新就在托盘 / 右键菜单 / 设置里显示，并弹一次系统通知
 // （每个新版本只弹一次）。
 //
 // 一键更新（用户点了「⬆️ 更新到 vX（一键）」并在确认框里点「现在更新」才做，从不自己装）：
-//   1. 只从 GitHub 的 release 下载（https://github.com/<REPO>/releases/download/… 和它跳转去的 GitHub 下载服务器，
-//      每一次跳转都检查地址，和 Mac 版 Updater.swift 一样的白名单），下载这台电脑对应的安装包和它的签名 *.sig。
+//   1. 先从下载镜像（https://app.richzlulupet.com/dl/v<版本>/…）下载，不行（连不上、404、下到一半断了、签名对不上）再
+//      从 GitHub 的 release 下载（https://github.com/<REPO>/releases/download/… 和它跳转去的 GitHub 下载服务器）；
+//      每一次跳转都检查地址，和 Mac 版 Updater.swift 一样的白名单。下载这台电脑对应的安装包和它的签名 *.sig，
+//      签名和安装包总是从同一个来源下。用 --update-feed 的测试源时不碰镜像也不碰 GitHub。
 //   2. 用编进程序的 Ed25519 公钥（update-key.js，和 Mac 版同一把）检查签名；对不上、没有签名、签名格式不对 → 不运行，
 //      说明原因，留「去下载」。安装包没有代码签名证书，所以这一步是唯一能证明「这是作者发的」的东西。
 //   3. Windows：把验过的安装包写进一个新的临时文件夹，静默运行（/S --updated --force-run /D=<现在的安装位置>），然后退出；
@@ -27,6 +30,14 @@ const { CLOSE_FDS_SH } = require("./linux");
 const REPO = "richardzhuang0412/LuluConnect";
 const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASE_PAGE = `https://github.com/${REPO}/releases/latest`;
+// 国内能连的下载镜像（Cloudflare Worker + R2，docs/download-mirror.md）和它的下载页（打不开 GitHub 的人「去下载」就去这里）
+const MIRROR_HOST = "app.richzlulupet.com";
+const MIRROR_BASE = `https://${MIRROR_HOST}/dl/`;
+const MIRROR_LATEST = `${MIRROR_BASE}latest.json`;
+const DOWNLOAD_PAGE = `https://${MIRROR_HOST}/download`;
+const MIRROR_CHECK_TIMEOUT = 6_000;   // 问镜像「最新版本」最多等这么久，然后改问 GitHub
+const GITHUB_CHECK_TIMEOUT = 15_000;  // 问 GitHub 最多等这么久（国内常常连不上，不能一直挂着）
+const MIRROR_STALL_MS = 30_000;       // 镜像下载这么久没有新数据就改用 GitHub
 const FIRST_DELAY = 20_000;
 const EVERY = 6 * 3600_000;
 const MAX_INSTALLER = 400 * 1024 * 1024;
@@ -70,6 +81,7 @@ function isTrustedAssetURL(url, { allowLoopback = false } = {}) {
   try { u = new URL(String(url)); } catch { return false; }
   const host = u.hostname.toLowerCase();
   if (u.username || u.password) return false;
+  if (u.protocol === "https:" && host === MIRROR_HOST && (!u.port || u.port === "443")) return u.pathname.startsWith("/dl/");
   if (u.protocol === "https:" && ASSET_HOSTS.has(host) && (!u.port || u.port === "443")) {
     return host !== "github.com" || u.pathname.startsWith(`/${REPO}/releases/download/`);
   }
@@ -87,6 +99,41 @@ function parseRelease(obj, { allowLoopback = false } = {}) {
         && isTrustedAssetURL(a.browser_download_url, { allowLoopback })) assets[a.name] = a.browser_download_url;
   }
   return { version: String(obj.tag_name).trim().replace(/^v/, ""), tag: String(obj.tag_name), assets };
+}
+
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const githubAssetURL = (version, name) => `https://github.com/${REPO}/releases/download/v${version}/${name}`;
+const mirrorAssetURL = (version, name) => `${MIRROR_BASE}v${version}/${name}`;
+
+/**
+ * 镜像的 /dl/latest.json（{version, date, items, assets: {文件名: {size, sha256}}}）→ { version, tag, assets: {名字: 镜像地址} }；
+ * 版本号不对 / 没有 assets → null。文件名只认普通文件名（不能带路径）。
+ */
+function parseMirror(obj) {
+  if (!obj || typeof obj !== "object" || !parseVersion(obj.version) || !obj.assets || typeof obj.assets !== "object") return null;
+  const version = String(obj.version).trim().replace(/^v/, "");
+  const assets = {};
+  for (const name of Object.keys(obj.assets)) if (FILE_NAME.test(name)) assets[name] = mirrorAssetURL(version, name);
+  return { version, tag: `v${version}`, assets };
+}
+
+/**
+ * 一个文件按顺序要试的来源：[{ file, sig, mirror }]。mirror=true（正常情况）镜像在前（latest.json 没列出这个文件就跳过），
+ * 然后是 GitHub。mirror=false（--update-feed 测试源）只有 release.assets 里那一个。签名总是跟安装包同一个来源。
+ */
+function downloadSources(release, names, { mirror = true } = {}) {
+  if (!mirror) return release.assets[names.file] ? [{ file: release.assets[names.file], sig: release.assets[names.sig] || null, mirror: false }] : [];
+  const out = [];
+  if (!release.fromMirror || release.assets[names.file]) {
+    out.push({ file: mirrorAssetURL(release.version, names.file), sig: mirrorAssetURL(release.version, names.sig), mirror: true });
+  }
+  // GitHub 的 API 列出什么就用什么（没列出签名 = 这个来源没有签名）；从镜像得知的版本，按版本号拼 release 地址
+  const gh = release.fromMirror ? null : release.assets;
+  out.push({
+    file: gh ? gh[names.file] || null : githubAssetURL(release.version, names.file),
+    sig: gh ? gh[names.sig] || null : githubAssetURL(release.version, names.sig), mirror: false,
+  });
+  return out.filter((x) => x.file);
 }
 
 /**
@@ -231,7 +278,7 @@ function relaunchArgs(argv) {
 const COPY = {
   oneClick: (v) => `⬆️ 更新到 v${v}（一键）`,
   manual: (v) => `⬆️ 有新版本 v${v} · 去下载`,
-  manualFallback: (v) => `　去 GitHub 下载 v${v} 的安装包`,
+  manualFallback: (v) => `　去下载页下载 v${v} 的安装包`,
   downloading: (v, pct) => `⬇️ 正在下载 v${v}…${pct == null ? "" : ` ${pct}%`}`,
   verifying: "🔐 正在检查安装包的签名…",
   installing: (v) => `⏳ 正在安装 v${v}，马上重新打开…`,
@@ -242,7 +289,7 @@ const COPY = {
   notifyManual: (v) => `v${v} 已发布，点这里去下载新的安装包。`,
   downloadingNote: (v) => `正在下载 v${v}，下好以后会自动安装并重新打开。`,
   failedMessage: "这次没能自动更新",
-  failedDetail: (reason) => `${reason}。\n\n没有安装任何东西，现在用的版本照常能用。也可以去 GitHub 下载新的安装包手动安装。`,
+  failedDetail: (reason) => `${reason}。\n\n没有安装任何东西，现在用的版本照常能用。也可以去下载页下载新的安装包手动安装。`,
 };
 
 // ---------------------------------------------------------------- 流程
@@ -258,7 +305,8 @@ function createUpdater(deps) {
   const feed = sanitizeFeedOverride(deps.feedOverride);
   if (deps.feedOverride && !feed) log.warn(`[update] 不认这个测试地址（https，或者 http 到本机才行）：${deps.feedOverride}`);
   const loopbackFeed = !!feed && isLoopbackHost(new URL(feed).hostname);
-  const publicKey = loopbackFeed && deps.testKey ? String(deps.testKey) : UPDATE_KEY.publicKeyBase64;
+  // deps.publicKeyBase64: only for unit tests of the mirror / GitHub order (main.js never passes it); users cannot reach it
+  const publicKey = deps.publicKeyBase64 ? String(deps.publicKeyBase64) : loopbackFeed && deps.testKey ? String(deps.testKey) : UPDATE_KEY.publicKeyBase64;
   if (deps.testKey && !loopbackFeed) log.warn("[update] --update-test-key 只能配本机的测试源，忽略");
   const enabled = !!deps.isPackaged || !!feed;
 
@@ -294,15 +342,61 @@ function createUpdater(deps) {
     return null;
   }
 
+  const ua = deps.platform === "linux" ? "LuluPet-Linux" : "LuluPet-Windows";
+  // 镜像只在没有 --update-feed 测试源时用（deps.mirror === false 可以关掉）
+  const useMirror = !feed && deps.mirror !== false;
+
+  async function askMirror() {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), deps.mirrorCheckTimeout || MIRROR_CHECK_TIMEOUT) : null;
+    try {
+      const res = await deps.net.fetch(MIRROR_LATEST, { headers: { "User-Agent": ua }, cache: "no-store", signal: ctl ? ctl.signal : undefined });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const m = parseMirror(await res.json());
+      if (!m) throw new Error("bad latest.json");
+      return { ...m, fromMirror: true };
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  async function askGitHub() {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), deps.githubCheckTimeout || GITHUB_CHECK_TIMEOUT) : null;
+    try {
+      const res = await deps.net.fetch(feed || LATEST_API, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": ua },
+        cache: "no-store", signal: ctl ? ctl.signal : undefined,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return parseRelease(await res.json(), { allowLoopback: loopbackFeed });
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  /**
+   * 先问镜像（6 秒超时），再问 GitHub（或测试源）：→ { version, tag, assets, fromMirror } | null（没有可用的发布）。
+   * 镜像只有在它说的版本比我现在的新时才算数（它可能落后：发版时镜像没传成功，不能让所有人以为已经是最新）；
+   * 否则还要问 GitHub（失败就忽略），取两边较高的版本。镜像和 GitHub 都连不上 → 抛错。
+   */
+  async function fetchLatest() {
+    let m = null;
+    if (useMirror) {
+      try { m = await askMirror(); } catch (err) {
+        log.warn("[update] 下载镜像没连上，改问 GitHub:", err && err.message ? err.message : err);
+      }
+      if (m && isNewer(m.version, deps.currentVersion)) return m;
+    }
+    let g = null;
+    try { g = await askGitHub(); } catch (err) {
+      if (!m) throw err;   // 镜像也没有答案：这次检查失败
+      log.warn("[update] 镜像说已经是最新，GitHub 没连上（忽略）:", err && err.message ? err.message : err);
+    }
+    if (g && m && isNewer(m.version, g.version)) return m;
+    return g || m;
+  }
+
   async function check() {
     if (!enabled) return null;
     try {
-      const res = await deps.net.fetch(feed || LATEST_API, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": deps.platform === "linux" ? "LuluPet-Linux" : "LuluPet-Windows" },
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const r = parseRelease(await res.json(), { allowLoopback: loopbackFeed });
+      const r = await fetchLatest();
       if (!r || !isNewer(r.version, deps.currentVersion)) return null;
       if (phase !== "idle" && phase !== "available") return release;   // 正在更新：不换目标
       const fresh = !release || release.version !== r.version;
@@ -368,27 +462,21 @@ function createUpdater(deps) {
         ? pickWindowsArch({ processArch: deps.processArch, nativeArch: await nativeArch() })
         : (deps.processArch === "x64" || deps.processArch === "arm64" ? deps.processArch : null);
       const names = assetNames(deps.platform, arch);
-      if (!names || !release.assets[names.file]) throw new UpdateError("这个版本没有适合这台电脑的安装包", "asset");
-      if (!release.assets[names.sig]) throw new UpdateError(SIG_REASON.missing, "sig");
+      const sources = names ? downloadSources(release, names, { mirror: useMirror }) : [];
+      if (!names || !sources.length) throw new UpdateError("这个版本没有适合这台电脑的安装包", "asset");
+      if (!sources.some((x) => x.sig)) throw new UpdateError(SIG_REASON.missing, "sig");
       log.log(`[update] 下载 ${names.file}（${arch}）`);
       setPhase("downloading", 0);
       showNote(COPY.downloadingNote(v));
-      const ua = deps.platform === "linux" ? "LuluPet-Linux" : "LuluPet-Windows";
-      const sig = await download({ net: deps.net, url: release.assets[names.sig], allowLoopback: loopbackFeed, maxBytes: MAX_SIG, userAgent: ua });
       let last = -1;
-      const data = await download({
-        net: deps.net, url: release.assets[names.file], allowLoopback: loopbackFeed, userAgent: ua,
+      const data = await fetchVerified(sources, {
         onProgress: (got, total) => {
           const p = total ? Math.floor((got / total) * 100) : null;
           if (p !== last && (p == null || p - last >= 5 || p === 100)) { last = p; setPhase("downloading", p); }
         },
+        onVerify: () => setPhase("verifying"),
+        onRestart: () => { last = -1; setPhase("downloading", 0); },
       });
-      setPhase("verifying");
-      const ok = verifySignature(data, sig.toString("utf8"), publicKey);
-      if (ok !== "ok") {
-        log.warn(`[update] 签名检查没通过（${ok}），不安装`);
-        throw new UpdateError(SIG_REASON[ok], "sig");
-      }
       log.log(`[update] 签名对上了（${data.length} 字节），开始安装 v${v}`);
       setPhase("installing");
       if (target.kind === "nsis") launchWindowsInstaller(target, names.file, data);
@@ -403,6 +491,35 @@ function createUpdater(deps) {
       });
       if (response === 0) deps.openPage();
     }
+  }
+
+  /**
+   * 按顺序试每个来源（镜像 → GitHub）：下载这个来源的签名和安装包，检查签名；任何一步失败（连不上、HTTP 错误、断了、
+   * 没有签名、签名对不上）就换下一个来源。只有签名对上的数据才会返回，所有来源都不行就抛最后一个错误。
+   */
+  async function fetchVerified(sources, { onProgress, onVerify, onRestart }) {
+    let lastErr = null;
+    for (let i = 0; i < sources.length; i++) {
+      const src = sources[i];
+      if (i > 0) onRestart();
+      try {
+        if (!src.sig) throw new UpdateError(SIG_REASON.missing, "sig");
+        const stallMs = src.mirror ? MIRROR_STALL_MS : STALL_MS;
+        const sig = await download({ net: deps.net, url: src.sig, allowLoopback: loopbackFeed, maxBytes: MAX_SIG, userAgent: ua, stallMs });
+        const data = await download({ net: deps.net, url: src.file, allowLoopback: loopbackFeed, userAgent: ua, onProgress, stallMs });
+        onVerify();
+        const ok = verifySignature(data, sig.toString("utf8"), publicKey);
+        if (ok !== "ok") {
+          log.warn(`[update] 签名检查没通过（${ok}）${src.mirror ? "，改用 GitHub" : "，不安装"}`);
+          throw new UpdateError(SIG_REASON[ok], "sig");
+        }
+        return data;
+      } catch (err) {
+        lastErr = err;
+        if (i < sources.length - 1) log.warn(`[update] ${src.mirror ? "下载镜像" : "这个来源"}没成功，换下一个:`, err && err.reason ? err.reason : err && err.message ? err.message : err);
+      }
+    }
+    throw lastErr;
   }
 
   function showNote(body) {
@@ -505,5 +622,5 @@ function createUpdater(deps) {
 
 module.exports = {
   createUpdater, isNewer, parseVersion, sanitizeFeedOverride, isTrustedAssetURL, parseRelease, pickWindowsArch, assetNames,
-  verifySignature, download, windowsInstallerArgs, linuxRelaunchCommand, relaunchArgs, COPY, RELEASE_PAGE, LATEST_API, REPO,
+  verifySignature, download, parseMirror, downloadSources, MIRROR_LATEST, MIRROR_BASE, MIRROR_CHECK_TIMEOUT, MIRROR_STALL_MS, DOWNLOAD_PAGE, windowsInstallerArgs, linuxRelaunchCommand, relaunchArgs, COPY, RELEASE_PAGE, LATEST_API, REPO,
 };

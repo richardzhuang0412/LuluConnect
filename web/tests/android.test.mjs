@@ -111,7 +111,8 @@ test("update notice + release asset: one stable APK name in the app, the build s
   const ASSET = "LuluPet-Android.apk";
   const read = (p) => readFileSync(resolve(REPO, p), "utf8");
   const check = read("android/app/src/main/java/com/lulupet/android/UpdateCheck.kt");
-  assert.ok(check.includes(`/releases/latest/download/${ASSET}"`), "UpdateCheck downloads the stable asset");
+  assert.ok(check.includes(`/releases/latest/download/${ASSET}"`), "UpdateCheck names the stable asset (the download page's fallback)");
+  assert.ok(check.includes('DOWNLOAD_URL = "https://app.richzlulupet.com/download"') && check.includes("app.richzlulupet.com/dl/latest.json"), "update notice opens the download page, the check asks the mirror first");
   assert.ok(read("scripts/android_build.sh").includes(`ASSET="${ASSET}"`), "android_build.sh builds the stable asset");
   assert.match(read("scripts/release.sh"), /android_assets\(\)[\s\S]*scripts\/android_build\.sh verify "\$VER"/, "release.sh attaches it after verify");
   for (const p of ["README.md", "web/help.html", "android/README.md"]) {

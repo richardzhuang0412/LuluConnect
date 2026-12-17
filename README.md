@@ -19,9 +19,11 @@
 
 ## 下载安装
 
+> 🇨🇳 **在中国大陆、GitHub 打不开或下载很慢？** 用 **[国内下载（app.richzlulupet.com/download）](https://app.richzlulupet.com/download)**：自动选好你的系统，带一步步的图文安装教程（Windows「仍要运行」、Mac「仍要打开」、安卓「允许安装未知应用」都有图）。App 里的「检查更新」也会优先走这个国内通道。
+
 | 你的电脑 | 下载 | 装好以后 |
 |---|---|---|
-| 🍎 **Mac**（Apple 芯片 M1 及以后，macOS 14+） | [LuluPet.zip](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet.zip)（约 190 MB） | 解压，**拖进「应用程序」再打开**；第一次会被系统拦一下，按 [Mac 安装](#mac-安装3-步) 放行一次 |
+| 🍎 **Mac**（Apple 芯片和 Intel 都行，macOS 14+） | [LuluPet.zip](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet.zip)（约 230 MB） | 解压，**拖进「应用程序」再打开**；第一次会被系统拦一下，按 [Mac 安装](#mac-安装3-步) 放行一次 |
 | 🪟 **Windows 10 / 11**（大多数电脑） | [LuluPet-Windows-Setup-x64.exe](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Windows-Setup-x64.exe) | 双击安装；出现「Windows 已保护你的电脑」时点「更多信息」→「仍要运行」。见 [Windows 安装](#windows-安装) |
 | 🪟 **Windows ARM 电脑**（骁龙 Snapdragon 等） | [LuluPet-Windows-Setup-arm64.exe](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Windows-Setup-arm64.exe) | 同上 |
 | 🐧 **Linux**（Ubuntu / Debian、Fedora / openSUSE 等，x64） | [LuluPet-Linux-x64.deb](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-x64.deb)、[.rpm](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-x64.rpm) 或 [.AppImage](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-x64.AppImage)；ARM 电脑用 [-arm64.deb](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-arm64.deb) / [.rpm](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-arm64.rpm) / [.AppImage](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-arm64.AppImage) | `sudo apt install ./LuluPet-Linux-x64.deb`（Fedora：`sudo dnf install ./LuluPet-Linux-x64.rpm`），再从应用列表打开「噜噜桌宠」。见 [Linux 安装](#linux-安装) |
@@ -45,7 +47,7 @@ Mac、Windows、Linux、安卓、网页版可以混着用，同一个配对码�
 | 📱 在 **iPhone** 上收 TA 的消息 | 网页版（[app.richzlulupet.com](https://app.richzlulupet.com)）[添加到主屏幕](#iphone-上)；后台推送目前要自己的 Firebase |
 | 🟧 放一块**像素屏**（进阶） | [Pixoo-64 + 树莓派](#pixoo-64-像素屏进阶) |
 
-**Mac App**：macOS 14 或更新，Apple 芯片（M1 及以后）· [下载 LuluPet.zip](https://github.com/richardzhuang0412/LuluConnect/releases/latest)（约 190 MB）·
+**Mac App**：macOS 14 或更新，Apple 芯片和 Intel 都支持 · [下载 LuluPet.zip](https://github.com/richardzhuang0412/LuluConnect/releases/latest)（约 230 MB）·
 **网页版**：Chrome / Edge，iPhone 用 Safari（iOS 16.4+ 才有推送）·
 详细功能：[docs/features.md](docs/features.md) · 更新日志：[CHANGELOG.md](CHANGELOG.md)
 
@@ -54,6 +56,12 @@ Mac、Windows、Linux、安卓、网页版可以混着用，同一个配对码�
 
 <!-- recent-changes:start -->
 ## 最近更新
+
+**v0.35.0（2026-12-17）**
+
+- Mac 版现在 Intel 芯片的电脑也能用了（macOS 14 及以上），一个安装包两种芯片都支持
+- 新增国内也能直接打开的下载页（app.richzlulupet.com/download），自动认出你的电脑，带图文安装教程；网页版设置里也能找到「下载 / 安装教程」
+- 检查更新和一键更新会先走国内能连上的线路，在国内更新更快更稳
 
 **v0.34.0（2026-12-15）**
 
@@ -65,13 +73,6 @@ Mac、Windows、Linux、安卓、网页版可以混着用，同一个配对码�
 
 - 修好 Windows 上一个问题：电脑显示缩放是 125% / 150% 时，按住宠物拖动会越拖越大，左上角的 💬 和 🍊 也跟着往外跑（感谢反馈）
 - 下载页的安装包现在多了带版本号的文件名（比如 LuluPet-v0.33.1-Windows-Setup-x64.exe），下载下来一眼能分清是哪个版本
-
-**v0.33.0（2026-12-14）**
-
-- 网页版打开快多了：第一次打开要加载的东西少了一大截，再次打开几乎马上就好（在国内也不会卡半天）
-- 对方还在用旧版时，宠物旁边会提醒你，一点「叫 TA 升级」就给 TA 发一句；网页版、Windows、Linux、安卓也有了
-- Mac「记录」页名字再长也不挤，鼠标移上去能看全名；串门途中切换在玩的人，TA 的消息不会再被卡住
-- Windows / Linux：拖好位置或点「放回右下角」后马上关机、注销，位置也会记住
 
 完整的更新日志见 [CHANGELOG.md](CHANGELOG.md)。
 <!-- recent-changes:end -->
@@ -277,8 +278,7 @@ Mac 在 设置 →「小工具」→ 自定义提醒；网页版 / Windows / Lin
 
 ## Mac 安装（3 步）
 
-> 系统要求：**macOS 14 或更新，Apple 芯片（M1 及以后）**。安装包约 190 MB。Intel Mac 暂时没有打包好的版本，请看 [开发者](#开发者) 自己构建，
-> 或者直接用 [网页版](#网页版工作电脑和手机)。
+> 系统要求：**macOS 14 或更新，Apple 芯片（M1 及以后）和 Intel 的 Mac 都支持**（同一个安装包，系统自动选对应的版本）。安装包约 230 MB。
 
 1. **下载**：到 [Releases](https://github.com/richardzhuang0412/LuluConnect/releases/latest) 下载 `LuluPet.zip`。
 2. **拖进「应用程序」**：双击解压，把 **LuluPet**（噜噜桌宠）拖进「应用程序」文件夹。

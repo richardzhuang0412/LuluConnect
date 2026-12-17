@@ -1,5 +1,6 @@
 package com.lulupet.android
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,7 +23,20 @@ class UpdateCheckTest {
     }
 
     @Test fun downloadsTheStableAssetName() {
-        assertTrue(UpdateCheck.DOWNLOAD_URL.endsWith("/releases/latest/download/LuluPet-Android.apk"))
-        assertTrue(UpdateCheck.DOWNLOAD_URL.startsWith("https://github.com/"))
+        assertTrue(UpdateCheck.GITHUB_APK_URL.endsWith("/releases/latest/download/LuluPet-Android.apk"))
+        assertTrue(UpdateCheck.GITHUB_APK_URL.startsWith("https://github.com/"))
+        assertEquals("https://app.richzlulupet.com/download", UpdateCheck.DOWNLOAD_URL)
+    }
+
+    @Test fun staleMirrorDoesNotFreezeUpdates() {
+        // mirror newer than me: final, GitHub never asked
+        assertEquals("0.35.0", UpdateCheck.pickLatest("0.35.0", { throw AssertionError("GitHub must not be asked") }, "0.34.0"))
+        // mirror stale (= me), GitHub newer
+        assertEquals("0.35.0", UpdateCheck.pickLatest("0.34.0", { "v0.35.0" }, "0.34.0"))
+        // mirror stale, GitHub unreachable: the mirror's (not newer) answer
+        assertEquals("0.34.0", UpdateCheck.pickLatest("0.34.0", { null }, "0.34.0"))
+        // mirror unreachable: GitHub's
+        assertEquals("0.35.0", UpdateCheck.pickLatest(null, { "0.35.0" }, "0.34.0"))
+        assertNull(UpdateCheck.pickLatest(null, { null }, "0.34.0"))
     }
 }

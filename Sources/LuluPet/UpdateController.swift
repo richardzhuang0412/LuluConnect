@@ -167,8 +167,8 @@ final class UpdateController {
         let bundlePath = Bundle.main.bundlePath
         guard UpdateRules.canSelfUpdate(bundlePath: bundlePath, home: home, extraAllowed: env.options.allowDir.map { [$0] } ?? []) else {
             NSLog("[lulu] update: %@ is not in an Applications folder, manual update", bundlePath)
-            say(UpdateCopy.manualBody(v), actionTitle: "打开发布页", action: {
-                NSWorkspace.shared.open(release.pageURL ?? UpdateFeed.releasesPage)
+            say(UpdateCopy.manualBody(v), actionTitle: "打开下载页", action: {
+                NSWorkspace.shared.open(UpdateFeed.downloadPage)   // our download page: reachable from China, links on to the release page
             }, title: UpdateCopy.manualNeeded)
             return
         }
@@ -192,7 +192,8 @@ final class UpdateController {
                 let dir = try AppUpdater.makeWorkDir()
                 workDir = dir
                 let panel = self.progress
-                let files = try await AppUpdater.download(release, into: dir, allowLoopback: AppUpdater.allowsLoopbackAssets(feedOverride: self.env.options.feed)) { f in
+                let files = try await AppUpdater.download(release, into: dir, allowLoopback: AppUpdater.allowsLoopbackAssets(feedOverride: self.env.options.feed),
+                                                         allowMirror: UpdateFeed.sanitizedOverride(self.env.options.feed) == nil) { f in
                     DispatchQueue.main.async { panel.update(text: UpdateCopy.downloading(f), fraction: f) }
                 }
                 try Task.checkCancellation()

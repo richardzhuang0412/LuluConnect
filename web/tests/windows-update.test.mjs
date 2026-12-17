@@ -252,7 +252,7 @@ test("flow: new version → 「更新到 vX（一键）」 + 去下载 fallback;
   try {
     assert.deepEqual(h.up.menuItems(), []);
     await h.up.check();
-    assert.deepEqual(h.up.menuItems().map((i) => i.label), ["⬆️ 更新到 v9.9.9（一键）", "　去 GitHub 下载 v9.9.9 的安装包"]);
+    assert.deepEqual(h.up.menuItems().map((i) => i.label), ["⬆️ 更新到 v9.9.9（一键）", "　去下载页下载 v9.9.9 的安装包"]);
     assert.equal(h.calls.notes.length, 1, "one notification");
     assert.match(h.calls.notes[0].body, /更新到 v9\.9\.9（一键）/);
     assert.deepEqual(h.up.state(), { version: "9.9.9", oneClick: true, busy: false, label: "⬆️ 更新到 v9.9.9（一键）" });

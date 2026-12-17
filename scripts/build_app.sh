@@ -65,11 +65,18 @@ if [[ -n "${LULUPET_BIN:-}" ]]; then
   BIN="$LULUPET_BIN"
   echo "==> Using prebuilt binary $BIN"
 else
-  echo "==> swift build -c release"
-  swift build -c release --product LuluPet
-  BIN="$(swift build -c release --show-bin-path)/LuluPet"
+  # Universal binary (Apple silicon + Intel): one `swift build` with both --arch flags (SwiftPM
+  # builds each slice and lipo-merges them). Package.swift has no external dependencies.
+  echo "==> swift build -c release (universal: arm64 + x86_64)"
+  swift build -c release --product LuluPet --arch arm64 --arch x86_64
+  BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/LuluPet"
 fi
 [[ -x "$BIN" ]] || { echo "error: binary not found: $BIN" >&2; exit 1; }
+echo "==> $(lipo -info "$BIN" 2>&1 | sed 's/^.*: //')"
+if [[ -z "${LULUPET_BIN:-}" ]]; then
+  lipo -info "$BIN" | grep -q arm64 && lipo -info "$BIN" | grep -q x86_64 \
+    || { echo "error: the release binary is not universal (arm64 + x86_64)" >&2; exit 1; }
+fi
 
 # 4. Bundle layout
 echo "==> Assembling $APP"

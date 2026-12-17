@@ -16,11 +16,34 @@ public struct ReleaseInfo: Equatable, Sendable {
     public var notes: String
     /// The release's web page (for the manual-update fallback); nil if the feed did not carry one.
     public var pageURL: URL?
+    /// A release learned from the download mirror (`UpdateFeed.parseMirror`) carries the GitHub release's files here: the
+    /// second source when the mirror's copy can not be fetched or does not verify. nil for a GitHub / test feed release.
+    public var fallbackAssetURL: URL?
+    public var fallbackSigURL: URL?
 
-    public init(version: AppVersion, tag: String, assetURL: URL, notes: String, pageURL: URL? = nil, sigURL: URL? = nil) {
+    public init(version: AppVersion, tag: String, assetURL: URL, notes: String, pageURL: URL? = nil, sigURL: URL? = nil,
+                fallbackAssetURL: URL? = nil, fallbackSigURL: URL? = nil) {
         self.version = version; self.tag = tag; self.assetURL = assetURL; self.notes = notes; self.pageURL = pageURL
-        self.sigURL = sigURL
+        self.sigURL = sigURL; self.fallbackAssetURL = fallbackAssetURL; self.fallbackSigURL = fallbackSigURL
     }
+
+    /// Learned from our own download mirror (app.richzlulupet.com/dl/)?
+    public var isFromMirror: Bool { UpdateURLPolicy.isMirror(assetURL) }
+}
+
+/// One place to download the zip + its signature from (always fetched as a pair from the same source).
+public struct UpdateSource: Equatable, Sendable {
+    public var asset: URL
+    public var sig: URL?
+    public var isMirror: Bool
+    public init(asset: URL, sig: URL?, isMirror: Bool) { self.asset = asset; self.sig = sig; self.isMirror = isMirror }
+}
+
+/// Where the newest-version question goes, in order.
+public enum UpdateCheckSource: Equatable, Sendable {
+    case mirror
+    case github
+    case override(URL)
 }
 
 public enum UpdateFeed {
@@ -30,6 +53,71 @@ public enum UpdateFeed {
     public static let bundleID = "com.lulupet.app"
     /// The page to send people to when the app can not update itself.
     public static let releasesPage = URL(string: "https://github.com/\(repo)/releases/latest")!
+    /// Our own download page (reachable from mainland China; falls back to the release page when the mirror is empty).
+    public static let downloadPage = URL(string: "https://app.richzlulupet.com/download")!
+    /// The download mirror (Cloudflare Worker + R2, docs/download-mirror.md): `latest.json` and `v<ver>/<asset>`.
+    public static let mirrorBase = URL(string: "https://app.richzlulupet.com/dl/")!
+    public static let mirrorLatestURL = URL(string: "https://app.richzlulupet.com/dl/latest.json")!
+    /// The version question to the mirror is given up after this long, then GitHub is asked.
+    public static let mirrorCheckTimeout: TimeInterval = 6
+    /// A mirror download that gets no data for this long is given up (GitHub gets the usual 60 s).
+    public static let mirrorStallTimeout: TimeInterval = 30
+    public static let downloadStallTimeout: TimeInterval = 60
+
+    public static func mirrorAssetURL(version: AppVersion, name: String) -> URL {
+        mirrorBase.appendingPathComponent("v\(version)").appendingPathComponent(name)
+    }
+    public static func githubAssetURL(version: AppVersion, name: String) -> URL {
+        URL(string: "https://github.com/\(repo)/releases/download/v\(version)/\(name)")!
+    }
+
+    /// The order the newest version is asked in: the mirror, then GitHub; a hidden `--update-feed` replaces both.
+    public static func checkSources(override: String?) -> [UpdateCheckSource] {
+        if let u = sanitizedOverride(override) { return [.override(u)] }
+        return [.mirror, .github]
+    }
+
+    /// The mirror's answer ends the version check only when it names a version NEWER than the running one. A mirror
+    /// that says "up to date" may be stale (a release whose mirroring failed), so GitHub is asked as well.
+    public static func mirrorAnswerIsFinal(_ mirror: ReleaseInfo, current: String?) -> Bool {
+        UpdateRules.isNewer(mirror, than: current)
+    }
+
+    /// The release to act on from the two answers (either may be missing): the higher version; a tie goes to GitHub's
+    /// (it carries the notes and page). Both nil → nil.
+    public static func pickLatest(mirror: ReleaseInfo?, github: ReleaseInfo?) -> ReleaseInfo? {
+        guard let m = mirror else { return github }
+        guard let g = github else { return m }
+        return m.version > g.version ? m : g
+    }
+
+    /// The order the zip + signature are downloaded in: the mirror's pair, then GitHub's pair. A test feed's release
+    /// (whose assets are on this Mac) has just its own pair. Pairs are never mixed.
+    public static func downloadPlan(_ r: ReleaseInfo, allowMirror: Bool) -> [UpdateSource] {
+        if !allowMirror { return [UpdateSource(asset: r.assetURL, sig: r.sigURL, isMirror: false)] }
+        let mirror = UpdateSource(asset: mirrorAssetURL(version: r.version, name: assetName),
+                                  sig: mirrorAssetURL(version: r.version, name: sigAssetName), isMirror: true)
+        if r.isFromMirror {
+            let gh = UpdateSource(asset: r.fallbackAssetURL ?? githubAssetURL(version: r.version, name: assetName),
+                                  sig: r.fallbackSigURL ?? githubAssetURL(version: r.version, name: sigAssetName), isMirror: false)
+            return [UpdateSource(asset: r.assetURL, sig: r.sigURL, isMirror: true), gh]
+        }
+        return [mirror, UpdateSource(asset: r.assetURL, sig: r.sigURL, isMirror: false)]
+    }
+
+    /// `latest.json` of the mirror ({version, date, items, assets: {name: {size, sha256}}}) → a release whose files are the
+    /// mirror's, with the GitHub copies as fallback. nil: bad JSON / version, or the mirror does not list the zip.
+    public static func parseMirror(_ data: Data) -> ReleaseInfo? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let v = obj["version"] as? String, let version = AppVersion(v),
+              let assets = obj["assets"] as? [String: Any], assets[assetName] != nil else { return nil }
+        let items = (obj["items"] as? [Any])?.compactMap { $0 as? String } ?? []
+        let sig = assets[sigAssetName] != nil ? mirrorAssetURL(version: version, name: sigAssetName) : nil
+        return ReleaseInfo(version: version, tag: "v\(version)", assetURL: mirrorAssetURL(version: version, name: assetName),
+                           notes: items.map { "- " + $0 }.joined(separator: "\n"), pageURL: nil, sigURL: sig,
+                           fallbackAssetURL: githubAssetURL(version: version, name: assetName),
+                           fallbackSigURL: githubAssetURL(version: version, name: sigAssetName))
+    }
 
     /// The hidden `--update-feed <url>` is accepted only as https, or http to this Mac (127.0.0.1 / localhost / ::1);
     /// anything else (plain http to a remote host, file:, junk) → nil.
@@ -78,6 +166,12 @@ public enum UpdateURLPolicy {
     /// (objects.githubusercontent.com is the older host and is still allowed).
     public static let assetHosts: Set<String> = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
 
+    /// Our download mirror: https on app.richzlulupet.com, only under /dl/.
+    public static func isMirror(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.lowercased() == "app.richzlulupet.com"
+            && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil && url.path.hasPrefix("/dl/")
+    }
+
     public static func isLoopback(_ host: String) -> Bool {
         ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host.lowercased())
     }
@@ -86,6 +180,7 @@ public enum UpdateURLPolicy {
     public static func isTrustedAsset(_ url: URL, allowLoopback: Bool = false) -> Bool {
         guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return false }
         if scheme == "https" && assetHosts.contains(host) { return true }
+        if isMirror(url) { return true }
         return allowLoopback && (scheme == "http" || scheme == "https") && isLoopback(host)
     }
 
@@ -112,6 +207,19 @@ public enum UpdateSignature {
         guard let text = signatureBase64?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return .missing }
         guard let sig = Data(base64Encoded: text), sig.count == 64 else { return .malformed }
         return key.isValidSignature(sig, for: zip) ? .ok : .mismatch
+    }
+}
+
+/// Tries sources in order: the first that succeeds wins, a failure moves on to the next, the last failure is thrown.
+/// (The updater uses it for "ask the mirror, then GitHub" and "download from the mirror, then GitHub".)
+public enum UpdateFallback {
+    public static func first<S: Sendable, T: Sendable>(_ sources: [S], attempt: @Sendable (S) async throws -> T) async throws -> T {
+        precondition(!sources.isEmpty, "no sources")
+        var last: Error?
+        for s in sources {
+            do { return try await attempt(s) } catch { last = error; if error is CancellationError { throw error } }
+        }
+        throw last!
     }
 }
 
@@ -242,14 +350,14 @@ public enum UpdateCopy {
     public static let verifying = "正在检查新版本…"
     /// Unsigned release, bad / missing signature, or a build without a signing key: refuse.
     public static let badSignature = "更新包签名不对，已取消（为了安全）"
-    public static let badURL = "更新地址不在 GitHub 上，已取消（为了安全）"
+    public static let badURL = "更新地址不是官方下载地址，已取消（为了安全）"
     public static let installing = "正在安装，马上重启…"
     public static let checkFailed = "检查更新失败了，稍后再试试吧"
     /// The releases feed answered 404: the GitHub repo isn't public (yet) or has no release.
     public static let feedNotFound = "还连不上 GitHub 的发布页（仓库可能还没公开），这次先用安装包更新吧"
     public static let manualNeeded = "请手动更新"
     public static func manualBody(_ v: String) -> String {
-        "噜噜桌宠不在「应用程序」文件夹里，没法自动替换自己。请到发布页下载 v\(v)，把「应用程序」里的旧版换成新的。"
+        "噜噜桌宠不在「应用程序」文件夹里，没法自动替换自己。请到下载页下载 v\(v)，把「应用程序」里的旧版换成新的。"
     }
     public static func confirmTitle(_ v: String) -> String { "更新到 v\(v)？" }
     public static let confirmBody = "会下载新版本并替换现在的 App，然后自动重启。聊天记录和设置不会丢。"

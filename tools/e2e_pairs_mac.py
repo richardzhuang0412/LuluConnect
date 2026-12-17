@@ -43,7 +43,9 @@ clears that pair's unread, never another's (one pair: step 3; two: step 7c).
 import glob, json, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, ".build/debug/LuluPet")
+BIN = os.environ.get("LULU_E2E_BIN") or os.path.join(ROOT, ".build/debug/LuluPet")   # LULU_E2E_BIN=<path to a binary, e.g. dist/LuluPet.app/Contents/MacOS/LuluPet>
+ARCH = os.environ.get("LULU_E2E_ARCH")   # arm64 | x86_64: run the binary through `arch -<ARCH>` (x86_64 = Rosetta; needs a universal binary)
+LAUNCH = ["arch", "-" + ARCH, BIN] if ARCH else [BIN]
 A, B, C, D = "tmp-mp-a", "tmp-mp-b", "tmp-mp-c", "tmp-mp-d"
 ALL = [A, B, C, D]
 PORT = int(os.environ.get("LULU_E2E_PORT_BASE", "18795"))
@@ -132,7 +134,7 @@ def prepare(prof, config=None):
 def launch(prof):
     """Starts the instance and waits for its hooks' `ready` line (commands before it would be skipped)."""
     n = len(readies(prof))
-    args = [BIN, "--profile", prof, "--offscreen", "--demo-hooks", "--pair-control", ctl[prof], "--relay-url", base_url, "--presence-fast"]
+    args = LAUNCH + ["--profile", prof, "--offscreen", "--demo-hooks", "--pair-control", ctl[prof], "--relay-url", base_url, "--presence-fast"]
     env = dict(os.environ, LULU_RESOURCES=os.path.join(ROOT, "Resources"))
     procs[prof] = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=open(os.path.join(work, prof + ".log"), "a"), env=env, cwd=ROOT)
     return wait(lambda: len(readies(prof)) > n, timeout=20, step=0.2)

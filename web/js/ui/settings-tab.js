@@ -13,7 +13,7 @@ import * as activity from "./activity.js";
 import { prefs, SIZES, VOLUMES } from "./prefs.js";
 import { KINDS, FIT_LABELS, DEFAULT_COLOR } from "./backdrop.js";
 import { initPush, pushSection } from "./push-section.js";
-import { helpButton } from "./help.js";
+import { helpButton, downloadButton } from "./help.js";
 import { feedbackButton } from "./feedback.js";
 
 const MODE = { couple: "情侣", friend: "朋友", solo: "一个人" };
@@ -232,6 +232,7 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
         h("button.pill-btn", { type: "button", onclick: () => openTodos("todo") }, n ? `待设置（${n}）` : "待设置"),
         h("button.pill-btn", { type: "button", onclick: () => openTodos("set") }, "已设置"),
         h("button.pill-btn", { type: "button", onclick: openChangelog }, "更新日志"),
+        downloadButton(),
         helpButton("帮助 / 常见问题"),
         feedbackButton(appVersion)),
       h("div.set-version", version()),

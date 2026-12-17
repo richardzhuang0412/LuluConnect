@@ -61,7 +61,13 @@ function loadSW(files, server, store = fakeCaches()) {
     const res = await p;
     return { status: res.status, body: await res.text() };
   };
-  return { life, get, fetched, store };
+  /** Does the worker answer this path itself (respondWith) or leave it to the browser / network? */
+  const handles = (path, headers = {}) => {
+    let handled = false;
+    listeners.fetch({ request: new Request(SCOPE + path, { headers }), respondWith: () => { handled = true; } });
+    return handled;
+  };
+  return { life, get, handles, fetched, store };
 }
 
 const site = (files, extra = {}) => new Map([["", "<html>"], ["index.html", "<html>"], ["manifest.webmanifest", "{}"],
@@ -138,4 +144,26 @@ test("sw build: the unbundled source (BUILD_FILES empty) pre-caches only the she
   const sw = loadSW([], site([]), store);
   await sw.life("install"); await sw.life("activate");
   assert.deepEqual(store.names("lulupet-build"), []);
+});
+
+test("sw: the download mirror (/dl/…) and the download page (/download) are never intercepted", async () => {
+  const sw = loadSW(A, site(A));
+  await sw.life("install"); await sw.life("activate");
+  for (const p of ["dl/latest.json", "dl/v0.34.0/LuluPet.zip", "dl/", "dl", "download", "download/", "download.html"]) {
+    assert.equal(sw.handles(p), false, `${p} goes straight to the network`);
+  }
+  // Range requests were already skipped; the shell still is handled
+  assert.equal(sw.handles("dl/v0.34.0/LuluPet.zip", { range: "bytes=0-9" }), false);
+  assert.equal(sw.handles("index.html"), true);
+  assert.equal(sw.handles("downloads-are-fun.txt"), true, "only the exact names are excluded");
+});
+
+test("sw: activate deletes /dl/ and /download entries an older worker cached in the shell cache, keeps the rest", async () => {
+  const store = fakeCaches();
+  const shell = store.all.set("lulupet-shell-v3", new Map()).get("lulupet-shell-v3");
+  for (const p of ["dl/v0.34.0/LuluPet.zip", "dl/latest.json", "download", "download.html", "index.html", "manifest.webmanifest"]) shell.set(SCOPE + p, new Response("x"));
+  const sw = loadSW(A, site(A), store);
+  await sw.life("install"); await sw.life("activate");
+  assert.deepEqual([...shell.keys()].map((u) => u.slice(SCOPE.length)).filter((p) => /^(dl|download)/.test(p)), []);
+  assert.ok(shell.has(SCOPE + "index.html") && shell.has(SCOPE + "manifest.webmanifest"), "the shell stays");
 });

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generatePairCode } from "../js/help-page.js";
-import { HELP_URL, helpTarget } from "../js/ui/help.js";
+import { HELP_URL, helpTarget, downloadTarget, DOWNLOAD_URL } from "../js/ui/help.js";
 import { isValid, PAIR_CODE_ALPHABET } from "../js/core/paircode.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -115,4 +115,12 @@ test("help: 「帮助」 opens the page next to the app in a browser, the public
   const main = read("windows/main.js");
   assert.match(main, /if \(isWebURL\(url\) && !isAppURL\(url\)\) shell\.openExternal\(url\);\s*return \{ action: "deny" \};/);
   assert.match(main, /ipcMain\.on\("desktop:openExternal", \(event, url\) => \{\s*if \(fromApp\(event\) && isWebURL\(url\)\) shell\.openExternal\(url\);/);
+});
+
+test("download guide button: a tab next to the app in browsers, the public page in the system browser from the desktop shells", () => {
+  assert.equal(DOWNLOAD_URL, "https://app.richzlulupet.com/download");
+  assert.deepEqual(downloadTarget({ base: "https://app.richzlulupet.com/" }), ["tab", "https://app.richzlulupet.com/download.html"]);
+  assert.deepEqual(downloadTarget({ desktop: { isDesktop: true, openExternal() {} }, base: "http://127.0.0.1:5/" }), ["external", DOWNLOAD_URL]);
+  assert.ok(read("web/js/ui/settings-tab.js").includes("downloadButton()"), "settings has the entry");
+  assert.ok(html.includes('href="download.html"'), "help page links to it");
 });

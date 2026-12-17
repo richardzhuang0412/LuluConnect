@@ -1437,7 +1437,7 @@ app.whenReady().then(async () => {
     feedOverride: cli.updateFeed, testKey: cli.updateTestKey,
     wasNotified: (v) => desktopPrefs.updateNotified === v,
     markNotified: (v) => { desktopPrefs.updateNotified = v; saveDesktopPrefs(desktopPrefs); },
-    openPage: () => shell.openExternal(updateCheck.RELEASE_PAGE),
+    openPage: () => shell.openExternal(updateCheck.DOWNLOAD_PAGE),
     onChange: () => rebuildTrayMenu(),
     quit: () => app.quit(),
   });

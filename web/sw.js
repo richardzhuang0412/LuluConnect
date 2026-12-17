@@ -10,7 +10,9 @@
 //   fetched); activate keeps this build's and the previous build's files (a tab opened before the deploy still finds
 //   its CSS / worker / pop-up styles) and drops older ones. The unbundled source (web/ as is, the desktop shells) has
 //   none.
-// - Cross-origin requests (Firebase, Open-Meteo) are never touched.
+// - Cross-origin requests (Firebase, Open-Meteo) are never touched. Neither are the download mirror (/dl/…: big files,
+//   Range requests, served by the Worker from R2) and the download page (/download): they always go straight to the
+//   network, so an installed web app can never answer them with its cached index.html.
 // - Notification buttons: post {type:"lulupet-notification", action, data} to the open page(s); with no page open,
 //   keep the click in Cache Storage and open the page, which takes it (js/ui/notify.js takePending).
 //   kinds: message · partner-remind (马上 / 等会儿) · own-remind (喝了 / 好的 · 等会儿) · eyedrops (滴了 / 等会儿) · pomodoro.
@@ -32,6 +34,9 @@ const BUILD_DIR = scopePath + "build/";
 const isBuilt = (path) => path.startsWith(BUILD_DIR);
 /** BUILD cache entry (not a file) holding [this build's files, the previous build's files]. */
 const GENERATIONS = new URL("build/.generations", self.registration.scope).href;
+/** The download mirror and the download page: never answered from a cache (see the header). */
+const isDownloads = (path) => path === scopePath + "dl" || path.startsWith(scopePath + "dl/")
+  || path === scopePath + "download" || path === scopePath + "download/" || path === scopePath + "download.html";
 const isHashed = (path) => path.startsWith(scopePath + "assets/") && path !== scopePath + "assets/manifest.json"
   && path !== scopePath + "assets/README.md";
 
@@ -52,6 +57,7 @@ self.addEventListener("activate", (event) => {
     }
     await pruneAssets();
     await pruneBuild();
+    await pruneDownloads();
     await self.clients.claim();
   })());
 });
@@ -79,6 +85,15 @@ async function migrateAssets(old) {
   try {
     const from = await caches.open(old), to = await caches.open(ASSETS);
     for (const req of await from.keys()) { const r = await from.match(req); if (r) await to.put(req, r); }
+  } catch { /* best effort */ }
+}
+
+/** An older worker generation answered /dl/ and /download itself: whatever of that is still in the shell cache (a big zip
+ * included) goes now, so it can never be served from there. */
+async function pruneDownloads() {
+  try {
+    const cache = await caches.open(SHELL);
+    for (const req of await cache.keys()) if (isDownloads(new URL(req.url).pathname)) await cache.delete(req);
   } catch { /* best effort */ }
 }
 
@@ -118,6 +133,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET" || req.headers.has("range")) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(scopePath)) return;
+  if (isDownloads(url.pathname)) return;
   if ((req.headers.get("accept") || "").includes("text/event-stream")) return;
   if (url.pathname === scopePath + "pending-action" || url.href === GENERATIONS) return;
   event.respondWith(isBuilt(url.pathname) ? cacheFirst(req, BUILD) : isHashed(url.pathname) ? cacheFirst(req, ASSETS) : networkFirst(req));

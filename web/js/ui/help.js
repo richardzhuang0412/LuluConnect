@@ -8,12 +8,31 @@
 import { h } from "./dom.js";
 
 export const HELP_URL = "https://app.richzlulupet.com/help";
+/** The download / install guide (download.html; files come from our own domain, reachable from mainland China). */
+export const DOWNLOAD_URL = "https://app.richzlulupet.com/download";
 
 /** Where 「帮助」 goes: [how, url]. `desktop` = window.luluDesktop (Windows) or null; `base` = this page's URL. */
 export function helpTarget(section = "", { desktop = null, base = "" } = {}) {
   const hash = section ? `#${section}` : "";
   if (desktop?.isDesktop && typeof desktop.openExternal === "function") return ["external", HELP_URL + hash];
   return ["tab", new URL(`help.html${hash}`, base).href];
+}
+
+/** Where 「下载 / 安装教程」 goes: the download page, the same way as helpTarget. */
+export function downloadTarget({ desktop = null, base = "" } = {}) {
+  if (desktop?.isDesktop && typeof desktop.openExternal === "function") return ["external", DOWNLOAD_URL];
+  return ["tab", new URL("download.html", base).href];
+}
+
+/** A button that opens the download / install guide (also the place to hand a friend the install steps). */
+export function downloadButton(text = "下载 / 安装教程", cls = "button.pill-btn") {
+  return h(cls, { type: "button", onclick: (e) => {
+    const win = e.currentTarget.ownerDocument.defaultView ?? window;
+    const desktop = globalThis.window?.luluDesktop ?? null;
+    const [how, url] = downloadTarget({ desktop, base: document.baseURI });
+    if (how === "external") desktop.openExternal(url);
+    else win.open(url, "_blank", "noopener");
+  } }, text);
 }
 
 /** A button that opens the help page (`section` = an id above, optional). */

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbeee0">
+  <title>噜噜 · 下载安装</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/download.css">
+  <script type="module" src="js/download-page.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="icons/favicon-32.png" alt="" width="20" height="20"><span>噜噜</span></a>
+    <span class="top-title">下载安装</span>
+    <nav class="top-nav" aria-label="链接">
+      <a href="./">网页版</a>
+      <a href="help.html#install">常见问题</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="card hero" id="hero">
+      <img class="hero-pet" src="icons/icon-192.png" alt="" width="72" height="72">
+      <h1>下载噜噜桌宠</h1>
+      <p class="muted" id="ver-line">免费，不用注册账号。</p>
+      <p class="note" id="note" hidden></p>
+      <div id="main-slot"></div>
+      <p class="keep">已经装了旧版本？直接装新版盖上去就行，<b>配对和聊天记录都会保留</b>。</p>
+    </section>
+
+    <div id="plats">
+      <!-- ============================================================ Windows -->
+      <section class="plat" data-plat="win" data-title="Windows 电脑">
+        <h2><span class="ico">🪟</span> Windows 10 / 11</h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet-Windows-Setup-{arch}.exe" href="#">下载 Windows 版<small data-size></small></a>
+          <p class="arch muted small">
+            <span data-arch-note="x64">当前是普通电脑（x64）版；</span><span data-arch-note="arm64">当前是 ARM 电脑（骁龙等）版；</span>
+            <button type="button" class="link" data-arch-set="x64">选普通电脑版</button> ·
+            <button type="button" class="link" data-arch-set="arm64">选 ARM 电脑版</button>
+            （不确定的话选普通电脑版：设置 → 系统 → 系统信息 →「系统类型」写「基于 x64」就是它）
+          </p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-file">
+              <div class="file"><span class="file-ico">📦</span><span class="file-name" data-fname="LuluPet-Windows-Setup-{arch}.exe">LuluPet-Windows-Setup.exe</span></div>
+              <div class="bar"><i></i></div>
+              <div class="cursor">👆 双击</div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>下载，双击打开</h3><p>浏览器问「不常下载」时选「保留」。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-smart">
+              <div class="smart-title">Windows 已保护你的电脑</div>
+              <div class="smart-body">Microsoft Defender SmartScreen 阻止了无法识别的应用启动。</div>
+              <div class="smart-more">更多信息</div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>点「更多信息」</h3><p>蓝色的「Windows 已保护你的电脑」只是因为安装包没买微软的证书，不是病毒提示。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-smart">
+              <div class="smart-title">Windows 已保护你的电脑</div>
+              <div class="smart-body">应用：LuluPet-Windows-Setup</div>
+              <div class="smart-btns"><span class="smart-run">仍要运行</span><span class="smart-no">不运行</span></div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>点「仍要运行」</h3><p>然后安装向导一路点「下一步」，最后勾上「现在运行」。以后双击就能开，只有第一次这样。</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ Mac -->
+      <section class="plat" data-plat="mac" data-title="Mac 电脑">
+        <h2><span class="ico">🍎</span> Mac</h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet.zip" href="#">下载 Mac 版<small data-size></small></a>
+          <p class="muted small" data-mac-intel hidden>支持 <b>Apple 芯片（M1 及以后）和 Intel 的 Mac</b>，同一个安装包；需要 macOS 14 或更新。</p>
+          <p class="muted small" data-mac-arm-only>需要 <b>Apple 芯片（M1 及以后）</b>、macOS 14 或更新。Intel 的 Mac 暂时没有安装包，请用<a href="./">网页版</a>。</p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-drag">
+              <div class="folder"><span>🐾</span><b>LuluPet</b></div>
+              <div class="arrow">➜</div>
+              <div class="folder apps"><span>📁</span><b>应用程序</b></div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>解压，拖进「应用程序」</h3><p>双击下载好的 zip，把里面的 <b>LuluPet</b> 拖进「应用程序」文件夹。<b>一定要先拖进去再打开</b>，不然「一键更新」和「开机自动打开」用不了。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-mac-alert">
+              <div class="alert-ico">🐾</div>
+              <div class="alert-title">未打开“LuluPet”</div>
+              <div class="alert-body">Apple 无法验证“LuluPet”是否包含恶意软件。</div>
+              <div class="alert-btn">完成</div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>双击打开，会被拦一下</h3><p>在「应用程序」里双击 LuluPet，弹窗里<b>没有「打开」按钮，点「完成」</b>就好。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-settings">
+              <div class="side"><i>隐私与安全性</i></div>
+              <div class="pane">
+                <div class="pane-h">安全性</div>
+                <div class="pane-row">已阻止使用“LuluPet”<span class="open-btn">仍要打开</span></div>
+              </div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>系统设置 → 隐私与安全性 → 「仍要打开」</h3><p>马上打开<b>系统设置 → 隐私与安全性</b>，往下滚到「安全性」，点「已阻止使用“LuluPet”」旁边的<b>仍要打开</b>，输入开机密码，弹窗里再点一次「仍要打开」。（这一项大约只留 1 小时，过了就再双击一次 LuluPet。）</p></div>
+          </li>
+        </ol>
+        <details class="more">
+          <summary>macOS 14，或者想更快一点</summary>
+          <p><b>macOS 14</b>：在「应用程序」里<b>右键点 LuluPet → 打开</b>，弹窗里再点「打开」。</p>
+          <p><b>任何系统都行</b>：打开「终端」，粘贴下面这一行回车，然后正常双击打开：</p>
+          <div class="cmd"><code>xattr -dr com.apple.quarantine /Applications/LuluPet.app</code><button type="button" class="link" data-copy="xattr -dr com.apple.quarantine /Applications/LuluPet.app">复制</button></div>
+          <p class="muted small">提示「已损坏，无法打开」也是同一个原因，用这一行就好。噜噜在屏幕右上角菜单栏里有个 🍊，没有程序坞图标。</p>
+        </details>
+      </section>
+
+      <!-- ============================================================ Linux -->
+      <section class="plat" data-plat="linux" data-title="Linux 电脑">
+        <h2><span class="ico">🐧</span> Linux</h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet-Linux-{arch}.deb" href="#">下载 .deb（Ubuntu / Debian）<small data-size></small></a>
+          <p class="dl-row">
+            <a class="btn" data-asset="LuluPet-Linux-{arch}.rpm" href="#">.rpm（Fedora / openSUSE）<small data-size></small></a>
+            <a class="btn" data-asset="LuluPet-Linux-{arch}.AppImage" href="#">.AppImage（其他发行版）<small data-size></small></a>
+          </p>
+          <p class="arch muted small">
+            <span data-arch-note="x64">当前是 Intel / AMD（x64）；</span><span data-arch-note="arm64">当前是 ARM（arm64）；</span>
+            <button type="button" class="link" data-arch-set="x64">选 x64</button> ·
+            <button type="button" class="link" data-arch-set="arm64">选 arm64</button>
+            （不确定就在终端运行 <code>uname -m</code>：<code>x86_64</code> 选 x64，<code>aarch64</code> 选 arm64）
+          </p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-term">
+              <div class="t-dots"><i></i><i></i><i></i></div>
+              <div class="t-line">$ ls ~/下载</div>
+              <div class="t-line dim" data-fname="LuluPet-Linux-{arch}.deb">LuluPet-Linux-x64.deb</div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>选一种格式下载</h3><p>Ubuntu / Debian / Linux Mint 选 <b>.deb</b>，Fedora / openSUSE 选 <b>.rpm</b>，别的发行版用 <b>.AppImage</b>（不用安装）。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-term">
+              <div class="t-dots"><i></i><i></i><i></i></div>
+              <div class="t-line">$ <span data-cmd="sudo apt install ./LuluPet-Linux-{arch}.deb">sudo apt install ./LuluPet-Linux-x64.deb</span></div>
+              <div class="t-line dim">…完成</div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>在下载的文件夹里打开终端，安装</h3>
+              <p>.deb：<code data-cmd="sudo apt install ./LuluPet-Linux-{arch}.deb">sudo apt install ./LuluPet-Linux-x64.deb</code></p>
+              <p>.rpm：<code data-cmd="sudo dnf install ./LuluPet-Linux-{arch}.rpm">sudo dnf install ./LuluPet-Linux-x64.rpm</code></p>
+              <p>.AppImage：<code data-cmd="chmod +x LuluPet-Linux-{arch}.AppImage">chmod +x LuluPet-Linux-x64.AppImage</code>，再双击它（KDE 会先问一句「要启动此文件吗」）。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-apps">
+              <div class="app-grid"><span>📁</span><span>🌐</span><span class="hit">🐾<em>噜噜桌宠</em></span><span>⚙️</span></div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>从应用列表打开「噜噜桌宠」</h3><p>菜单在托盘的 🍊 里（GNOME 在顶栏右上角，KDE 在右下角；右键宠物也有）。</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ Android -->
+      <section class="plat" data-plat="android" data-title="安卓手机（实验版）">
+        <h2><span class="ico">🤖</span> 安卓手机 <span class="tag">实验版</span></h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet-Android.apk" href="#">下载安卓版<small data-size></small></a>
+          <p class="muted small">Android 8 及以上。还没在真机上大量测试，国产手机的省电设置可能会把噜噜清掉，装好以后在 App 的设置里按提示开一下「保持在线」。</p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-phone">
+              <div class="phone-bar">⬇ LuluPet-Android.apk</div>
+              <div class="phone-bar ok">下载完成 · 点击打开</div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>在手机上下载，点开</h3><p>用手机浏览器点上面的按钮下载（也可以在电脑上下载，再用微信 / 数据线发到手机上），下好后点开这个 APK。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-phone">
+              <div class="phone-dialog">
+                <b>不允许安装未知来源应用</b>
+                <span>出于安全考虑，你的手机不允许此来源安装未知应用。</span>
+                <div class="phone-row"><em>设置</em><em class="dim">取消</em></div>
+              </div>
+              <div class="phone-switch">允许来自此来源的应用 <i></i></div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>允许「安装未知应用」</h3><p>点「设置」，打开「允许来自此来源的应用」（只是给你刚才用来打开 APK 的那个 App，比如浏览器或文件管理），返回。有的手机还会弹「风险提示 / 安全检测」，选「继续安装」。</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-phone">
+              <div class="phone-bar big">安装</div>
+              <div class="phone-bar">让噜噜浮在屏幕上？ · <em>好呀</em></div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>安装，打开，允许浮在屏幕上</h3><p>打开后先允许通知，选「一个人用」或「和 TA 配对」；配好后问「让噜噜浮在屏幕上？」点「好呀」，在系统设置里打开「显示在其他应用上层」，噜噜就浮在别的 App 上面了。</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ iPhone / iPad -->
+      <section class="plat" data-plat="ios" data-title="iPhone / iPad">
+        <h2><span class="ico">📱</span> iPhone / iPad</h2>
+        <p class="warn">暂不支持安装 App，可以用<b>网页版</b>。</p>
+        <div class="dl">
+          <a class="btn big" href="./">打开网页版</a>
+          <p class="muted small">用 Safari 打开网页版，点「分享」→「添加到主屏幕」，就像一个 App 一样用了。</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

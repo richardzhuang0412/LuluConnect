@@ -348,7 +348,7 @@ for e in json.load(open("assets/changelog.json", encoding="utf-8")):
         print("\n---\n第一次安装？先把 LuluPet 拖进「应用程序」，再按 "
               "[README「安装」第 3 步](https://github.com/richardzhuang0412/LuluConnect#mac-安装3-步)放行"
               "（macOS 15 / 26：系统设置 → 隐私与安全性 → 仍要打开）。"
-              "Apple 芯片（M1 及以后）、macOS 14+，约 190 MB。"
+              "Apple 芯片和 Intel 的 Mac 都支持（同一个安装包）、macOS 14+，约 230 MB。"
               "手动下载请选 `LuluPet-v" + v + "-Mac.zip`。")
         import os
         if os.environ.get("WIN", "0") != "0":
@@ -398,6 +398,26 @@ publish_github() {
   make_versioned_copies "$VER" "$TMP/asset" "$TMP/asset/LuluPet.zip" "$TMP/asset/"LuluPet-Windows-Setup-*.exe ${LIN_ASSETS[@]+"${LIN_ASSETS[@]}"} ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}
   gh release create "v$VER" --repo "$REPO" --target main --title "v$VER" --notes "$notes" "$TMP/asset/"*
   ok "GitHub release v$VER（附件 $(cd "$TMP/asset" && ls | tr '\n' ' ')）"
+  mirror_downloads
+}
+
+# The China-reachable download mirror (R2 behind app.richzlulupet.com/dl/, scripts/release_mirror.sh): the very files that
+# were just attached to the GitHub release. NON-FATAL: the release is already public, a failed mirror (R2 not enabled yet,
+# no wrangler login, offline) only warns; the updaters and the download page fall back to GitHub meanwhile.
+mirror_downloads() {
+  step "下载镜像（国内能连）/ Download mirror"
+  if ! scripts/release_mirror.sh --from-dir "$TMP/asset" "$VER"; then
+    # Loud (red, boxed) but NOT fatal: the GitHub release is already public; the download page / updaters use GitHub meanwhile.
+    local r='' z=''; if [[ -t 2 ]]; then r=$'\033[1;31m'; z=$'\033[0m'; fi
+    {
+      printf '\n%s' "$r"
+      echo "  ✗✗✗ 下载镜像没传成功 / DOWNLOAD MIRROR FAILED for v$VER ✗✗✗"
+      echo "  GitHub 发布已经完成，不受影响；但国内用户要等镜像传好才能走国内通道。"
+      echo "  The GitHub release is fine, but the China mirror does NOT have v$VER yet (stale mirror = updates frozen there)."
+      echo "  修好之后重跑 / re-run when fixed:  scripts/release_mirror.sh $VER"
+      printf '%s\n' "$z"
+    } >&2
+  fi
 }
 
 # ---------------------------------------------------------------- main

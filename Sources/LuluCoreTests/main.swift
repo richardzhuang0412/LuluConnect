@@ -3482,6 +3482,53 @@ do {
     check(UpdateFeed.parse(json(#"{"tag_name":"v1.0.0","assets":[{"name":"LuluPet.zip","browser_download_url":"https://github.com/x/a"}]}"#))?.sigURL == nil, "update feed: no .sig asset → sigURL nil (refused at install)")
     check(UpdateFeed.parse(json(good.replacingOccurrences(of: "https://github.com/x/LuluPet.zip.sig", with: "https://evil.com/LuluPet.zip.sig")))?.sigURL == nil, "update feed: foreign .sig host dropped")
 
+    // Download mirror (app.richzlulupet.com/dl/): asked first, then GitHub; the zip + .sig pair from the mirror first, then GitHub's pair
+    check(UpdateFeed.checkSources(override: nil) == [.mirror, .github], "mirror: version check order = mirror, then GitHub")
+    check(UpdateFeed.checkSources(override: "http://127.0.0.1:9/f.json") == [.override(URL(string: "http://127.0.0.1:9/f.json")!)], "mirror: a test feed replaces both")
+    check(UpdateFeed.checkSources(override: "http://evil.com/f") == [.mirror, .github], "mirror: a rejected override changes nothing")
+    check(UpdateFeed.mirrorCheckTimeout > 0 && UpdateFeed.mirrorCheckTimeout <= 10 && UpdateFeed.mirrorStallTimeout < UpdateFeed.downloadStallTimeout, "mirror: short check timeout, shorter stall timeout than GitHub's")
+    check(UpdateFeed.mirrorLatestURL.absoluteString == "https://app.richzlulupet.com/dl/latest.json", "mirror: latest.json URL")
+    let mj = #"{"version":"0.34.0","date":"2026-12-15","items":["a","b"],"assets":{"LuluPet.zip":{"size":1,"sha256":"x"},"LuluPet.zip.sig":{"size":1}}}"#
+    let mr = UpdateFeed.parseMirror(json(mj))
+    check(mr?.version == AppVersion(0, 34, 0) && mr?.assetURL.absoluteString == "https://app.richzlulupet.com/dl/v0.34.0/LuluPet.zip"
+          && mr?.sigURL?.absoluteString == "https://app.richzlulupet.com/dl/v0.34.0/LuluPet.zip.sig" && mr?.notes == "- a\n- b" && mr?.isFromMirror == true, "mirror: latest.json → release with mirror URLs")
+    check(mr?.fallbackAssetURL?.absoluteString == "https://github.com/richardzhuang0412/LuluConnect/releases/download/v0.34.0/LuluPet.zip"
+          && mr?.fallbackSigURL?.absoluteString == "https://github.com/richardzhuang0412/LuluConnect/releases/download/v0.34.0/LuluPet.zip.sig", "mirror: GitHub copies named as fallback")
+    check(UpdateFeed.parseMirror(json(#"{"version":"0.34.0","assets":{"LuluPet.zip":{}}}"#))?.sigURL == nil, "mirror: no .sig listed → sigURL nil (refused at install)")
+    check(UpdateFeed.parseMirror(json(#"{"version":"x","assets":{"LuluPet.zip":{}}}"#)) == nil && UpdateFeed.parseMirror(json(#"{"version":"0.34.0","assets":{}}"#)) == nil
+          && UpdateFeed.parseMirror(json("[]")) == nil && UpdateFeed.parseMirror(Data()) == nil, "mirror: bad version / no zip / junk → nil")
+    func u2(_ s: String) -> URL { URL(string: s)! }
+    check(UpdateURLPolicy.isTrustedAsset(u2("https://app.richzlulupet.com/dl/v0.34.0/LuluPet.zip")) && UpdateURLPolicy.isMirror(u2("https://app.richzlulupet.com/dl/latest.json")), "mirror: url policy accepts /dl/ on our host")
+    check(!UpdateURLPolicy.isTrustedAsset(u2("http://app.richzlulupet.com/dl/x")) && !UpdateURLPolicy.isTrustedAsset(u2("https://app.richzlulupet.com/help"))
+          && !UpdateURLPolicy.isTrustedAsset(u2("https://app.richzlulupet.com.evil.com/dl/x")) && !UpdateURLPolicy.isTrustedAsset(u2("https://app.richzlulupet.com:8443/dl/x"))
+          && !UpdateURLPolicy.isTrustedAsset(u2("https://relay.richzlulupet.com/dl/x")), "mirror: url policy rejects other paths, http, lookalikes, other ports / hosts")
+    let plan = UpdateFeed.downloadPlan(mr!, allowMirror: true)
+    check(plan.map(\.isMirror) == [true, false] && plan[0].asset.host == "app.richzlulupet.com" && plan[1].asset.host == "github.com"
+          && plan[1].sig?.host == "github.com" && plan[0].sig?.host == "app.richzlulupet.com", "mirror: download plan = mirror pair, then GitHub pair")
+    let gh = UpdateFeed.parse(json(good))!
+    let plan2 = UpdateFeed.downloadPlan(gh, allowMirror: true)
+    check(plan2.count == 2 && plan2[0].isMirror && plan2[0].asset.absoluteString == "https://app.richzlulupet.com/dl/v0.14.0/LuluPet.zip" && plan2[1].asset == gh.assetURL && !plan2[1].isMirror, "mirror: a GitHub-learned release still tries the mirror first")
+    check(UpdateFeed.downloadPlan(gh, allowMirror: false) == [UpdateSource(asset: gh.assetURL, sig: gh.sigURL, isMirror: false)], "mirror: test feed → only its own pair, never the mirror")
+
+    // stale mirror: only a NEWER answer is final; otherwise GitHub is consulted and the higher version wins
+    let stale = UpdateFeed.parseMirror(json(#"{"version":"0.13.0","assets":{"LuluPet.zip":{}}}"#))!
+    check(!UpdateFeed.mirrorAnswerIsFinal(stale, current: "0.13.0") && !UpdateFeed.mirrorAnswerIsFinal(stale, current: "0.14.0") && UpdateFeed.mirrorAnswerIsFinal(mr!, current: "0.33.0"), "mirror: 'up to date' is not final, 'newer than me' is")
+    check(UpdateFeed.pickLatest(mirror: stale, github: gh)?.version == gh.version && UpdateFeed.pickLatest(mirror: stale, github: gh)?.isFromMirror == false, "mirror stale, GitHub newer → GitHub's release")
+    check(UpdateFeed.pickLatest(mirror: mr, github: gh)?.isFromMirror == true, "mirror newer than GitHub → the mirror's")
+    check(UpdateFeed.pickLatest(mirror: stale, github: nil)?.version == stale.version && UpdateFeed.pickLatest(mirror: nil, github: gh)?.version == gh.version && UpdateFeed.pickLatest(mirror: nil, github: nil) == nil, "mirror / GitHub missing → the other / nil")
+
+    // fallback runner: first success wins, failures move on, the last failure is thrown, nothing after a success runs
+    struct Down: Error {}
+    var tried: [Int] = []
+    let box = NSLock()
+    func note(_ i: Int) { box.lock(); tried.append(i); box.unlock() }
+    let got = try await UpdateFallback.first([1, 2, 3]) { (i: Int) -> String in note(i); if i < 2 { throw Down() }; return "ok\(i)" }
+    check(got == "ok2" && tried == [1, 2], "fallback: first source fails → second is used, third never tried")
+    tried = []
+    var threw = false
+    do { _ = try await UpdateFallback.first([1, 2]) { (i: Int) -> Int in note(i); throw Down() } } catch { threw = error is Down }
+    check(threw && tried == [1, 2], "fallback: all fail → the last error")
+
     // S7: relaunch drops every --update-* / --demo-update* flag, keeps the rest
     check(UpdateInstaller.relaunchArguments(["/App/LuluPet", "--profile", "x", "--update-feed", "http://127.0.0.1:1/f", "--update-allow-dir", "/tmp/t", "--update-auto-confirm", "--offscreen", "--demo-update-now", "2", "--demo-update-check"])
           == ["--profile", "x", "--offscreen"], "relaunch args: --update-* stripped (with values), profile / offscreen kept")

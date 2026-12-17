@@ -56,7 +56,7 @@ let browser = null, server = null;
 async function builds() {
   const a = await buildWebDir(join(work, "A"), { version: "0.0.1" });
   const b = await buildWebDir(join(work, "B"), { bundle: false, version: "0.0.2" });
-  for (const f of ["js/app.js", "js/help-page.js", "js/net/tick-worker.js", "js/ui/world/world.css", ...readdirSync(join(b, "css")).map((c) => "css/" + c)]) {
+  for (const f of ["js/app.js", "js/help-page.js", "js/download-page.js", "js/net/tick-worker.js", "js/ui/world/world.css", ...readdirSync(join(b, "css")).map((c) => "css/" + c)]) {
     appendFileSync(join(b, f), f.endsWith(".css") ? "\n/* build B */\n" : "\nglobalThis.__luluBuildB = 1;\n");
   }
   await bundle(b);

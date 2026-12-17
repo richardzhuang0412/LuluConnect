@@ -41,9 +41,9 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
         self.onProgress = onProgress
     }
 
-    func run(_ url: URL, userAgent: String) async throws {
+    func run(_ url: URL, userAgent: String, stallTimeout: TimeInterval = UpdateFeed.downloadStallTimeout) async throws {
         guard UpdateURLPolicy.isTrustedAsset(url, allowLoopback: allowLoopback) else { throw UpdateError.verification(UpdateCopy.badURL) }
-        var req = URLRequest(url: url, timeoutInterval: 60)
+        var req = URLRequest(url: url, timeoutInterval: stallTimeout)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
@@ -104,16 +104,48 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
 }
 
 enum AppUpdater {
-    /// The newest release from the feed (`override` = hidden `--update-feed`).
+    /// The newest release: the download mirror first (short timeout); its answer ends the check only if it is NEWER than
+    /// this app (a stale mirror must not freeze updates), otherwise GitHub is asked too (failure ignored when the mirror
+    /// answered) and the higher version wins. A hidden `--update-feed` (`override`) replaces both. Both failing → the
+    /// last failure.
     static func fetchLatest(override: String?) async throws -> ReleaseInfo {
-        var req = URLRequest(url: UpdateFeed.latestURL(override: override), timeoutInterval: 15)
+        let allowLoopback = allowsLoopbackAssets(feedOverride: override)
+        let sources = UpdateFeed.checkSources(override: override)
+        if case .override(let u)? = sources.first { return try await fetchOne(.override(u), allowLoopback: allowLoopback) }
+        var mirror: ReleaseInfo?
+        do { mirror = try await fetchOne(.mirror, allowLoopback: false) } catch { NSLog("[lulu] update: mirror unavailable (%@), asking GitHub", error.localizedDescription) }
+        if let m = mirror, UpdateFeed.mirrorAnswerIsFinal(m, current: AppVersionSource.current) { return m }
+        do {
+            let github = try await fetchOne(.github, allowLoopback: false)
+            return UpdateFeed.pickLatest(mirror: mirror, github: github) ?? github
+        } catch {
+            if let m = mirror { return m }   // the mirror said "up to date" and GitHub is out of reach: that is the answer
+            throw error
+        }
+    }
+
+    private static func fetchOne(_ source: UpdateCheckSource, allowLoopback: Bool) async throws -> ReleaseInfo {
+        let url: URL, timeout: TimeInterval
+        switch source {
+        case .mirror: url = UpdateFeed.mirrorLatestURL; timeout = UpdateFeed.mirrorCheckTimeout
+        case .github: url = UpdateFeed.latestURL(); timeout = 15
+        case .override(let u): url = u; timeout = 15
+        }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         for (k, v) in UpdateFeed.headers(version: AppVersionSource.current) { req.setValue(v, forHTTPHeaderField: k) }
+        // timeoutInterval is an idle timeout; a hard cap on the whole small request keeps "mirror is slow" at ~6 s.
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
         let data: Data, resp: URLResponse
-        do { (data, resp) = try await URLSession.shared.data(for: req) }
+        do { (data, resp) = try await session.data(for: req) }
         catch { throw UpdateError.network(error.localizedDescription) }
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 { throw UpdateError.network("HTTP \(http.statusCode)") }
-        guard let info = UpdateFeed.parse(data, allowLoopback: allowsLoopbackAssets(feedOverride: override)) else { throw UpdateError.badFeed }
+        let info: ReleaseInfo?
+        if case .mirror = source { info = UpdateFeed.parseMirror(data) } else { info = UpdateFeed.parse(data, allowLoopback: allowLoopback) }
+        guard let info else { throw UpdateError.badFeed }
         return info
     }
 
@@ -129,17 +161,31 @@ enum AppUpdater {
         return dir
     }
 
-    /// Downloads the signature (small, first: an unsigned release is refused before the big download) and the zip
-    /// to `<workDir>/LuluPet.zip.sig` / `<workDir>/LuluPet.zip`.
-    static func download(_ release: ReleaseInfo, into workDir: URL, allowLoopback: Bool,
+    /// Downloads the signature (small, first: an unsigned release is refused before the big download) and the zip to
+    /// `<workDir>/LuluPet.zip.sig` / `<workDir>/LuluPet.zip`: the mirror's pair first, then GitHub's (`UpdateFeed.downloadPlan`).
+    /// A source that is unreachable, stalls, answers an error, has no signature, or whose zip does NOT verify against the
+    /// compiled-in key is dropped for the next one; only a verified pair is returned (the signature is checked again in
+    /// `stage` — it stays mandatory there).
+    static func download(_ release: ReleaseInfo, into workDir: URL, allowLoopback: Bool, allowMirror: Bool = true,
                          progress: @escaping @Sendable (Double?) -> Void) async throws -> (zip: URL, sig: URL) {
-        guard let sigURL = release.sigURL else { throw UpdateError.verification(UpdateCopy.badSignature) }
+        let plan = UpdateFeed.downloadPlan(release, allowMirror: allowMirror)
+        guard plan.contains(where: { $0.sig != nil }) else { throw UpdateError.verification(UpdateCopy.badSignature) }
         let ua = UpdateFeed.userAgent(version: AppVersionSource.current)
         let sigDest = workDir.appendingPathComponent(UpdateFeed.sigAssetName)
-        try await DownloadJob(dest: sigDest, allowLoopback: allowLoopback, onProgress: { _ in }).run(sigURL, userAgent: ua)
         let dest = workDir.appendingPathComponent(UpdateFeed.assetName)
-        try await DownloadJob(dest: dest, allowLoopback: allowLoopback, onProgress: progress).run(release.assetURL, userAgent: ua)
-        return (dest, sigDest)
+        return try await UpdateFallback.first(plan) { source in
+            guard let sigURL = source.sig else { throw UpdateError.verification(UpdateCopy.badSignature) }
+            let stall = source.isMirror ? UpdateFeed.mirrorStallTimeout : UpdateFeed.downloadStallTimeout
+            try await DownloadJob(dest: sigDest, allowLoopback: allowLoopback, onProgress: { _ in }).run(sigURL, userAgent: ua, stallTimeout: stall)
+            try await DownloadJob(dest: dest, allowLoopback: allowLoopback, onProgress: progress).run(source.asset, userAgent: ua, stallTimeout: stall)
+            let zipData = try Data(contentsOf: dest, options: .mappedIfSafe)
+            let verdict = UpdateSignature.verify(zip: zipData, signatureBase64: try? String(contentsOf: sigDest, encoding: .utf8))
+            guard verdict == .ok else {
+                NSLog("[lulu] update: %@ copy does not verify (%@)", source.isMirror ? "mirror" : "GitHub", String(describing: verdict))
+                throw UpdateError.verification(UpdateCopy.badSignature)
+            }
+            return (dest, sigDest)
+        }
     }
 
     /// Runs a tool and collects stdout+stderr. The pipe is drained WHILE the process runs (a tool writing more than the
