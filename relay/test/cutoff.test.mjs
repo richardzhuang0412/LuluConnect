@@ -91,12 +91,12 @@ test("notice.json: public, cacheable, same with the switch on or off; the date c
   assert.equal(a.status, 200);
   assert.equal(a.headers.get("access-control-allow-origin"), "*");
   assert.match(a.headers.get("cache-control"), /public, max-age=\d+/);
-  assert.deepEqual(await a.json(), { minVersion: "0.26.0", cutoff: "2026-12-29", enforced: false });
-  assert.deepEqual(await (await on.call("GET", "/notice.json")).json(), { minVersion: "0.26.0", cutoff: "2026-12-29", enforced: true });
+  assert.deepEqual(await a.json(), { minVersion: "0.26.0", cutoff: "2026-12-28", enforced: false });
+  assert.deepEqual(await (await on.call("GET", "/notice.json")).json(), { minVersion: "0.26.0", cutoff: "2026-12-28", enforced: true });
   assert.equal(MIN_VERSION, "0.26.0");
-  assert.equal(CUTOFF_DATE, "2026-12-29");
+  assert.equal(CUTOFF_DATE, "2026-12-28");
   assert.equal(noticeBody({ CUTOFF_DATE: "2027-01-05" }).cutoff, "2027-01-05");
-  assert.equal(noticeBody({ CUTOFF_DATE: "junk" }).cutoff, "2026-12-29");
+  assert.equal(noticeBody({ CUTOFF_DATE: "junk" }).cutoff, "2026-12-28");
   assert.equal((await off.call("POST", "/notice.json")).status, 404);
   assert.equal(off.seen.length, 0);
 });

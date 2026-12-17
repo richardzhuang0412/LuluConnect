@@ -1,4 +1,4 @@
-// 停用旧版本 (2026-12-29 cutoff): the hosted relay stops serving clients of version ≤ 0.25. Two independent parts:
+// 停用旧版本 (2026-12-28 cutoff): the hosted relay stops serving clients of version ≤ 0.25. Two independent parts:
 //
 //   1. NOTICE (always on, public, edge-cacheable): GET /notice.json → {minVersion, cutoff, enforced}. New clients read it
 //      to warn their user (and their partner's user) before the day. It only tells the date; it rejects nothing.
@@ -18,7 +18,7 @@
 // "ios app" without a version, "mac dev", every label with a version ≥ 0.26. Unidentifiable ≠ old.
 
 export const MIN_VERSION = "0.26.0";
-export const CUTOFF_DATE = "2026-12-29";   // Asia/Shanghai, start of the day (clients: Date.parse(`${date}T00:00:00+08:00`))
+export const CUTOFF_DATE = "2026-12-28";   // Asia/Shanghai, start of the day (clients: Date.parse(`${date}T00:00:00+08:00`))
 export const NOTICE_PATH = "/notice.json";
 export const MAC_OLD_BUILD_MIN = 100;
 export const MAC_OLD_BUILD_MAX = 427;

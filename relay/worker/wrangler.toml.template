@@ -52,4 +52,4 @@ head_sampling_rate = 0.01   # request logs carry the URL, i.e. the routing id: k
 # default with a 20 s window; EDGE_CACHE_S = "0" turns it off (seconds, at most 60). No binding needed (Cache API).
 
 # 停用旧版本: flip REJECT_OLD_CLIENTS in [vars] above ("1" on / "0" off) only with the owner's OK on the day, then `npx wrangler deploy`.
-# CUTOFF_DATE = "YYYY-MM-DD" (optional [vars] entry) only moves the day /notice.json announces (default 2026-12-29).
+# CUTOFF_DATE = "YYYY-MM-DD" (optional [vars] entry) only moves the day /notice.json announces (default 2026-12-28).

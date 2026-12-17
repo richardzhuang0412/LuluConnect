@@ -343,6 +343,8 @@ import json, sys
 v = sys.argv[1]
 for e in json.load(open("assets/changelog.json", encoding="utf-8")):
     if e["version"] == sys.argv[1]:
+        # First line: the China-reachable download page (old clients' 「去下载」 opens this release page).
+        print("**国内下载（带图文安装教程）：https://app.richzlulupet.com/download**\n")
         print("\n".join("- " + it for it in e["items"]))
         # Install footer (first-time installers land on this page): keep in sync with .claude/skills/release/SKILL.md.
         print("\n---\n第一次安装？先把 LuluPet 拖进「应用程序」，再按 "
