@@ -2,7 +2,7 @@
 
 > **实验版**：只在 Android 16 的模拟器（Pixel 类手机）上完整测过，还没在真机上大量测试；国产手机可能会被清后台，见下面「保持在线」。
 > 没上应用商店，APK 直接装：[下载 LuluPet-Android.apk](https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Android.apk)（每次发版附在 GitHub release 上）。
-> 比最早的原型多了：**开机自动启动**、**电池优化白名单提示**、小米 / 华为 / 荣耀 / OPPO / vivo / 三星手机的后台设置说明、新版本提醒。
+> 比最早的原型多了：**开机自动启动**、**电池优化白名单提示**、小米 / 华为 / 荣耀 / OPPO / vivo / 三星手机的后台设置说明、新版本提醒、一键更新。
 >
 > 角色形象、动图和声音的版权归原作者所有，只供个人、非商业使用，详见 [NOTICE.md](../NOTICE.md)。
 
@@ -88,7 +88,8 @@ android/
     LuluService.kt    前台服务「噜噜在线中」
     KeepAlive.kt      一直在线：开机自启开关、BootReceiver（开机 / 更新完叫起前台服务）、电池白名单提示（只问一次）、各家手机的设置页
     OemGuide.kt       认手机牌子（Build.MANUFACTURER / BRAND）→ 那家的设置页（按顺序试，最后是应用信息）+ 步骤说明；纯数据，有单元测试
-    UpdateCheck.kt    新版本提醒：每 6 小时问 GitHub latest release，比当前新 → 设置里「有新版本 · 去下载」+ 一次通知（浏览器打开 LuluPet-Android.apk）
+    UpdateCheck.kt    新版本提醒：每 6 小时先问镜像 latest.json、再问 GitHub，比当前新 → 设置里「更新」+ 一次通知（按钮「更新」）
+    Updater.kt        一键更新：下载（镜像→GitHub、断点续传）→ 检查（大小 / sha256、包名、版本、签名证书和已装的一致）→ 系统安装界面；UpdateLogic.kt 是纯逻辑（有单元测试）
     DevConfig.kt      只在 debug 版：adb 传本机中转地址（devRelay）、假装是哪家手机（devOem）、新版本提醒的测试地址（devUpdateUrl）
   app/src/test/…/OemGuideTest.kt、UpdateCheckTest.kt   纯 JVM 的单元测试（打包时一起跑）
   renderer/

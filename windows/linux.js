@@ -340,11 +340,13 @@ function createWaylandIdleMonitor({ connect, env = {}, timeoutMs = 10_000, now =
  * ext-idle-notify（wayland()：第一次用到时才连，KDE 等；返回 createWaylandIdleMonitor 的结果）；也没有就用 fallback()
  * （Electron 的 powerMonitor.getSystemIdleTime，纯 X11 会话里准）。
  */
-function createIdleProbe({ execFile, fallback, wayland = null, now = () => Date.now(), cacheMs = 3000 }) {
+function createIdleProbe({ execFile, fallback, wayland = null, now = () => Date.now(), cacheMs = 3000, retryMs = 30_000, maxTransient = 5 }) {
   let mutter = typeof execFile === "function";
   let cache = { at: -Infinity, ms: 0 };
   let pending = null;   // 两个 IdleDetector（activity.js、devices.js）+ 群同时问：只跑一次 gdbus
   let wl;               // undefined = 还没连
+  let transient = 0;    // 连续几次「暂时没问成」（超时、被杀……）
+  let retryAt = 0;      // 暂时没问成以后，这个时间之前先用别的办法
   const other = () => {
     if (wl === undefined) wl = typeof wayland === "function" ? wayland() : null;
     const s = wl ? wl.seconds() : null;
@@ -353,23 +355,41 @@ function createIdleProbe({ execFile, fallback, wayland = null, now = () => Date.
   return function idleSeconds() {
     if (!mutter) return Promise.resolve(other());
     if (now() - cache.at < cacheMs) return Promise.resolve(Math.floor((cache.ms + now() - cache.at) / 1000));
+    if (now() < retryAt) return Promise.resolve(other());
     if (pending) return pending;
-    pending = new Promise((resolve) => {
-      const done = (v) => { pending = null; resolve(v); };
+    let settled = false;
+    const p = new Promise((resolve) => {
+      const done = (v) => { settled = true; pending = null; resolve(v); };
+      const failed = (err, stderr) => {
+        // 只有「Mutter 不在」（不是 GNOME / 没有 gdbus）才永远不再问；开机 / 登录那会儿机器很忙，gdbus 超过 2 秒就被杀了
+        //（Fedora GNOME 虚拟机实测：第一次问超时，之后一直 0 = 永远「在电脑前」），那种暂时的失败过一会儿再试
+        if (isMutterMissing(err, stderr) || ++transient >= maxTransient) mutter = false;
+        else retryAt = now() + retryMs;
+        done(other());
+      };
       try {
-        execFile("gdbus", IDLE_ARGS, { timeout: 2000 }, (err, stdout) => {
+        execFile("gdbus", IDLE_ARGS, { timeout: 2000 }, (err, stdout, stderr) => {
           const ms = err ? null : parseIdleMs(stdout);
-          if (ms == null) { mutter = false; done(other()); return; }
+          if (ms == null) { failed(err || new Error("unparsable gdbus output"), stderr); return; }
+          transient = 0;
           cache = { at: now(), ms };
           done(Math.floor(ms / 1000));
         });
-      } catch {
-        mutter = false;
-        done(other());
+      } catch (e) {
+        failed(e);
       }
     });
-    return pending;
+    if (!settled) pending = p;   // （回调同步来的话，已经结束了，不留着）
+    return p;
   };
+}
+
+/** gdbus 失败的原因是不是「Mutter 的 IdleMonitor 不存在」（找不到 gdbus、没有这个 D-Bus 服务 / 对象 / 方法）。超时、被杀、其他 → false。 */
+function isMutterMissing(err, stderr) {
+  if (!err) return false;
+  if (err.killed || err.signal) return false;
+  const text = `${err.code || ""} ${err.message || ""} ${stderr || ""}`;
+  return /ENOENT|ServiceUnknown|NameHasNoOwner|UnknownMethod|UnknownObject|No such (?:file|interface|method)/i.test(text);
 }
 
 // ---- 全屏（X11 / XWayland：xprop）----
@@ -402,6 +422,6 @@ function createX11FullscreenProbe({ execFile, now = () => Date.now(), cacheMs = 
 module.exports = {
   DESKTOP_ID, ozonePlatform, isWaylandSession, shapeRects, keepOffTaskbar, x11WindowId, X11_SKIP_TASKBAR_PY,
   quoteExecArg, autostartPath, launchCommand, relaunchCommand, detachedCommand, CLOSE_FDS_SH, ozoneArg, autostartEntry, setAutostart,
-  parseIdleMs, createIdleProbe, IDLE_ARGS, wlMessage, wlString, waylandSocketPath, createWaylandIdleMonitor,
+  parseIdleMs, createIdleProbe, isMutterMissing, IDLE_ARGS, wlMessage, wlString, waylandSocketPath, createWaylandIdleMonitor,
   parseActiveWindow, isFullscreenWmState, createX11FullscreenProbe,
 };

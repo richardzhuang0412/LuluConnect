@@ -1,0 +1,36 @@
+/* 噜噜桌宠 iOS：网页版在 App 里的样式补丁（ios-early.js 加载）。网页版自己已经有手机布局（宠物在上、标签在下）和
+   宽屏布局（≥ 640 px：宠物在左、面板在右 = iPad、横屏、分屏的宽的一边）；这里只补 App 里才有的：安全区、没有地址栏 /
+   安装 / 桌宠小窗这些浏览器的东西。 */
+
+/* 状态栏 / 刘海 / 圆角：网页版只在窄屏（手机）上留安全区，iPad 和横屏也要留 */
+html.ios-app .titlebar {
+  height: calc(var(--titlebar-h) + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+/* 宽屏（iPad / 横屏）：标签栏在面板顶上，底下的面板内容让开 Home 指示条；手机布局里网页版自己已经让了 */
+@media not ((pointer: coarse) and (max-width: 479px)) {
+  html.ios-app .panes { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  html.ios-app .main > .panel { padding-right: env(safe-area-inset-right, 0px); }   /* 刘海 / 灵动岛在右边的横屏 */
+  html.ios-app .world-frame { padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); }
+}
+/* 手机：宠物区高一点（网页版 180 px），泡泡、来串门的 TA 都有地方站 */
+@media (pointer: coarse) and (max-width: 479px) {
+  html.ios-app { --world-h: 230px; }
+}
+/* iPad 竖着拿（分屏 / 台前调度里竖长的窗口也是）：宠物区在上面一条、面板整宽在下面；左右分栏时左边会空出一长条 */
+@media (min-width: 640px) and (orientation: portrait) {
+  html.ios-pad .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 340px minmax(0, 1fr); }
+  html.ios-pad .main:has(.world-frame.folded) { grid-template-rows: auto minmax(0, 1fr); }
+  html.ios-pad .world-frame { border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 0; }
+}
+html.ios-app .setup-view { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* App 里没有「安装」「桌宠小窗」「置顶小窗」（浏览器才有） */
+html.ios-app #desk, html.ios-app #pin-btn { display: none !important; }
+
+/* 不要长按出系统菜单 / 选中文字（输入框照常） */
+html.ios-app body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+html.ios-app input, html.ios-app textarea, html.ios-app [contenteditable] { -webkit-user-select: text; user-select: text; }
+
+/* iOS 在字号小于 16 px 的输入框上聚焦时会把整个页面放大一档（还不会缩回去）：App 里输入框一律 16 px */
+html.ios-app input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), html.ios-app textarea, html.ios-app select { font-size: 16px !important; }

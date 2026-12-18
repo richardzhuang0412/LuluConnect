@@ -41,6 +41,7 @@ class Bridge(private val role: String) {
         .put("oemBrand", KeepAlive.brand.label)
         .put("oemSteps", OemGuide.steps(KeepAlive.brand) ?: JSONObject.NULL)
         .put("updateLatest", UpdateCheck.latest(app) ?: JSONObject.NULL)
+        .put("update", Updater.statusJson(app))
         .toString()
 
     // ---- 一直在线：开机自启、电池白名单、各家手机的后台设置 ----
@@ -53,7 +54,15 @@ class Bridge(private val role: String) {
     @JavascriptInterface
     fun openOemSettings() { Engine.main.post { KeepAlive.openOemSettings(MainActivity.current ?: app) } }
 
-    /** 「有新版本 · 去下载」：浏览器打开最新 release 的 LuluPet-Android.apk（固定地址）。 */
+    /** 「更新」：App 自己下载 → 检查 → 调起安装界面（Updater.kt）。 */
+    @JavascriptInterface
+    fun startUpdate() { Engine.main.post { Updater.start(app) } }
+
+    /** 下好以后的「安装」/ 没开「允许安装未知应用」时的「去允许」。 */
+    @JavascriptInterface
+    fun installUpdate() { Engine.main.post { Updater.install(MainActivity.current ?: app) } }
+
+    /** 保底「手动下载」：浏览器打开下载页（国内镜像，没开时退回 GitHub）。 */
     @JavascriptInterface
     fun openUpdate() { Engine.main.post { UpdateCheck.openDownload() } }
 

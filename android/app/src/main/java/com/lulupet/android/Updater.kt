@@ -1,0 +1,288 @@
+package com.lulupet.android
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+/**
+ * 一键更新：点「更新」→ 下载新的 APK（先国内镜像、再 GitHub，断了从断点接着下、每个地址试两次）→ 检查
+ * （大小 + sha256 对得上 latest.json、包名是我们的、版本就是要的那个、签名和手机上现在这个 App 的证书一样）
+ * → 调起系统安装界面（最后那一下「安装」是 Android 自己的，必须用户点）。
+ * 没打开「允许安装未知应用」就先带用户去开，回来接着装。任何一步不对都不装，给出原因并留着「手动下载」。
+ *
+ * 状态（phase）：idle → downloading → verifying → ready（等装）/ needPermission（等用户去开权限）/ failed。
+ * 文件放 cacheDir/updates/，装完（版本号追上了）下次启动自动清掉。
+ */
+object Updater {
+    private const val TAG = "LuluUpdater"
+    private const val NOTIF_ID = 8
+    private const val ATTEMPTS_PER_SOURCE = 2
+    const val EXTRA_START = "lulu.update"
+    const val EXTRA_INSTALL = "lulu.install"
+
+    @Volatile var phase = "idle"; private set
+    @Volatile var percent = -1; private set
+    @Volatile var message = ""; private set
+    @Volatile private var version: String? = null
+    @Volatile private var apk: File? = null
+    private var worker: Thread? = null
+    private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "lulu-updater").apply { isDaemon = true } }
+
+    private fun dir(c: Context) = File(c.cacheDir, "updates").apply { mkdirs() }
+    private fun prefs(c: Context) = c.getSharedPreferences("lulu", Context.MODE_PRIVATE)
+    private fun set(c: Context, p: String, pct: Int = -1, msg: String = "") {
+        phase = p; percent = pct; message = msg
+        // 进度通知只在「下载中」存在；其他状态（等权限 / 失败 / 下好了）都先收掉，需要的再另发
+        if (p != "downloading" && p != "verifying") try { NotificationManagerCompat.from(c).cancel(NOTIF_ID) } catch (e: Exception) { Log.w(TAG, "cancel", e) }
+        Engine.main.post { Engine.overlayChanged() }
+    }
+
+    fun statusJson(c: Context): org.json.JSONObject = org.json.JSONObject()
+        .put("phase", phase).put("percent", percent).put("message", message)
+
+    /** 手机上现在装着的版本号（比较「这个包是不是更新」用）。 */
+    @Suppress("DEPRECATION")
+    private fun installedCode(c: Context): Long {
+        val i = c.packageManager.getPackageInfo(c.packageName, 0)
+        return if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+    }
+
+    /** 装完 / 版本追上以后，旧的下载文件清掉。 */
+    fun cleanup(c: Context) {
+        val latest = UpdateCheck.latest(c)
+        dir(c).listFiles()?.forEach { f -> if (!UpdateLogic.keepName(f.name, latest)) f.delete() }
+    }
+
+    /** 开始（或接着）下载并安装。已经在下载就不重复；已经下好验过的直接去安装。 */
+    @Synchronized
+    fun start(c: Context) {
+        val ctx = c.applicationContext
+        if (!UpdateLogic.canStart(phase)) return
+        val ver = UpdateCheck.latest(ctx)
+        if (ver == null) { fail(ctx, "还没查到新版本，稍后再试。"); return }
+        version = ver
+        set(ctx, "downloading", 0)
+        showProgress(ctx, ver, 0)
+        exec.execute {
+            UpdateLogic.guarded({
+                run(ctx, ver)
+                // run 正常返回时一定已经是 ready / failed；万一还卡在下载，当失败处理
+                if (UpdateLogic.stuckAfterRun(phase)) fail(ctx, "更新没成功：中途停住了")
+            }, { t -> Log.w(TAG, "update", t); fail(ctx, "更新没成功：${t.message ?: "未知原因"}") })
+        }
+    }
+
+    private fun fail(c: Context, msg: String) {
+        Log.w(TAG, msg)
+        set(c, "failed", -1, msg)
+        notifyDone(c, "更新没成功", "$msg 可以点这里重试，或者手动下载。", retry = true)
+    }
+
+    private fun run(c: Context, ver: String) {
+        val final = File(dir(c), "LuluPet-Android-$ver.apk")
+        val expSha = UpdateCheck.expectedSha(c, ver)
+        val expSize = UpdateCheck.expectedSize(c, ver)
+        // 上次已经下好并验过的：直接用
+        if (final.isFile && check(c, final, ver, expSha, expSize) == null) { apk = final; ready(c, ver); return }
+        final.delete()
+        val urls = UpdateLogic.apkUrls(ver).toMutableList()
+        DevConfig.apkUrl(c)?.let { urls.add(0, it) }
+        var lastError = "下载不下来，请检查网络。"
+        for ((si, url) in urls.withIndex()) {
+            val part = File(dir(c), "LuluPet-Android-$ver.apk.part$si")
+            for (attempt in 1..ATTEMPTS_PER_SOURCE) {
+                try {
+                    set(c, "downloading", 0)
+                    download(c, ver, url, part, expSize)
+                    set(c, "verifying")
+                    val bad = check(c, part, ver, expSha, expSize)
+                    if (bad == null) {
+                        if (!part.renameTo(final)) throw IllegalStateException("保存安装包失败")
+                        apk = final; ready(c, ver); return
+                    }
+                    part.delete(); lastError = bad
+                    break   // 这个来源的文件不对，换下一个（不再重试同一个）
+                } catch (e: Exception) {
+                    Log.w(TAG, "download ${URL(url).host} try $attempt: ${e.message}")
+                    lastError = "下载不下来，请检查网络（${URL(url).host}）。"
+                    if (e is java.io.FileNotFoundException) break   // 镜像里还没有这个版本：直接换 GitHub
+                }
+            }
+        }
+        for (si in urls.indices) File(dir(c), "LuluPet-Android-$ver.apk.part$si").delete()
+        fail(c, lastError)
+    }
+
+    /** 下载到 part（有就从断点接着）。写满、大小对得上才算完。 */
+    private fun download(c: Context, ver: String, url: String, part: File, expSize: Long?) {
+        val have = if (part.isFile) part.length() else 0L
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000; readTimeout = 20_000; useCaches = false; instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "LuluPet-Android")
+            UpdateLogic.rangeHeader(have)?.let { setRequestProperty("Range", it) }
+        }
+        try {
+            val asked = have > 0
+            val mode = UpdateLogic.resumeMode(conn.responseCode, asked)
+            if (conn.responseCode == 404) throw java.io.FileNotFoundException(url)
+            if (conn.responseCode == 416) { part.delete(); throw java.io.IOException("续传位置不对，重来") }
+            if (mode == UpdateLogic.Resume.FAIL) throw java.io.IOException("HTTP ${conn.responseCode}")
+            val append = mode == UpdateLogic.Resume.APPEND
+            if (append && UpdateLogic.contentRangeStart(conn.getHeaderField("Content-Range")) != have) {
+                part.delete(); throw java.io.IOException("续传位置对不上，从头来")
+            }
+            val base = if (append) have else 0L
+            val total = (conn.contentLengthLong.takeIf { it > 0 }?.plus(base)) ?: expSize ?: -1L
+            var done = base
+            var lastPct = -2; var lastAt = 0L
+            conn.inputStream.use { ins ->
+                FileOutputStream(part, append).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = ins.read(buf); if (n < 0) break
+                        out.write(buf, 0, n); done += n
+                        if (UpdateLogic.tooBig(done, total)) { part.delete(); throw java.io.IOException("文件大得不正常，停止下载") }
+                        val pct = UpdateLogic.percent(done, total)
+                        val now = System.currentTimeMillis()
+                        if (pct != lastPct && now - lastAt > 700) {
+                            lastPct = pct; lastAt = now
+                            set(c, "downloading", pct); showProgress(c, ver, pct)
+                        }
+                    }
+                }
+            }
+            if (total > 0 && part.length() != total) throw java.io.IOException("下载中断（${part.length()}/$total）")
+        } finally { conn.disconnect() }
+    }
+
+    /** 全部检查；通过返回 null，否则返回给用户看的原因。 */
+    private fun check(c: Context, f: File, ver: String, expSha: String?, expSize: Long?): String? {
+        val sha = UpdateLogic.sha256(f)
+        when (UpdateLogic.integrity(f.length(), sha, expSize, expSha)) {
+            UpdateLogic.Integrity.BAD_SIZE, UpdateLogic.Integrity.BAD_HASH -> return "下载的安装包和发布的对不上（可能没下完整），没有安装。"
+            UpdateLogic.Integrity.OK -> {}
+        }
+        val pm = c.packageManager
+        val info = archiveInfo(pm, f) ?: return "这个安装包打不开，没有安装。"
+        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        when (UpdateLogic.identity(info.packageName, info.versionName, code, ver, installedCode(c))) {
+            UpdateLogic.Identity.WRONG_PACKAGE -> return "这个安装包不是噜噜桌宠的，没有安装。"
+            UpdateLogic.Identity.WRONG_VERSION -> return "安装包的版本和预期的不一样，没有安装。"
+            UpdateLogic.Identity.NOT_NEWER -> return "安装包不比现在的新，没有安装。"
+            UpdateLogic.Identity.OK -> {}
+        }
+        val legacy = UpdateLogic.useLegacySignatures(Build.VERSION.SDK_INT)
+        val flags = if (legacy) legacyFlag() else PackageManager.GET_SIGNING_CERTIFICATES
+        val installed = try { pm.getPackageInfo(c.packageName, flags) } catch (e: Exception) { return "读不到现在这个 App 的签名，没有安装。" }
+        val mine = signers(installed, legacy)
+        val theirs = signers(info, legacy)
+        val history = if (legacy) emptySet() else history(info)
+        if (!UpdateLogic.signaturesMatch(mine, theirs, history)) return "安装包的签名和现在这个 App 不一样（可能不是官方的），没有安装。"
+        return null
+    }
+
+    private fun archiveInfo(pm: PackageManager, f: File): PackageInfo? = try {
+        pm.getPackageArchiveInfo(f.path, if (UpdateLogic.useLegacySignatures(Build.VERSION.SDK_INT)) legacyFlag() else PackageManager.GET_SIGNING_CERTIFICATES)
+    } catch (e: Exception) { null }
+
+    @Suppress("DEPRECATION") private fun legacyFlag() = PackageManager.GET_SIGNATURES
+
+    private fun certSha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    @Suppress("DEPRECATION")
+    private fun signers(i: PackageInfo, legacy: Boolean): Set<String> =
+        if (legacy) i.signatures?.map { certSha(it.toByteArray()) }?.toSet() ?: emptySet()
+        else i.signingInfo?.apkContentsSigners?.map { certSha(it.toByteArray()) }?.toSet() ?: emptySet()
+    private fun history(i: PackageInfo): Set<String> =
+        i.signingInfo?.takeIf { it.hasPastSigningCertificates() }?.signingCertificateHistory?.map { certSha(it.toByteArray()) }?.toSet() ?: emptySet()
+
+    private fun ready(c: Context, ver: String) {
+        set(c, "ready")
+        val a = LuluApp.resumed
+        if (a != null) { Engine.main.post { install(a) } }
+        else notifyDone(c, "新版本 v$ver 下载好了", "点这里安装（装上后配对和记录都在）。", retry = false, install = true)
+    }
+
+    /** 「安装」：先再查一遍文件（下载到现在没被换过），没有「允许安装未知应用」就先去开，开了回来（MainActivity.onResume → resumeAfterSettings）接着装。 */
+    fun install(a: Context) {
+        val ctx = a.applicationContext
+        val f = apk?.takeIf { it.isFile } ?: run { fail(ctx, "安装包不见了，请重新更新。"); return }
+        val ver = version ?: UpdateCheck.latest(ctx) ?: run { fail(ctx, "还没查到新版本，稍后再试。"); return }
+        if (!a.packageManager.canRequestPackageInstalls()) {
+            set(ctx, "needPermission")
+            try {
+                a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { fail(ctx, "打不开设置，请在系统设置里允许噜噜桌宠安装应用，或手动下载。") }
+            return
+        }
+        set(ctx, "verifying")
+        exec.execute {
+            UpdateLogic.guarded({
+                val bad = check(ctx, f, ver, UpdateCheck.expectedSha(ctx, ver), UpdateCheck.expectedSize(ctx, ver))
+                if (bad != null) { f.delete(); fail(ctx, bad); return@guarded }
+                Engine.main.post { launchInstaller(a, ctx, f) }
+            }, { t -> Log.w(TAG, "install check", t); fail(ctx, "更新没成功：${t.message ?: "未知原因"}") })
+        }
+    }
+
+    private fun launchInstaller(a: Context, ctx: Context, f: File) {
+        try {
+            val uri = FileProvider.getUriForFile(a, "${a.packageName}.updates", f)
+            a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            set(ctx, "ready")
+        } catch (e: Throwable) {
+            Log.w(TAG, "install", e)
+            fail(ctx, "打不开系统的安装界面，请手动下载安装。")
+        }
+    }
+
+    /** MainActivity 回到前台：刚从「允许安装未知应用」设置页回来，允许了就接着装。 */
+    fun resumeAfterSettings(a: Activity) {
+        if (phase == "needPermission" && a.packageManager.canRequestPackageInstalls()) install(a)
+    }
+
+    private fun showProgress(c: Context, ver: String, pct: Int) {
+        if (!Notifier.allowed(c)) return
+        val b = NotificationCompat.Builder(c, LuluApp.CH_UPDATES)
+            .setSmallIcon(R.drawable.ic_stat_lulu).setColor(0xFFF08A24.toInt())
+            .setContentTitle("正在下载噜噜桌宠 v$ver")
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            .setProgress(100, pct.coerceAtLeast(0), pct < 0)
+        try { NotificationManagerCompat.from(c).notify(NOTIF_ID, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+    }
+
+    private fun notifyDone(c: Context, title: String, text: String, retry: Boolean, install: Boolean = false) {
+        if (!Notifier.allowed(c)) return
+        val open = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(if (install) EXTRA_INSTALL else EXTRA_START, true)
+        val b = NotificationCompat.Builder(c, LuluApp.CH_UPDATES)
+            .setSmallIcon(R.drawable.ic_stat_lulu).setColor(0xFFF08A24.toInt())
+            .setContentTitle(title).setContentText(text).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(c, 80, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        if (retry) b.addAction(0, "手动下载", PendingIntent.getActivity(c, 81,
+            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCheck.DOWNLOAD_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
+        try { NotificationManagerCompat.from(c).notify(NOTIF_ID, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
+    }
+}
+
+/** 通知上的「更新」按钮：后台开始下载（不用先打开 App）。 */
+class UpdateReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) { Updater.start(context) }
+}

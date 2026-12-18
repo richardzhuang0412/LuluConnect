@@ -124,5 +124,6 @@ test("update notice + release asset: one stable APK name in the app, the build s
   assert.match(bridge, /@JavascriptInterface\s+fun openUpdate\(/);
   assert.match(bridge, /put\("updateLatest"/);
   assert.match(early, /st\.updateLatest/);
-  assert.match(early, /有新版本 v\$\{st\.updateLatest\} · 去下载/);
+  assert.match(early, /更新到 v\$\{ver\}/);   // one-tap update (Updater.kt); 「手动下载」 stays as the fallback
+  assert.match(early, /手动下载/);
 });

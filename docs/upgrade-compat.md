@@ -616,6 +616,22 @@ WebSocket），而**每一次写**（55 秒一次的 presence 保活、消息、
 - 规则（`CustomReminder`，LuluCore）：按间隔 = 从启用 / 上次提醒起每 N 分钟（1…10080）；每天定时 = 本机当前时区的几个时间点（最多 24 个），夏令时跳过的时间在跳过后的第一刻提醒，重复的一小时只提醒一次。漏掉的合成一次；最近一次漏掉的超过 2 小时（`catchUp`，和眼药水一样）就不补，安静地接着排。「等会儿」= 10 分钟后再提醒（`--demo-snooze-delay S` 改成 S 秒，测试用）。名称最多 40 个字，最多 20 条。
 - 和喝水 / 站立 / 眼药水一样：勿扰、专注时照常提醒；桌宠藏起来或全屏时等它回来。
 
+## 35. iPhone / iPad 版（ios/，v1 原型，只在模拟器上）
+
+不改任何线上格式、规则或路径。它和 Windows / Android 一样就是网页版：App 包里带着
+`web/`（`lulupet://app/` 这个固定的源，localStorage / IndexedDB 一直在），同一套 E2E、同一条中转 WebSocket、自己的 Firebase 也一样。
+
+- **配对**：设备 id 照旧 `web-…`，presence / 设备表 / 让座规则和网页版完全一样（Mac 的 `SeatClash` 和网页 `seat.js` 只认 `web-`，
+  换前缀会被当成另一台 Mac）。所以 iPhone 在配对里就是一台「网页」：遇到在线的 Mac 让座，角色 / 模式 / 城市照抄座位上的。
+- **群**：设备 id 是 `ios-…`（桥的 `groupDevicePrefix`；`groupDeviceId` 用的是和 Android 分支一字不差的同一段代码）。群的「谁来写
+  我的位置」只看是不是 `web-` 开头（`isDesktopDevice`，Mac `GroupSeat` 同一条），所以 iPhone 在群里算桌面端：正在用的那台说了算；
+  都没在用时会从一个没在用的网页标签手里接过来。iOS 在后台约半分钟后就暂停，presence 随之过期，别的设备自然接手，
+  所以揣在兜里的手机不会一直占着位置。`web/tests/ios.test.mjs` 钉住。
+- **通知**走原生（`luluDesktop.notify`，字段和 Windows 一样）；按钮、点通知、划掉照样回到网页的 `notify.onAction`。
+  没有 Web Push、没有 APNs：后台约半分钟以后的消息要等打开 App。
+- **小组件**只读 App 写进 App Group 的快照（`web/js/ui/native-snapshot.js`，`v: 1`）；按钮排队，App 打开后用网页自己的
+  `__luluAct` 发出——线上看到的就是一条普通的爱心 / 喝水提醒。快照以后加字段时旧小组件忽略不认识的字段；改 `v` 要两边一起改。
+
 ## 36. Android 版（android/，v1 原型，侧载 APK）
 
 不改任何线上格式、规则或路径。它和 Windows 一样就是网页版：APK 里带着 `web/`（`WebViewAssetLoader` 从
@@ -1103,3 +1119,24 @@ Mac 从 v0.11.2 / v0.15.5 起会提示「TA 还在用 vX · 📣 叫 TA 升级�
 - **没做**：群（客厅）成员的版本（成员记录里有 `app?`，但还没接到这条提醒上）；Node 版中转（自建的）不带公告。
 - 测试：`relay/test/cutoff.test.mjs`（开 / 关 × 旧 / 新 / 认不出的 × REST / SSE / 升级；公告）；`web/tests/cutoff*.test.mjs`；`LuluCoreTests`（`CutoffTests.swift`）；
   端到端 `tools/e2e_upgrade_nudge.mjs`（第 5 段：网页红条、两个配对、当天前后、自己的版本、没有公告）、`tools/e2e_cutoff_mac.py`（Mac 的菜单红字、宠物旁提示、当天前后、自己的版本、没有公告）。
+
+## 48. 旧版（≤ 0.25）降本：边缘缓存窗口 60 / 120 秒、热设备、预检（2026-12-17，只动 Worker，线上格式不变，**未部署**，等作者批准）
+
+背景（2026-12-17 日报）：≤ 0.25 约占设备 16%、请求 48%（每台设备每天约 3,800 次，新版约 780）；一台 windows 0.25.5 一天 45k 次，大多是 `tools` 读取
+（约 560 次 / 小时）；windows 0.25.0 的请求里 45–50% 是 CORS 预检。12-28 的停用开关打开之前，想在不弄坏这些用户的前提下省钱。
+
+- **窗口 20 → 60 秒（`edge-cache.js`，`EDGE_CACHE_S`，上限 120）**。旧客户端读 `tools/<座位>/eyedrops` 只为眼药水提醒：设置每 10 分钟读一次，提醒气泡开着时
+  每分钟读一次当天打卡（`getDay`）。所以 60 秒的过期最坏结果 = 另一台设备（对方新客户端走 socket，或别的机房）刚打的卡晚 ≤ 60 秒才被旧客户端看到、多提醒一次。
+  **自己的 REST 写仍然立刻生效**（写过的房间留「写入时间」标记，更早开始的读不算数），所以「我刚打了卡」不会丢。
+- **热设备 120 秒（`HotTracker`，`EDGE_HOT_S`）**：同一个 IP + 房间在这个 isolate 里一分钟内 `tools` 读取超过 6 次（健康的旧客户端 ≤ 1–2 次 / 分钟；那台 0.25.5 约 9 次 / 分钟）才用 120 秒的窗口。
+  计数只在 isolate 内存里（键是 IP + 房间的 32 位哈希，不存原始 IP；不落盘、不外发、重启即清零；上限 5000 个键）。**没有加 429**：旧客户端不认 `Retry-After`、没有退避（0.25 的 `firebase.js` 对任何非 2xx 都抛
+  `FirebaseError("http", status)`，界面显示错误，循环按原节奏重试），429 只会换来同样多的请求 + 错误提示；所以限流 = 「更久的缓存回答」，永远 200。
+- **预检**：`OPTIONS` 本来就在 Worker 里直接回 204（不进 Durable Object），`Access-Control-Max-Age: 86400`，`Allow-Headers` 含旧客户端会带的所有头——没有什么能再从服务端省。
+  0.25.0 的预检多是因为它的 PUT / PATCH 带 `cache: "no-store"`，Chromium 因此跳过预检缓存（v0.25.1 起修了，见第 26 节），服务端无法影响；Chromium 的预检缓存最多 2 小时、按 URL 分
+  （每个 `days/<日>/<时间>` 是不同的 URL）。已加回归测试，确认 OPTIONS 不进 Durable Object、Max-Age 与 Allow-Headers 不会被改坏。**Worker 请求数不会因这些改动减少**（命中缓存、预检仍算一次
+  Worker 请求）；只能省 Durable Object 请求（和它的行读取）。
+- **不受影响**：≥ 0.26、网页、认不出的客户端（缓存与限流都只对 `isOldClient`）；`tools` 以外的路径、SSE、群、携带消息的写（写永远进对象，只留标记）。
+- **估算（日报 12-17）**：`tools` 读取共约 32.1k / 天，18.9k 命中，约 13.2k 进 DO。其中两台 0.25.5 一天约 27k 次（约 6.4 秒一次）：20 秒窗口下每台约 4.3k 次进 DO，
+  60 秒窗口约 1.4k，热设备 120 秒窗口约 0.7k；两台合计 8.6k → 1.4k（普通 60 秒）→ 约 1.4k。其余旧设备读得很稀（每小时几次），几乎不变。**估计每天少约 5–7k 次 Durable Object 请求（热设备计数按 isolate，分散在几个 isolate 的设备可能只享受 60 秒窗口；效果持续到 12-28 停用）
+  （约 −50% 的 tools DO 读取，约占全部 DO 请求的几个百分点）、Worker 请求 ±0**。（0.25.5 的循环到底是每 6 秒还是更快，要部署后看日报「小工具读取」一节的 2xxedge 比例：目标 > 90%。）
+- 测试：`relay/test/edgecache.test.mjs`（窗口 / 热设备 / 120 秒 / 绝不 429 / 新版与网页与未知客户端不受影响 / 写消息不缓存 / HotTracker / OPTIONS）。

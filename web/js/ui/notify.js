@@ -24,7 +24,8 @@ export async function registerSW() {
   return reg;
 }
 
-export const supported = () => "Notification" in window && "serviceWorker" in navigator;
+// The iOS app's web view has no service worker: its notifications go through the bridge like Windows' (desktop() above).
+export const supported = () => "Notification" in window && ("serviceWorker" in navigator || !!desktop());
 export const permission = () => (supported() ? Notification.permission : "unsupported");
 
 /** Needs a user gesture. Resolves to "granted" / "denied" / "default" / "unsupported". */

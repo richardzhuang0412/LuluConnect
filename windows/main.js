@@ -28,6 +28,7 @@ const { createFullscreenProbe } = require("./fullscreen");
 const { createNotifier } = require("./notify");
 const { createStorageFlusher } = require("./storage-flush");
 const { createBoundsKeeper } = require("./pet-bounds");
+const instanceGuard = require("./instance-guard");
 const linux = require("./linux");
 const IS_LINUX = process.platform === "linux";
 const { execFile } = require("child_process");
@@ -111,9 +112,29 @@ function portForProfile(profile) {
 // 单实例锁：同一 profile 只允许运行一个实例，再次启动时唤出已有桌宠
 const gotLock = app.requestSingleInstanceLock({ profile: cli.profile });
 if (!gotLock) {
-  app.quit();
-  process.exit(0);
+  // 占着锁的要是别的版本（升级后旧版还在托盘里 / 被旧的开机启动项拉起）：不能悄悄退出，不然用户一直看到旧窗口和旧版本号。
+  // 只说明、不结束任何进程（instance-guard.js）。同版本的第二次启动照旧：立刻退出，已有的桌宠自己会出来。
+  const holder = IS_LINUX ? "same" : instanceGuard.classifyHolder({
+    marker: instanceGuard.readMarker(fs, app.getPath("userData")), myVersion: appVersion(),
+    isAlive: (pid) => instanceGuard.pidAlive(process.kill.bind(process), pid),
+    myExe: process.execPath,
+  });
+  if (holder === "same") {
+    app.quit();
+    process.exit(0);
+  }
+  app.once("ready", () => {
+    const t = instanceGuard.HOLDER_DIALOG;
+    try { dialog.showMessageBoxSync({ type: "info", title: t.title, message: t.message, detail: t.detail, buttons: t.buttons, noLink: true }); } catch {}
+    app.exit(0);
+  });
+  return;   // CommonJS 顶层 return：不再往下建窗口
 }
+try {
+  const ud = app.getPath("userData");
+  fs.mkdirSync(ud, { recursive: true });
+  instanceGuard.writeMarker(fs, ud, { pid: process.pid, version: appVersion(), exe: process.execPath });
+} catch {}
 
 // ---- 桌面端偏好持久化 ----
 const PREFS_FILE = path.join(app.getPath("userData"), "desktop-prefs.json");
@@ -1389,6 +1410,21 @@ function ensureNotificationShortcut() {
   }
 }
 
+// 开机启动项（HKCU Run）里明确是我们的、却指着别的拷贝（旧位置的安装版、源码运行的 electron.exe）的：改指向现在这个，
+// 这样登录时起来的就是新版本（instance-guard.js；只动我们自己的条目，别的程序的不碰）。只在打包版的 Windows 上做。
+async function fixOldAutostart() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  try {
+    // 读：reg.exe 按系统代码页（中文 Windows 是 GBK）输出，先 chcp 65001 再按 UTF-8 解，中文路径才对得上。写：参数是 UTF-16，直接调。
+    const run = (file, args) => new Promise((resolve, reject) => execFile(file, args, { windowsHide: true, timeout: 8000, encoding: "utf8" }, (err, out) => (err ? reject(err) : resolve(String(out)))));
+    const reg = (args) => (args[0] === "query"
+      ? run("cmd.exe", ["/d", "/s", "/c", `chcp 65001>nul & reg query "${args[1]}"`])
+      : run("reg", args));
+    const done = await instanceGuard.fixAutostart({ reg, myExe: process.execPath, exists: (f) => fs.existsSync(f) });
+    if (done.length) console.log("[autostart] 开机启动项已改:", JSON.stringify(done));
+  } catch (err) { console.warn("[autostart] 检查旧启动项失败:", err); }
+}
+
 // ---- 应用生命周期 ----
 app.on("second-instance", () => {
   if (mainWin && !mainWin.isDestroyed()) {
@@ -1428,6 +1464,7 @@ app.whenReady().then(async () => {
   if (IS_LINUX && desktopPrefs.autoLaunch) applyAutoLaunch(true);
   createMainWindow();
   createTray();
+  setTimeout(fixOldAutostart, 5000);   // 不挡启动
   registerShortcuts();
   startCursorHitPoller();
   updater = updateCheck.createUpdater({
@@ -1449,6 +1486,7 @@ app.on("before-quit", () => storageFlush.now());
 app.on("session-end", () => storageFlush.now());   // Windows 注销 / 关机
 
 app.on("will-quit", () => {
+  try { instanceGuard.clearMarker(fs, app.getPath("userData"), process.pid); } catch {}
   if (cursorPollTimer) { clearInterval(cursorPollTimer); cursorPollTimer = null; }
   globalShortcut.unregisterAll();
   if (server) {

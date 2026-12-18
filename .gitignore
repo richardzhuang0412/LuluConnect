@@ -25,3 +25,7 @@ tools/pixoo-bridge/config.json
 # Windows transparent desktop pet (windows/)
 windows/node_modules/
 windows/dist/
+
+# iPhone / iPad app (ios/): Xcode per-user state; builds go to build/ios-derived and dist/ios
+xcuserdata/
+ios/LuluPet.xcodeproj/project.xcworkspace/

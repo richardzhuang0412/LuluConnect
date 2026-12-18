@@ -23,10 +23,10 @@ export function keepAliveNote(desktop = null) {
   return desktop?.isDesktop ? null : "让它一直在线：Chrome 设置 → 性能 → 「始终保持这些网站处于活动状态」→ 添加这个网站。";
 }
 
-/** The version line at the bottom of 设置: 「网页版 v0.25.0」, or 「Windows 版 v0.25.0」 / 「Linux 版 …」 / 「Android 版 v…（实验版）」 in the apps. */
+/** The version line at the bottom of 设置: 「网页版 v0.25.0」, or 「Windows 版 v0.25.0」 / 「Linux 版 …」 / 「iOS 版 …」 / 「Android 版 v…（实验版）」 in the apps. */
 export function versionLine(webVersion, desktop = null) {
   if (desktop?.isDesktop) {
-    const name = { android: "Android 版", linux: "Linux 版" }[desktop.platform] || "Windows 版";
+    const name = { android: "Android 版", ios: "iOS 版", linux: "Linux 版" }[desktop.platform] || "Windows 版";
     const tag = desktop.platform === "android" ? "（实验版）" : "";
     return (desktop.version ? `${name} v${desktop.version}` : name) + tag;
   }
@@ -215,6 +215,7 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
   }
 
   function offline() {
+    if (globalThis.window?.luluDesktop?.platform === "ios") return null;   // the app already holds every asset (App 包里自带 web/assets); no cache to fill
     const status = h("div.set-note", "宠物的动作会边用边下载；也可以一次下完，没网也能用。");
     const btn = h("button.pill-btn", { type: "button", onclick: async () => {
       btn.disabled = true;

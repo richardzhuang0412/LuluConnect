@@ -5,8 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker/src/index.js";
-import { EDGE_CACHE_S, edgeWindow, isOldClient, toolsPath, touchesTools } from "../worker/src/edge-cache.js";
-import { collector as workerCollector } from "../worker/src/isolate.js";
+import { EDGE_CACHE_S, EDGE_HOT_S, HOT_PER_MIN, HotTracker, edgeHotWindow, edgeWindow, isOldClient, toolsPath, touchesTools } from "../worker/src/edge-cache.js";
+import { collector as workerCollector, hotReads } from "../worker/src/isolate.js";
 
 const RID_A = "a".repeat(32);
 const RID_B = "b".repeat(32);
@@ -64,6 +64,7 @@ function setup(t, envExtra = {}) {
   let now = 1_765_000_000_000;
   t.mock.method(Date, "now", () => now);
   const cache = new FakeCache();
+  hotReads.m.clear();
   globalThis.caches = { default: cache };
   t.after(() => { delete globalThis.caches; });
   const rooms = fakeRooms();
@@ -80,11 +81,11 @@ function setup(t, envExtra = {}) {
 const T = (rid, p = "tools/lulu/eyedrops") => `/pairs/${rid}/${p}.json`;
 
 test("edge cache: which clients, paths and writes; the window", () => {
-  assert.equal(EDGE_CACHE_S, 20);
-  assert.equal(edgeWindow({}), 20);
+  assert.equal(EDGE_CACHE_S, 60);
+  assert.equal(edgeWindow({}), 60);
   assert.equal(edgeWindow({ EDGE_CACHE_S: "0" }), 0, "0 = off");
   assert.equal(edgeWindow({ EDGE_CACHE_S: "30" }), 30);
-  assert.equal(edgeWindow({ EDGE_CACHE_S: "600" }), 60, "never more than a minute");
+  assert.equal(edgeWindow({ EDGE_CACHE_S: "600" }), 120, "never more than two minutes");
   assert.equal(edgeWindow({ EDGE_CACHE_S: "junk" }), 0);
   for (const l of ["windows 0.25.2", "windows 0.25.0", "linux 0.24.1", "windows 0.18.0"]) assert.equal(isOldClient(l), true, l);
   for (const l of ["windows 0.26.0", "windows 0.30.2", "linux 1.0.0", "mac b1234", "web", "web 0.25.0", "android app", "unknown", "", null]) assert.equal(isOldClient(l), false, String(l));
@@ -115,6 +116,7 @@ test("edge cache: an old client's repeated read is answered without the Durable 
   }
   assert.equal(rooms.seen.length, 1, "7 reads in 16.8 s: none reached the object");
   advance(EDGE_CACHE_S * 1000);
+  hotReads.m.clear();   // the 2.4 s loop above made this device hot (120 s window, own test below); here: the normal window
   await call("GET", T(RID_A), OLD, { headers: { "X-Firebase-ETag": "true" } });
   assert.equal(rooms.seen.length, 2, "after the window: the object again");
   // without X-Firebase-ETag it is another entry (no ETag header in that answer)
@@ -239,4 +241,72 @@ test("edge cache: off with EDGE_CACHE_S=0 or without a Cache API; the statistics
   assert.equal(x["pairs|windows 0.30.2|rest.r.tools|2xx"], 1);
   const src = Object.values(b.sources)[0];
   assert.deepEqual(src.find(([id]) => id.endsWith("windows 0.25.2")).slice(1), ["windows 0.25.2", 3, { "rest.r.tools": 3 }], "and in the source's volume");
+});
+
+test("edge cache v0.35.2: a hot device (> HOT_PER_MIN reads a minute) is answered from entries up to 120 s old; others get 60 s; never a 429", async (t) => {
+  assert.equal(EDGE_HOT_S, 120);
+  assert.equal(edgeHotWindow({}), 120);
+  assert.equal(edgeHotWindow({ EDGE_HOT_S: "30" }), 60, "never below the normal window");
+  assert.equal(edgeHotWindow({ EDGE_CACHE_S: "0" }), 0, "off is off");
+  const { rooms, call, advance } = setup(t);
+  rooms.data.set(`${RID_A} tools/lulu/eyedrops`, { c: "v1" });
+  const ip = { "cf-connecting-ip": "203.0.113.7" };
+  // a healthy old client: one read a minute -> the object about once a window (60 s), not every 20 s
+  await call("GET", T(RID_A), OLD, { headers: ip });
+  advance(59_000);
+  assert.equal((await call("GET", T(RID_A), OLD, { headers: ip })).status, 200);
+  assert.equal(rooms.seen.length, 1, "59 s later: still the cached answer");
+  advance(1_000);
+  await call("GET", T(RID_A), OLD, { headers: ip });
+  assert.equal(rooms.seen.length, 2, "60 s: the object again");
+  // the runaway loop: every 2.4 s for 10 minutes
+  const before = rooms.seen.length;
+  let last;
+  for (let i = 0; i < 250; i++) { advance(2_400); last = await call("GET", T(RID_A), OLD, { headers: ip }); assert.equal(last.status, 200, "never 429"); }
+  const reached = rooms.seen.length - before;
+  assert.ok(reached <= 6, `600 s of a 2.4 s loop reached the object ${reached} times (<= 1 per 120 s once hot)`);
+  // another device in the same room (other IP) is not hot: 60 s window
+  await call("GET", T(RID_A), OLD, { headers: { "cf-connecting-ip": "203.0.113.8" } });
+  // a write by the hot device's own colo still shows at once
+  rooms.data.set(`${RID_A} tools/lulu/eyedrops`, { c: "v2" });
+  await call("PUT", T(RID_A, "tools/lulu/eyedrops/days/2026-12-13/0930"), OLD, { body: '{"c":"x"}', headers: ip });
+  advance(1);
+  assert.deepEqual(await (await call("GET", T(RID_A), OLD, { headers: ip })).json(), { c: "v2" }, "read-your-own-write, even when hot");
+});
+
+test("edge cache v0.35.2: clients >= 0.26, web and unknown are never cached or limited, however fast they read", async (t) => {
+  const { rooms, call, advance } = setup(t);
+  rooms.data.set(`${RID_A} tools/lulu/eyedrops`, { c: "v1" });
+  for (const ua of [NEW, CHROME, "curl/8.0", ""]) {
+    rooms.seen.length = 0;
+    for (let i = 0; i < 40; i++) { advance(500); assert.equal((await call("GET", T(RID_A), ua)).status, 200); }
+    assert.equal(rooms.seen.length, 40, `every read of "${ua.slice(0, 20)}" reached the object`);
+  }
+  // a message-carrying write of an old client is never answered from the cache
+  rooms.seen.length = 0;
+  for (let i = 0; i < 3; i++) await call("PUT", T(RID_A, "messages/k" + i), OLD, { body: '{"c":"m"}' });
+  assert.equal(rooms.seen.length, 3);
+});
+
+test("HotTracker: per minute, previous minute counts once, bounded memory", () => {
+  const h = new HotTracker(3, 2);
+  const t0 = 60_000 * 1000;
+  assert.deepEqual([1, 2, 3].map((i) => h.note("a", t0 + i)), [false, false, false]);
+  assert.equal(h.note("a", t0 + 4), true, "4th in a minute");
+  assert.equal(h.note("a", t0 + 61_000), true, "the next minute is still hot through the previous count");
+  assert.equal(h.note("a", t0 + 130_000), false, "two minutes later: cool again");
+  h.note("b", t0); h.note("c", t0);
+  assert.ok(h.m.size <= 2, "oldest key evicted");
+  assert.equal(HOT_PER_MIN, 6);
+});
+
+test("preflight: OPTIONS is answered by the Worker itself with a 24 h Max-Age (no Durable Object), for every client", async (t) => {
+  const { rooms, call } = setup(t);
+  for (const ua of [OLD, NEW, ""]) {
+    const r = await call("OPTIONS", T(RID_A, "tools/lulu/eyedrops/days/2026-12-13/0930"), ua, { headers: { "access-control-request-method": "PUT", "origin": "file://" } });
+    assert.equal(r.status, 204);
+    assert.equal(r.headers.get("access-control-max-age"), "86400");
+    for (const h of ["content-type", "accept", "if-match", "x-firebase-etag"]) assert.ok(r.headers.get("access-control-allow-headers").toLowerCase().includes(h), h);
+  }
+  assert.equal(rooms.seen.length, 0);
 });

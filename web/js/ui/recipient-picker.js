@@ -122,7 +122,7 @@ export function pickRecipient({ title, rows, pictures = true, doc = null, initia
     sheet = openSheet({
       icon: title === pickerTitle({ kind: "visit" }) ? "🏃" : "💌",
       title,
-      body: [list, h("div.rp-hint", "回车发送 · Esc 取消")],
+      body: [list, h("div.rp-hint", globalThis.matchMedia?.("(pointer: coarse)")?.matches ? "点一下就发送" : "回车发送 · Esc 取消")],
       onClose: () => { closed = true; if (!ctl.finished()) finish(null); },
     });
   } finally {

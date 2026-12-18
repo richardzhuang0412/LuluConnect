@@ -14,3 +14,7 @@ export const throttle = new Map();
 export const collector = new StatsCollector();
 /** 停用旧版本: room → when this isolate last told the room's object about a request it rejected (≤ 1 per room per hour). */
 export const oldMarks = new Map();
+
+// v0.35.2: tools reads per minute per device + room (edge-cache.js HotTracker): this isolate's memory only.
+import { HotTracker } from "./edge-cache.js";
+export const hotReads = new HotTracker();

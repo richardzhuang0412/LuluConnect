@@ -38,6 +38,9 @@ object DevConfig {
         return context.getSharedPreferences("dev", Context.MODE_PRIVATE).getString("updateUrl", null)?.takeIf { LOCAL_URL.matches(it) }
     }
 
+    /** debug 版：一键更新的安装包就在 devUpdateUrl 同一个本机服务上（/LuluPet-Android.apk），先试它。 */
+    fun apkUrl(context: Context): String? = updateUrl(context)?.let { Regex("^(http://[^/]+)/").find(it)?.groupValues?.get(1)?.plus("/LuluPet-Android.apk") }
+
     fun relay(context: Context): String? {
         if (!BuildConfig.DEBUG) return null
         return context.getSharedPreferences("dev", Context.MODE_PRIVATE).getString("relay", null)?.takeIf { LOCAL.matches(it) }

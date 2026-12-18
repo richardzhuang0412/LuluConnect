@@ -384,10 +384,25 @@
     if (!st.batteryExempt) battery.append(btn("让噜噜不受电池优化", () => native.requestBatteryExemption(), true));
     const parts = [title];
     if (st.updateLatest) {
-      // 新版本提醒（UpdateCheck.kt，和 Windows 托盘的一样）：浏览器下载新的 APK，覆盖安装
+      // 新版本（UpdateCheck.kt / Updater.kt）：App 自己下载、检查、调起系统安装界面；保底「手动下载」打开下载页
+      const u = st.update || {}, ver = st.updateLatest;
       const up = document.createElement("div"); up.className = "set-actions and-row and-update";
-      up.append(btn(`有新版本 v${st.updateLatest} · 去下载`, () => native.openUpdate(), true));
-      parts.push(up, line("下载完点开 APK 安装，覆盖旧版本；配对和聊天记录都在。"));
+      const manual = () => btn("手动下载", () => native.openUpdate());
+      if (u.phase === "downloading") {
+        parts.push(line(u.percent >= 0 ? `正在下载 v${ver}… ${u.percent}%` : `正在下载 v${ver}…`));
+      } else if (u.phase === "verifying") {
+        parts.push(line("下载好了，正在检查安装包是否完整、是不是官方的…"));
+      } else if (u.phase === "ready") {
+        up.append(btn(`安装 v${ver}`, () => native.installUpdate(), true), manual());
+        parts.push(up, line("下载好了、检查过了。点「安装」，系统会再问你一次，确认就行；配对和聊天记录都在。"));
+      } else if (u.phase === "needPermission") {
+        up.append(btn("去允许", () => native.installUpdate(), true), manual());
+        parts.push(up, line("要先允许「噜噜桌宠」安装应用：在打开的页面里把开关打开，再回到这里，会自动接着装。"));
+      } else {
+        up.append(btn(u.phase === "failed" ? `重试更新 v${ver}` : `更新到 v${ver}`, () => native.startUpdate(), true), manual());
+        parts.push(up);
+        parts.push(line(u.phase === "failed" && u.message ? u.message : "点「更新」自动下载并安装；配对和聊天记录都在。"));
+      }
     }
     parts.push(line(overlayLine), line(notifLine),
       line("后台：「噜噜在线中」的常驻通知让连接一直在；想完全退出，点那条通知上的「退出」。"), row, auto, line(batteryLine));

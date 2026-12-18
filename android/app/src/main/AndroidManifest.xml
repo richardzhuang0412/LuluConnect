@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 一键更新：下载好新版 APK 后调起系统安装界面（要用户在设置里打开「允许安装未知应用」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 开机自动启动（设置里「开机自动启动」开着时）：BootReceiver 把前台服务叫起来 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 「让噜噜一直在线」：系统弹窗问能不能不做电池优化（侧载，不走应用商店的审核；连接是这个 App 的核心功能） -->
@@ -44,6 +46,21 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the desktop-pet overlay and its end-to-end encrypted chat connection (WebSocket) alive while the app is in the background." />
         </service>
+
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
+
+        <!-- 只把「下载好并检查过的新版 APK」（cacheDir/updates/）借给系统安装器读 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <receiver
             android:name=".NotificationActionReceiver"

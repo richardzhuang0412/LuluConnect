@@ -68,6 +68,7 @@ class MainActivity : Activity() {
             overlayStarted()
         }
         KeepAlive.afterBatteryScreen()
+        Updater.resumeAfterSettings(this)
         Engine.overlayChanged()
     }
 
@@ -128,6 +129,9 @@ class MainActivity : Activity() {
 
     private fun handle(i: Intent?, fresh: Boolean) {
         i ?: return
+        // 新版本通知：点通知 = 开始更新；下好了的通知 = 装
+        if (i.getBooleanExtra(Updater.EXTRA_START, false)) { i.removeExtra(Updater.EXTRA_START); Updater.start(this) }
+        if (i.getBooleanExtra(Updater.EXTRA_INSTALL, false)) { i.removeExtra(Updater.EXTRA_INSTALL); Updater.install(this) }
         val action = i.getStringExtra(EXTRA_NOTIF_ACTION)
         if (action != null) {
             val route = i.getStringExtra(EXTRA_NOTIF_ROUTE) ?: ""

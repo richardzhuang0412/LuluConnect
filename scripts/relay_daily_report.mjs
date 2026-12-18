@@ -479,7 +479,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
       "| 客户端 | 次数 | 每台设备每小时 |", "|---|---:|---:|");
     for (const [l, n] of sorted(toolsReads).slice(0, 8)) L.push(`| ${l}${isOld(l) ? " ⚠️旧版" : ""} | ${fmt(n)} | ${devs[l] ? (n / devs[l] / activeHours).toFixed(1) : "–"} |`);
     const edgeTools = D.edge;   // only tools reads are ever answered from the edge cache
-    L.push("", `其中 **${fmt(edgeTools)} 次（${pct(edgeTools, sum(toolsReads))}）由 Worker 的边缘缓存直接回答**（只对 ≤ 0.25 的 Windows / Linux，20 秒窗口，没进 DO；docs/upgrade-compat.md §42）。`);
+    L.push("", `其中 **${fmt(edgeTools)} 次（${pct(edgeTools, sum(toolsReads))}）由 Worker 的边缘缓存直接回答**（只对 ≤ 0.25 的 Windows / Linux，60 秒窗口（热设备 120 秒），没进 DO；docs/upgrade-compat.md §42）。`);
     L.push("", "约定：设置每 30 分钟读一次（≤ 0.25 每 10 分钟），提醒气泡开着时每分钟读一次当天打卡；Mac ≤ 0.29.0 每 10 分钟走 REST，v0.29.1 起走长连接（不再出现在这里）。", "");
   }
 

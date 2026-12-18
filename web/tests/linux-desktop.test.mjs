@@ -212,6 +212,40 @@ test("idle probe order: Mutter, then the Wayland monitor (connected on first use
   assert.equal(asked, 0, "GNOME never opens a Wayland connection");
 });
 
+test("idle probe: a gdbus that timed out while the machine was busy (login) is retried later; only 'Mutter is not there' is final", async () => {
+  // Fedora 45 GNOME VM: the first gdbus call, during startup, was killed by the 2 s timeout; the probe then gave up on Mutter for
+  // good and reported 0 s idle forever (always "at the computer")
+  const timeout = Object.assign(new Error("Command failed"), { killed: true, signal: "SIGTERM" });
+  assert.equal(L.isMutterMissing(timeout), false);
+  assert.equal(L.isMutterMissing(Object.assign(new Error("spawn gdbus ENOENT"), { code: "ENOENT" })), true);
+  assert.equal(L.isMutterMissing(new Error("Command failed"), "Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable"), true);
+  assert.equal(L.isMutterMissing(new Error("Command failed"), "GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner"), true);
+  assert.equal(L.isMutterMissing(null), false);
+
+  let t = 100_000, calls = 0, busy = true;
+  const probe = L.createIdleProbe({
+    execFile: (_c, _a, _o, cb) => { calls++; if (busy) cb(timeout, "", ""); else cb(null, "(uint64 90000,)\n", ""); },
+    fallback: () => 0, now: () => t,
+  });
+  assert.equal(await probe(), 0, "busy: this call uses the fallback");
+  assert.equal(await probe(), 0);
+  assert.equal(calls, 1, "no hammering while it backs off");
+  busy = false; t += 31_000;
+  assert.equal(await probe(), 90, "asks Mutter again after the back-off");
+  assert.equal(calls, 2);
+
+  // never-answering gdbus: stops after a few tries (no endless 2 s waits)
+  let n = 0;
+  const dead = L.createIdleProbe({ execFile: (_c, _a, _o, cb) => { n++; cb(timeout, "", ""); }, fallback: () => 4, now: () => t });
+  for (let i = 0; i < 8; i++) { assert.equal(await dead(), 4); t += 31_000; }
+  assert.equal(n, 5);
+  // a success in between resets the count
+  let k = 0;
+  const flaky = L.createIdleProbe({ execFile: (_c, _a, _o, cb) => { k++; if (k % 2) cb(timeout, "", ""); else cb(null, "(uint64 1000,)", ""); }, fallback: () => 0, now: () => t, cacheMs: 0 });
+  for (let i = 0; i < 12; i++) { await flaky(); t += 31_000; }
+  assert.equal(k, 12, "alternating failures never reach the limit");
+});
+
 test("taskbar: XID from the native handle; after each show the window is marked skip-taskbar by an EWMH message (python3)", () => {
   const h4 = Buffer.alloc(4); h4.writeUInt32LE(0x1600003);
   const h8 = Buffer.alloc(8); h8.writeBigUInt64LE(0x2a00005n);

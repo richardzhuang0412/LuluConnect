@@ -33,6 +33,7 @@ import { createHistorySwitcher } from "./ui/history-switcher.js";
 import { createHelperSlot } from "./ui/unsent.js";
 import { createToolsTab } from "./ui/tools-tab.js";
 import { createSettingsTab, versionLine } from "./ui/settings-tab.js";
+import { widgetSnapshot, weatherLine } from "./ui/native-snapshot.js";
 import { createGroupFeature } from "./ui/lounge/group-feature.js";
 import { openMenu, closeMenu, menuOpen } from "./ui/menu.js";
 import { openFeedback } from "./ui/feedback.js";
@@ -692,6 +693,7 @@ async function run(config, booted) {
     try {
       const sent = pair.channel.send(msg, { trip: msg.trip });
       record(pair, [sent]);
+      feedWidget(sent, pair);
     } catch (e) {
       console.error(e);
       toast("没发出去，等会儿再试试");
@@ -965,6 +967,7 @@ async function run(config, booted) {
     const x = store.get("petX", null);
     // 桌宠模式: the pet stands in the middle (the window widens evenly for visits, so it doesn't jump)
     world.setMe({ character: myCharacter(), outfit: outfits.current(), scale: prefs.get().petScale, seat: me, x: petMode ? 0.5 : Number.isFinite(x) ? x : undefined });
+    feedWidget();
   }
   function renderMood() { if (!started) return;
     const d = dnd.status();
@@ -1019,8 +1022,30 @@ async function run(config, booted) {
     weather.set(
       { place: state.mine?.place, avatar: myCharacter() === "lumei" ? "🎀" : "🍊" },
       { place: state.partner?.place, badge: b, avatar: partnerLook().character === "lumei" ? "🎀" : "🍊" });
+    feedWidget();
   }
   setInterval(renderPartner, 60_000);
+
+  // ---- the iOS app's home-screen widget: a small snapshot through its bridge (ui/native-snapshot.js; ios/README.md) ----
+  // pair.st.lastLine = {mine, line, at}: the latest message either way, kept per pair so a switch never mixes two pairs
+  let feedTimer = 0;
+  // The widget follows the current pair; other pairs' messages don't touch it.
+  function feedWidget(msg = null, pair = cur()) {
+    if (typeof desktopBridge?.widgetSnapshot !== "function") return;
+    if (msg && !(msg.from === pair.config.seat && decodeReply(msg))) {   // my 「喝了 / 等会儿」 answers are not news on a widget
+      const line = msg.kind === "sticker" ? `［表情］${stickerById(msg.stickerId)?.label ?? ""}` : describe(msg).line;
+      pair.st.lastLine = { mine: msg.from === pair.config.seat, line, at: msg.ts || Date.now() };
+    }
+    clearTimeout(feedTimer);
+    feedTimer = setTimeout(() => {
+      const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: "看看 TA 在不在…" };
+      try {
+        desktopBridge.widgetSnapshot(widgetSnapshot({ solo, me: { character: myCharacter(), outfit: outfits.current() }, ta: partnerLook(),
+          taName: taName(), badge: b, online: state.online, place: state.partner?.place,
+          weather: weatherLine(snapshotFor(state.partner?.place)), last: cur().st.lastLine ?? null }));
+      } catch (e) { console.warn("[lulu] widget", e); }
+    }, 400);
+  }
 
   // ---- 🍊 menu ----
   function orangeMenu({ anchor, x, y, doc } = {}) {
@@ -1200,6 +1225,8 @@ async function run(config, booted) {
     renderTitle();
     pairsChanged();
     readViewed();
+    const newest = all.filter((m) => !(m.from === pair.config.seat && decodeReply(m))).reduce((a, m) => (!a || (m.ts || 0) >= (a.ts || 0) ? m : a), null);
+    if (newest && (!pair.st.lastLine || (newest.ts || 0) >= pair.st.lastLine.at)) feedWidget(newest, pair);
   });
   onPair("folded", ({ count }) => { if (count > 0) away.fold(count); });
   // v0.26: a message that did not go out (quick tries used up / the relay holding us / refused) is marked in 传话 and
@@ -1238,6 +1265,7 @@ async function run(config, booted) {
     if (!msg) return;
     msg.via = viaFor(pair);
     record(pair, [msg]);
+    feedWidget(msg, pair);
     if (msg.kind === "sticker" && msg.stickerId) compose.countSent(msg.stickerId, msg.id);
     if (decodeReply(msg) && typeof msg.ackOf === "string") {
       pair.st.pendingReminds.delete(msg.ackOf);
@@ -1250,6 +1278,7 @@ async function run(config, booted) {
     if (!msg || msg.from === pair.config.seat || live === false) return;
     msg.via = viaFor(pair);
     record(pair, [msg]);
+    feedWidget(msg, pair);
     const key = msgKey(msg);
     if (msg.kind === "remind" && !msg.ackOf) pair.st.pendingReminds.set(key, msg);
     pair.st.unread.add(key);

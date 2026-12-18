@@ -35,12 +35,12 @@ import {
   StatsStore, sealBatch, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS,
 } from "../../core/stats.js";
 import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../../core/feedback.js";
-import { THROTTLE_MEMO_MS, throttle, collector, oldMarks } from "./isolate.js";
+import { THROTTLE_MEMO_MS, throttle, collector, oldMarks, hotReads } from "./isolate.js";
 import { PushSender, vapidFromEnv } from "../../core/push.js";
 import { PUSH_KEY_PATH } from "../../core/relay.js";
 import { restRoute } from "../../core/stats.js";
 import { isCutoffClient, cutoffOn, noticeBody, NOTICE_PATH, OldMarker, OLD_HEADER, MARK_HEADER, OLD_PERSIST_MS, OLD_SEATS, oldSeatOf } from "../../core/cutoff.js";
-import { edgeCache, edgeWindow, isOldClient, toolsPath, touchesTools, edgeLookup, edgeStore, edgeMarkWrite } from "./edge-cache.js";
+import { edgeCache, edgeWindow, edgeHotWindow, isOldClient, toolsPath, touchesTools, edgeLookup, edgeStore, edgeMarkWrite } from "./edge-cache.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -185,12 +185,15 @@ async function route(request, env, url, ctx) {
   const sse = method === "GET" && (request.headers.get("accept") ?? "").includes("text/event-stream");
   // v0.30.3 edge cache (edge-cache.js): only an old client's REST read of a pair's tools; writes to them mark the room
   const segs = restRoute(url.pathname)?.segs ?? null;
-  const windowS = segs ? edgeWindow(env) : 0;
+  const baseS = segs ? edgeWindow(env) : 0;
+  const windowS = baseS ? edgeHotWindow(env) : 0;   // how long an entry lives in the cache (the longest window)
   const cache = windowS ? edgeCache() : null;
   const cacheable = !!cache && method === "GET" && !sse && toolsPath(m[1], segs) && isOldClient(clientOfRequest(request.headers, url));
   const marks = !!cache && WRITES.has(method) && touchesTools(m[1], segs);
   if (cacheable) {
-    const hit = await edgeLookup(cache, url, request, room, windowS);
+    // v0.35.2: a device reading far faster than a healthy ≤ 0.25 client is answered from entries up to the hot window old
+    const hot = hotReads.note(`${request.headers.get("cf-connecting-ip") ?? "?"}|${room}`);
+    const hit = await edgeLookup(cache, url, request, room, hot ? windowS : baseS);
     if (hit) return done(hit, 200, { edge: true });
   }
   const memo = throttledAnswer(room, method);
