@@ -5,6 +5,7 @@
 // index.js exports only functions and classes; constants and per-isolate objects live here.
 
 import { StatsCollector } from "../../core/stats.js";
+import { AppQuota } from "../../core/apps.js";
 
 /** How long this isolate repeats a room's "room" / "writes" 429 by itself (index.js throttledAnswer). */
 export const THROTTLE_MEMO_MS = 2_000;
@@ -18,3 +19,6 @@ export const oldMarks = new Map();
 // v0.35.2: tools reads per minute per device + room (edge-cache.js HotTracker): this isolate's memory only.
 import { HotTracker } from "./edge-cache.js";
 export const hotReads = new HotTracker();
+
+/** §50: this isolate's view of the approved apps' daily request counts (core/apps.js: synced with the statistics flush). */
+export const appQuota = new AppQuota();

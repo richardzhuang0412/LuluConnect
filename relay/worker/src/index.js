@@ -32,20 +32,22 @@
 import { createRelay, SqlStore, HOSTED_ID, PAIR_CODE, RETRY_AFTER_S, THROTTLE_HEADER } from "../../core/relay.js";
 import { socketRoute, admitSocket, refusal, newSocketState, onFrame, onSocketGone, PING, PONG } from "../../core/socket.js";
 import {
-  StatsStore, sealBatch, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS,
+  StatsStore, sealBatch, uaSample, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS, dayOf,
 } from "../../core/stats.js";
 import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../../core/feedback.js";
-import { THROTTLE_MEMO_MS, throttle, collector, oldMarks, hotReads } from "./isolate.js";
+import { THROTTLE_MEMO_MS, throttle, collector, oldMarks, hotReads, appQuota } from "./isolate.js";
 import { PushSender, vapidFromEnv } from "../../core/push.js";
 import { PUSH_KEY_PATH } from "../../core/relay.js";
 import { restRoute } from "../../core/stats.js";
 import { isCutoffClient, cutoffOn, noticeBody, NOTICE_PATH, OldMarker, OLD_HEADER, MARK_HEADER, OLD_PERSIST_MS, OLD_SEATS, oldSeatOf } from "../../core/cutoff.js";
+import { blockDecision, blockMode, TEST_HEADER, BLOCK_BODY } from "../../core/official.js";
+import { APP_HEADER, APP_PARAM, approvedApp, appLabel, overQuotaBody, secondsToReset, stripKeyParam } from "../../core/apps.js";
 import { edgeCache, edgeWindow, edgeHotWindow, isOldClient, toolsPath, touchesTools, edgeLookup, edgeStore, edgeMarkWrite } from "./edge-cache.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, PUT, PATCH, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, If-Match, X-Firebase-ETag",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, If-Match, X-Firebase-ETag, X-LuluPet-App-Key",
   "Access-Control-Expose-Headers": "ETag, Retry-After",   // v0.25.1: pages read Retry-After (core/retry.js); without this a browser hides it
   "Access-Control-Max-Age": "86400",   // v0.25.1 (was 600): Chromium keeps a preflight ≤ 2 h, Firefox ≤ 24 h
 };
@@ -98,12 +100,16 @@ export function statsOn(env) { return !!(env?.STATS && env?.STATS_TOKEN); }
 const statsStub = (env) => env.STATS.get(env.STATS.idFromName("stats"));
 
 /** Seals a raw batch (ids → hashes) and hands it to the RelayStats object. Never throws (lost counts only). */
-export async function sendStats(env, raw) {
+export async function sendStats(env, raw, snap = null) {
+  let totals = null;
   try {
     const batch = await sealBatch(raw);
     if (!batch) return;
-    await statsStub(env).fetch("https://stats.internal/ingest", { method: "POST", body: JSON.stringify(batch) });
+    const res = await statsStub(env).fetch("https://stats.internal/ingest", { method: "POST", body: JSON.stringify(batch) });
+    // §50: an ingest with `app …` labels is answered with the day's totals per app (the daily quota, core/apps.js)
+    if (res.status === 200) { const a = await res.json(); if (a.day === snap?.day) totals = a.apps; }
   } catch { /* statistics never break the relay */ }
+  if (snap) appQuota.settle(snap, totals);
 }
 
 export default {
@@ -113,11 +119,13 @@ export default {
     if (request.method !== "OPTIONS" && feedbackRoute(url.pathname) !== null) return feedbackEndpoint(request, env, url);
     if (!statsOn(env)) return (await route(request, env, url, ctx)).res;
     const seen = await describeRequest(request, url);
-    const out = await route(request, env, url, ctx);
+    const state = {};
+    const out = await route(request, env, url, ctx, state);
     if (env.STATS_FLUSH_S !== undefined) collector.flushMs = Number(env.STATS_FLUSH_S) * 1000;   // tests
-    recordRequest(collector, seen, out.status, { throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
-    if (collector.due()) {
-      const p = sendStats(env, collector.take());
+    if (state.app) Object.assign(seen, { client: appLabel(state.app.id), ua: null, tag: null });   // §50: counted under the app's own label
+    recordRequest(collector, seen, out.status, { blocked: out.blocked, overQuota: out.overQuota, wouldBlock: !!state.would, throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
+    if (collector.due() || (state.app && appQuota.needsSync(dayOf(Date.now())))) {   // an app's first request of the day asks for the totals at once
+      const p = sendStats(env, collector.take(), appQuota.snapshot(dayOf(Date.now())));
       try { ctx.waitUntil(p); } catch { /* no ctx (tests) */ }
     }
     return out.res;
@@ -129,8 +137,12 @@ export default {
  * throttle (X-Relay-Throttle of the object's 429), memo (this isolate repeated a 429), edge (answered from the edge
  * cache)}.
  */
-async function route(request, env, url, ctx) {
-  const done = (res, status = res.status, extra = {}) => ({ res, status, throttle: null, memo: false, edge: false, ...extra });
+async function route(request, env, url, ctx, state = {}) {
+  // §50: an approved app's key may ride in ?k= (a socket / EventSource cannot set a header): it is read below, and neither it nor the
+  // header ever reaches a Durable Object (the forwarded URL has no k, the forwarded headers no key).
+  const keyedUrl = url.searchParams.has(APP_PARAM) ? url : null;
+  const fwdUrl = keyedUrl ? new URL(url.pathname + stripKeyParam(url.search), url) : url;
+  const done = (res, status = res.status, extra = {}) => ({ res, status, throttle: null, memo: false, edge: false, blocked: false, overQuota: false, ...extra });
   if (request.method === "OPTIONS") return done(new Response(null, { status: 204, headers: CORS }));
   if (url.pathname === "/" || url.pathname === "/_relay/health") return done(json(200, { ok: true, service: "lulupet-relay" }));
   if (url.pathname === PUSH_KEY_PATH) {
@@ -150,6 +162,24 @@ async function route(request, env, url, ctx) {
     if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") return done(json(426, { error: "Upgrade Required" }));
     if (!ids.test(sock.id)) return done(refuseSocket({ status: 404 }), 404);
   } else if (!m || !ids.test(m[2])) return done(json(404, { error: "Not found" }));
+  // 只供官方客户端 (core/official.js), OFF unless BLOCK_UNOFFICIAL_CLIENTS is set: a room request of a client that does not
+  // identify as official gets 403 and never reaches a Durable Object. After the id check, like the cutoff below.
+  // §50 an approved app (valid, unrevoked X-LuluPet-App-Key / ?k=) is let through here, within its daily quota; a revoked or unknown
+  // key is as good as none. Nothing else is bypassed: the cutoff below, the object's rate limits and room rules all still apply.
+  // (mode "0": the whole feature is off, a key is ignored and nothing is capped; "report" and "1" honour it, quota included)
+  const app = (m || sock) && blockMode(env) !== "off" ? await approvedApp(request.headers, url, env) : null;
+  if (app) {
+    state.app = app;
+    const today = dayOf(Date.now());
+    if (appQuota.over(app, today)) {
+      return done(json(429, overQuotaBody(app), { "Retry-After": String(secondsToReset()) }), 429, { overQuota: true });
+    }
+    appQuota.note(app.id, today);
+  } else if (m || sock) {
+    const d = await blockDecision(request.headers, url, env);   // mode "report": served as usual, only counted ("wouldblock")
+    if (d.block && d.mode === "enforce") return done(json(403, BLOCK_BODY), 403, { blocked: true });
+    if (d.block) state.would = true;
+  }
   // 停用旧版本 (core/cutoff.js), OFF unless REJECT_OLD_CLIENTS is set: a room request of a client positively identified
   // as ≤ 0.25 gets 403 (old clients show 「数据库规则拒绝访问」, not a network blip). Unknown clients are never refused.
   // After the id check above, so a made-up id with an old User-Agent never reaches a Durable Object.
@@ -169,11 +199,13 @@ async function route(request, env, url, ctx) {
     try {
       const headers = new Headers(request.headers);
       headers.set("x-relay-ip", request.headers.get("cf-connecting-ip") ?? "?");
+      headers.delete(TEST_HEADER);
+      headers.delete(APP_HEADER);
       oldHeader(headers, null);
       if (statsOn(env) && request.cf?.country) headers.set("x-relay-country", request.cf.country);   // §38: frames' country
       // §38 (v0.29.1): the frames' client as the Worker sees it (tag or User-Agent), so the object needs neither
-      if (statsOn(env)) headers.set("x-relay-client", clientOfRequest(request.headers, url));
-      res = await stub.fetch(new Request(request, { headers }));
+      if (statsOn(env)) headers.set("x-relay-client", app ? appLabel(app.id) : clientOfRequest(request.headers, url));
+      res = await stub.fetch(forward(request, fwdUrl, headers));
     } catch (e) {
       res = unavailable(e);
     }
@@ -193,34 +225,43 @@ async function route(request, env, url, ctx) {
   if (cacheable) {
     // v0.35.2: a device reading far faster than a healthy ≤ 0.25 client is answered from entries up to the hot window old
     const hot = hotReads.note(`${request.headers.get("cf-connecting-ip") ?? "?"}|${room}`);
-    const hit = await edgeLookup(cache, url, request, room, hot ? windowS : baseS);
+    const hit = await edgeLookup(cache, fwdUrl, request, room, hot ? windowS : baseS);
     if (hit) return done(hit, 200, { edge: true });
   }
   const memo = throttledAnswer(room, method);
   if (memo) return done(memo, 429, { memo: true });
   const headers = new Headers(request.headers);
   headers.set("x-relay-ip", request.headers.get("cf-connecting-ip") ?? "?");
+  headers.delete(TEST_HEADER);
+  headers.delete(APP_HEADER);
+  if (app && statsOn(env)) headers.set("x-relay-client", appLabel(app.id));
   oldHeader(headers, oldSeat);
   try {
     if (sse) {
       headers.set("Upgrade", "websocket");
-      const res = await stub.fetch(new Request(request.url, { headers }));
+      const res = await stub.fetch(new Request(fwdUrl.href, { headers }));
       noteThrottle(room, res);
       return done(sseOverSocket(res), res.status === 101 ? 200 : res.status, { throttle: res.headers.get(THROTTLE_HEADER) });
     }
     const startedAt = Date.now();
-    const res = await stub.fetch(new Request(request, { headers }));
+    const res = await stub.fetch(forward(request, fwdUrl, headers));
     noteThrottle(room, res);
     // the mark is in place before the writer gets its answer, so its next read (same colo) is fresh
-    if (marks) await edgeMarkWrite(cache, url, room, windowS);
+    if (marks) await edgeMarkWrite(cache, fwdUrl, room, windowS);
     if (cacheable && res.status === 200) {
-      const p = edgeStore(cache, url, request, res.clone(), windowS, startedAt);
+      const p = edgeStore(cache, fwdUrl, request, res.clone(), windowS, startedAt);
       try { ctx.waitUntil(p); } catch { await p; }
     }
     return done(res, res.status, { throttle: res.headers.get(THROTTLE_HEADER) });
   } catch (e) {
     return done(unavailable(e));
   }
+}
+
+/** The request as the Durable Object gets it: `headers`, and the URL without the app key (§50). */
+function forward(request, fwdUrl, headers) {
+  const r = new Request(request, { headers });
+  return fwdUrl.href === request.url ? r : new Request(fwdUrl.href, r);
 }
 
 /** x-relay-old is the Worker's alone: whatever a client sent is dropped, then set to the seat a ≤ 0.25 client wrote (core/cutoff.js). */
@@ -468,6 +509,7 @@ export class PairRelay {
       server.serializeAttachment(newSocketState({
         ...route, ip: request.headers.get("x-relay-ip") ?? "?", now: Date.now(),
         client: this.statsOn ? (request.headers.get("x-relay-client") || clientOfRequest(request.headers, new URL(request.url))) : null, country: request.headers.get("x-relay-country"),
+        ...(this.statsOn ? uaSample(request.headers, new URL(request.url)) : {}),
       }));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -549,12 +591,15 @@ export class RelayStats {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/ingest") {
+      let r;
       try {
-        await this.store.ingest(await request.json());
+        r = await this.store.ingest(await request.json());
       } catch {
         return new Response(null, { status: 400 });
       }
       await this.armAlarm();
+      // §50: a batch with `app …` labels is answered with the day's totals per app (the Worker's daily quota); else 204 as before
+      if (r?.apps) return new Response(JSON.stringify(r.apps), { status: 200, headers: { "Content-Type": "application/json" } });
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/feedback" && request.method === "POST") {

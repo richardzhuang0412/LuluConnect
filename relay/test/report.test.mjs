@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRelay } from "../node/server.mjs";
-import { displayClient, buildReport, category, macVersionsFromGit, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR, upgradeAdoption, latestRelease, LATEST_SHARE_MIN, LATEST_SHARE_AFTER_DAYS, OLD_SHARE_MAX } from "../../scripts/relay_daily_report.mjs";
+import { approvedAppRows, displayClient, buildReport, category, macVersionsFromGit, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR, upgradeAdoption, latestRelease, LATEST_SHARE_MIN, LATEST_SHARE_AFTER_DAYS, OLD_SHARE_MAX } from "../../scripts/relay_daily_report.mjs";
 import { dayHour, addDays } from "../core/stats.js";
 
 const SCRIPT = new URL("../../scripts/relay_daily_report.mjs", import.meta.url).pathname;
@@ -317,4 +317,35 @@ test("upgrade adoption: unknown versions (dev builds, 0.0.0, source builds, vers
   const md = buildReport({ day, dayData: { day, hours: {}, distinct }, daysData: { days: [{ day, hours: 24, x: {}, distinct }] }, latest, macVersions: mv }).markdown;
   assert.match(sectionOf(md), /\| Windows \| 0 \| 0 \| – \| 1 \|/);
   assert.match(sectionOf(md), /\| Mac \| 1 \| 3 \| 33\.3% \| 4 \|/);
+});
+
+test("buildReport: 「只供官方客户端」拦下的请求单独一行，不算出错", () => {
+  const x = { "pairs|windows 0.28.1|ws.w.presence|2xx": 900, "pairs|unknown cfnetwork|rest.w.presence|blocked": 80, "pairs|script curl|rest.r.presence|blocked": 20 };
+  const distinct = { rooms: { pairs: 1, groups: 0 }, devices: 1, devicesByClient: { "windows 0.28.1": 1 }, final: false };
+  const day = "2026-12-20";
+  const { markdown } = buildReport({ day, dayData: { day, hours: { 10: { x, cc: {} } }, distinct }, daysData: { days: [{ day, hours: 1, x, distinct }] } });
+  assert.match(markdown, /\| 拦下的非官方请求（403） \| 100 \|/);
+  assert.match(markdown, /\| 出错（4xx \/ 429 \/ 5xx） \| 0 \|/);
+  assert.match(markdown, /\| blocked \| 100 \|/);
+  assert.match(markdown, /被挡掉的非官方请求 100（10\.0%），最多的：unknown cfnetwork 80、script curl 20/);
+});
+
+test("buildReport: 「获批的第三方 App」 table: requests, % of quota, kinds, over-quota; absent when there are none", () => {
+  const day = "2026-12-10";
+  const x = {
+    "pairs|web|rest.w.presence|2xx": 100,
+    "pairs|app lulu-fork|rest.w.presence|2xx": 4000, "pairs|app lulu-fork|sse.messages|2xx": 500, "pairs|app lulu-fork|ws.w.presence|2xx": 99999,
+    "pairs|app lulu-fork|rest.w.presence|overquota": 7, "pairs|app other|rest.r.root|2xx": 10,
+  };
+  const rows = approvedAppRows(x, [{ id: "lulu-fork", name: "Lulu Fork", dailyLimit: 20000 }, { id: "quiet", name: "Quiet", dailyLimit: 100, revoked: true }]);
+  assert.deepEqual(rows.map((r) => [r.id, r.served, r.over, r.limit]), [["lulu-fork", 4500, 7, 20000], ["other", 10, 0, null], ["quiet", 0, 0, 100]], "frames and refused requests are not 'served'");
+  assert.deepEqual(rows[0].kinds, [["rest.w.presence", 4000], ["sse.messages", 500]]);
+  const mk = (xx, apps) => buildReport({ day, dayData: { day, hours: { 20: { x: xx, cc: {} } }, distinct: {} }, daysData: { days: [{ day, hours: 1, x: xx, distinct: {} }] }, apps }).markdown;
+  const md = mk(x, [{ id: "lulu-fork", name: "Lulu Fork", dailyLimit: 20000 }, { id: "quiet", name: "Quiet", dailyLimit: 100, revoked: true }]);
+  assert.match(md, /## 获批的第三方 App/);
+  assert.match(md, /\| lulu-fork（Lulu Fork） \| 4,500 \| 22\.5%（上限 20,000） \| 7 \| rest\.w\.presence 4,000、sse\.messages 500 \|/);
+  assert.match(md, /\| other \| 10 \| – \| 0 \|/);
+  assert.match(md, /\| quiet（Quiet） 已撤销 \| 0 \| 0\.0%/);
+  assert.match(md, /\| overquota \| 7 \|/, "listed under errors and rate limits");
+  assert.ok(!mk({ "pairs|web|rest.w.presence|2xx": 5 }, []).includes("获批的第三方 App"));
 });

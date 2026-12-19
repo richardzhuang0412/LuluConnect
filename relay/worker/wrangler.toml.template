@@ -19,6 +19,15 @@ RELAY_MODE = "hosted"
 # 停用旧版本 (core/cutoff.js, docs/upgrade-compat.md §47): "1" = answer clients positively identified as <= 0.25 with 403. Keep the line
 # here (not only as a `--var` on one deploy): a later plain `wrangler deploy` re-reads this file and would otherwise switch it off again.
 REJECT_OLD_CLIENTS = "0"
+# 只供官方客户端 (core/official.js, docs/upgrade-compat.md §49): "0" off (as before) | "report" observe only: nothing is refused, would-be
+# blocks are counted as status "wouldblock" in the daily report | "1" enforce: room requests of anything that is not an official LuluPet
+# client (other apps, curl / scripts, foreign web pages) get 403. Our tooling's way in is the Worker SECRET RELAY_TEST_KEY (never in this
+# file): `npx wrangler secret put RELAY_TEST_KEY < ~/LuluPet-keys/relay-test-key`.
+# ALLOWED_ORIGINS = "https://a.example,https://my-project--*.web.app" (optional) names the web-app origins besides app.richzlulupet.com and the
+# apps' own origins: exact origins; one `*` may stand for part of a host label (Firebase preview channels). There is no generic *.web.app.
+BLOCK_UNOFFICIAL_CLIENTS = "report"
+# §50 approved third-party apps: the Worker SECRET APPROVED_APPS (JSON list of {id, name, keyHash, dailyLimit, minBeatS, revoked}; hashes only).
+# Made by relay/scripts/app-key.mjs; `npx wrangler secret put APPROVED_APPS < ~/LuluPet-keys/approved-apps.json`. Not in this file.
 
 [[durable_objects.bindings]]
 name = "PAIRS"

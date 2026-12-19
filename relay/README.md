@@ -62,6 +62,9 @@ minute, 240 presence writes per member per minute, 40,000 messages, 20 MB; group
 pruned (read or not); idle groups go after 180 days; `DELETE /groups/<id>.json` deletes a group.
 Logs and metrics carry counts only — no pair ids, paths or bodies. Sockets: see "Sockets" below. Daily aggregate
 statistics and the feedback inbox (off until a token is configured): see 「统计与意见反馈」 below.
+The hosted Worker serves only official LuluPet clients (`BLOCK_UNOFFICIAL_CLIENTS` = report | 1, docs/upgrade-compat.md §49): other apps, scripts and
+foreign web pages get 403; our own tools pass with the `RELAY_TEST_KEY` secret. A policy fence (User-Agent / Origin), not authentication.
+Approved third-party apps send an app key (`X-LuluPet-App-Key` / `?k=`; secret `APPROVED_APPS`, daily quota; docs/relay-access.md, §50).
 
 ## Sockets（v0.27「连接方式升级」，`core/socket.js`；兼容说明见 docs/upgrade-compat.md §30）
 

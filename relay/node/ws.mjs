@@ -2,6 +2,7 @@
 // A minimal RFC 6455 server (text / close / ping / pong, fragmented messages), no npm dependencies.
 
 import { createHash } from "node:crypto";
+import { uaSample } from "../core/stats.js";
 import { socketRoute, admitSocket, refusal, newSocketState, onFrame, onSocketGone, SOCKET_LIMITS } from "../core/socket.js";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -59,7 +60,7 @@ export function handleUpgrade(relay, req, sock, head, { ip = "?", counters = nul
   }
   const rid = admitted.rid;
   const handle = {
-    state: newSocketState({ ...route, ip, now: relay.now(), client: relay.statsSink ? client : null }),
+    state: newSocketState({ ...route, ip, now: relay.now(), client: relay.statsSink ? client : null, ...(relay.statsSink ? uaSample(new Headers(req.headers), url) : {}) }),
     send: (text) => send(0x1, Buffer.from(text)),
     close: (code, reason) => close(code, reason),
     save() {},

@@ -1140,3 +1140,70 @@ Mac 从 v0.11.2 / v0.15.5 起会提示「TA 还在用 vX · 📣 叫 TA 升级�
   60 秒窗口约 1.4k，热设备 120 秒窗口约 0.7k；两台合计 8.6k → 1.4k（普通 60 秒）→ 约 1.4k。其余旧设备读得很稀（每小时几次），几乎不变。**估计每天少约 5–7k 次 Durable Object 请求（热设备计数按 isolate，分散在几个 isolate 的设备可能只享受 60 秒窗口；效果持续到 12-28 停用）
   （约 −50% 的 tools DO 读取，约占全部 DO 请求的几个百分点）、Worker 请求 ±0**。（0.25.5 的循环到底是每 6 秒还是更快，要部署后看日报「小工具读取」一节的 2xxedge 比例：目标 > 90%。）
 - 测试：`relay/test/edgecache.test.mjs`（窗口 / 热设备 / 120 秒 / 绝不 429 / 新版与网页与未知客户端不受影响 / 写消息不缓存 / HotTracker / OPTIONS）。
+
+## 49. 噜噜中转只供官方客户端：`BLOCK_UNOFFICIAL_CLIENTS`（2026-12-18，只动 Worker，线上格式不变，**未部署**，等作者批准）
+
+决定（作者）：作者运行的噜噜中转只为官方噜噜桌宠提供服务。别的 App、脚本、别人的网页不能直接用它（已经看到两个：`Lulu/33 CFNetwork/…` 每 ~11 秒 REST 心跳；`小狗来信/1 CFNetwork/…` 走 WebSocket）。
+想改客户端或自己另做的，请用自建数据库（Firebase）。
+
+- **开关（`relay/core/official.js`，`worker/src/index.js`）**：`[vars]` 里 `BLOCK_UNOFFICIAL_CLIENTS`，三档：`"0"`（或没有这一项、`""`、乱写）= 关，行为和以前完全一样；**`"report"` = 观察模式（模板默认）**：什么都不拒，只把「如果开了会被挡」的请求记成状态 `wouldblock`（挂在它自己的标签下，和已有的「认不出的 User-Agent 样本」一起看；日报概览多一行「非官方请求（观察模式，没拦）」），先看一两天确认没有误伤；**`"1"`（`on` / `true`）= 真拦**。
+  真拦时，房间请求（配对和群；REST、SSE、WebSocket 升级；推送订阅也是房间路径）不是官方客户端的回 **403**
+  `{"error":"unofficial client","message":"噜噜中转只为官方噜噜桌宠提供服务"}`（带 CORS，网页读得到），**不碰 Durable Object**（在房间 id 检查之后、`REJECT_OLD_CLIENTS` 之前）。
+  不碰：`/`、`/_relay/health`、`/notice.json`、`/_relay/push/key`、意见反馈、统计（有令牌）、OPTIONS 预检。
+- **谁算官方**（认法同 `core/stats.js clientOf / clientOfRequest`；证据在 `relay/test/official.test.mjs` 的 `OFFICIAL` 表，每一项开关开 / 关 / 观察各测一遍）。**先看 User-Agent，标签不能给浏览器作保**：
+  - **浏览器 UA**（`web` / `web mobile`）：Origin（WebSocket 看升级请求的 `Origin` 头）必须是官方的，**不管带什么标签**（外人的网页自己加个 `?c=android-1.0.0` 没用）。没有 Origin、`null`、别的 Origin 一律拒。
+  - **Mac**（`LuluPet/<build> CFNetwork/…`，含公开仓库的小 build 号；`mac dev`；0.29.1 起的 `X-LuluPet-Client: mac/x.y.z`）：原生 URLSession、没有页面，认，不看 Origin。
+  - **Windows / Linux（Electron）**：User-Agent 里 `lulupet-windows|linux/<版本> … Electron/…`，0.21 起每个版本都一样，开发时的 `electron-mac` / `electron`。Origin 没有，或是它自己的本地服务 `http://127.0.0.1:<端口>`（`localhost` 同），或官方 Origin。（读了 `windows/main.js` 的历史：从来没用过 `file://`。）
+  - **安卓 / iOS 壳**（WebView `; wv)`，WKWebView 没有 `Safari/`）：Origin 没有，或是壳的源（`https://appassets.androidplatform.net`、`lulupet://app`），或别的官方 Origin（微信这类内置浏览器打开官方网页版也是这个 UA，所以要放行）；**外来 Origin 拒**。
+    注意 `clientOf` 现在**先**认这两种 WebView、再认爬虫：机型名里带 bot（CUBOT、Robot）的手机上的安卓 App 以前会被认成 `bot`。真爬虫的标签不变。
+  - **其它 UA（脚本 / 认不出 / 爬虫）**：带有效的**非 web** 客户端标签（`mac|windows|linux|android|ios`-版本）认（原生客户端自报家门）；web 标签要官方 Origin。
+  - **自己的工具**：带 `X-LuluPet-Test-Key` 头、值等于 Worker 密钥 `RELAY_TEST_KEY`（见下）。进 Durable Object 之前这个头会删掉。
+  - **官方 Origin** = `https://app.richzlulupet.com`、两个壳的源、再加 `ALLOWED_ORIGINS`（逗号分隔的**精确** Origin；可以有一个 `*` 代替主机名里的一段，例如 `https://<项目>--*.web.app` 给 Firebase 预览频道；只认 https）。
+    **没有**泛泛的 `*.web.app` / `*.firebaseapp.com`：以前自己部署在 Firebase Hosting 上的网页版副本（用噜噜中转的配对，哪个网址都能用）要把自己的 Origin 写进 `ALLOWED_ORIGINS`，否则真拦时会被挡。
+  - **关于 `Origin: null`**：网页的 `fetch` 设了 `referrerPolicy: "no-referrer"`（`web/js/net/firebase.js`），页面也有 `<meta name="referrer" content="no-referrer">`。按 Fetch 规范，跨域 CORS 请求（`response tainting = cors`）和 WebSocket 一定带真实 Origin，只有同源 / no-cors 的 POST 才会因 no-referrer 变成 `null`；
+    中转总是跨域，所以不受影响。**这是照规范推的，没有在 WebKit / Firefox 真机上测**（本机只有 Chromium）；观察模式正好用来在真拦之前发现这种情况（`wouldblock` 里出现 `web`）。
+  - 拒：`unknown cfnetwork`、`unknown`、`unknown empty`、`bot`、`script *`（curl / node / python / Go / okhttp …）、别人网页里的浏览器、外来 Origin 的 App WebView。
+  - ≤ 0.25 的老客户端也是官方的，**这个开关不拦它们**；它们归 `REJECT_OLD_CLIENTS`（§47）管。
+- **统计**：被挡的请求记成状态 **`blocked`**（观察模式下是 **`wouldblock`**，请求照常服务）（挂在它自己的标签下，如 `unknown cfnetwork`、`script curl`），不混进 `4xx`，不算活跃房间 / 设备 / 来源。
+  日报（`scripts/relay_daily_report.mjs`）概览多一行「拦下的非官方请求（403）」（不算进「出错」），「错误与限速」里有 `blocked` 一行和「被挡掉的非官方请求 … 最多的：…」。
+- **测试用的钥匙（给我们自己的脚本放行）**：作者做一次：
+  1. `mkdir -p ~/LuluPet-keys && openssl rand -hex 24 > ~/LuluPet-keys/relay-test-key && chmod 600 ~/LuluPet-keys/relay-test-key`（值不要打印、不要提交）；
+  2. `cd relay/worker && npx wrangler secret put RELAY_TEST_KEY < ~/LuluPet-keys/relay-test-key`；
+  3. 部署：`npx wrangler deploy`。建议先 `BLOCK_UNOFFICIAL_CLIENTS = "report"`（模板默认）看日报一两天，没有误伤再改 `"1"` 再部署。
+  `relay/scripts/live-smoke.mjs` 通过 `relay/scripts/test-key.mjs` 读 `~/LuluPet-keys/relay-test-key`（`$LULUPET_RELAY_TEST_KEY_FILE` 可改），放进 `X-LuluPet-Test-Key` 头；没有这个文件就什么都不加。
+  其它 e2e（`tools/e2e_*`）都跑本地的中转，不经过这里。**关掉**：`BLOCK_UNOFFICIAL_CLIENTS = "0"` 再部署；和 §47 一样，别只用 `--var`。
+- **这是「君子协定」，不是认证**：User-Agent、标签、Origin 都是请求里自己写的，想伪造的人写得出来。它挡的是「别的 App 顺手指向我们的中转」，挡不住有心人。
+  真要硬挡得靠客户端密钥 / 签名，那会让开源的客户端没法自己编译，所以没做。
+- **本地 wrangler e2e**（`relay/worker/test/worker.e2e.test.mjs`）：模板默认是 `report`，那些测试用的是 node 客户端，为了干净 `startWorker` 默认传 `BLOCK_UNOFFICIAL_CLIENTS:0`，有一条专门测开着的 workerd。
+- Node 版中转（自建、`relay/node/server.mjs`）不带这个开关：自建的随便谁用。
+- 测试：`relay/test/official.test.mjs`（官方客户端清单 × 开 / 关；外来客户端 × REST / SSE / 升级 × 配对 / 群；公开接口；钥匙；`ALLOWED_ORIGINS`；`blocked` 统计）、`relay/test/report.test.mjs`、`relay/worker/test/worker.e2e.test.mjs`。
+
+## 50. 获批的第三方 App：App 钥匙 + 每日额度 + 申请入口（2026-12-18，只动 Worker，线上格式不变，**未部署**，等作者批准）
+
+决定（作者）：§49 之后，改版 / 第三方 App 如果不是恶意的、又想用我们的中转，要有一条**申请 → 审核 → 批准**的路，而不是只能被 403。默认还是「请用自己的数据库」。
+公开说明：`docs/relay-access.md`（双语，规则）、issue 表单 `.github/ISSUE_TEMPLATE/relay-access.yml`、README「噜噜中转」一节的链接。（`.publicignore` 没有排除 `.github/` 和 `docs/relay-access.md`，随下一次发版进公开树。）
+
+- **钥匙怎么带**（`relay/core/apps.js`）：请求头 `X-LuluPet-App-Key: <钥匙>`；浏览器的 WebSocket / EventSource 设不了头，用网址参数 `?k=<钥匙>`（和客户端标签 `?c=` 一个思路）。参数名按**解码后**比较（`?%6B=…` 也算 `k`，也会被去掉）；边缘缓存（旧版小工具读取）的缓存键用的也是去掉钥匙的网址。
+  Worker 在进 Durable Object **之前**把头删掉、把 `k` 从转发的网址里去掉（别的参数一字不动）；钥匙不进统计、不进日志，统计里只出现标签 **`app <id>`**（被认出的 App 不算「认不出的 User-Agent」，也不留 UA 样本）。
+  CORS 的 `Access-Control-Allow-Headers` 加了 `X-LuluPet-App-Key`。
+- **名单**：Worker 密钥 `APPROVED_APPS`，JSON：`[{"id":"lulu-fork","name":"Lulu","keyHash":"<钥匙的 sha256 十六进制>","dailyLimit":20000,"minBeatS":55,"revoked":false}]`。**只存哈希**。
+  `minBeatS` 只是记录它答应的心跳下限（日报里看），**不强制**。没有这个密钥 = 没有任何获批 App，行为和 §49 一模一样。
+- **三档开关与钥匙**：`"1"`（拦截）和 `"report"`（观察）都认钥匙，**有效钥匙超额度在两档里都是 429**；撤销 / 不认识 / 没带的钥匙在 `"1"` 下 403，在 `"report"` 下照常服务、记 `wouldblock`（只有拦截档才 403，公开文档里写明了）；`"0"` 下钥匙被忽略，没有额度、没有 `app <id>` 标签。
+- **判定**（`worker/src/index.js route()`，房间请求，在 `BLOCK_UNOFFICIAL_CLIENTS` 判断的位置）：有效且没撤销的钥匙 → 放行（`"1"` 也放行，观察模式下不记 `wouldblock`），并记在 `app <id>` 下；
+  撤销 / 不认识 / 空 / 超过 128 字符的钥匙 = 没带钥匙，走原来的官方判断。**钥匙只放行「官方判断」这一关**：房间 id 检查、≤ 0.25 旧版截止（§47；只有它自报是旧版官方客户端时才会被截，例如带 `?c=windows-0.25.0`）、限流、房间规则一律照旧。
+- **每日额度**：数请求（REST、SSE、长连接建立；**不含长连接上的帧**，帧归各房间自己的限流管）。单个 isolate 的计数器管不住一天，所以搭统计这条已有的路：
+  isolate 把 `app <id>` 的计数随 60 秒一次的统计 flush 发给 `RelayStats`，`RelayStats` 在 ingest 的回答里带上当天每个 App 的总数（只有这种批次才回 200 + JSON，其余仍是 204），isolate 记下来；之后判断 = 「上次同步时的总数 + 自己之后数的」≥ `dailyLimit` → **429** `{"error":"app quota exceeded","app","dailyLimit","message"}` + `Retry-After`（到北京时间 0 点），记为状态 **`overquota`**（不进 DO、不算活跃房间、不算出错）。
+  **不会多出 Durable Object 请求**：isolate 每天第一次见到某 App 时立刻 flush 一次来拿总数（拿不到时最多每 60 秒重试，和平时的 flush 一个节奏，不会丢别的客户端的计数），平时就是原来的 60 秒 flush。flush 进行中又数到的请求不会被同步抹掉（本地计数 → 「在途」→ 回答回来后只扣掉已发出去的那部分，失败则记回本地）。`app <id>` 标签不受「每小时 2000 个键」合并成 other 的限制（个数由获批名单限定），额度才不会因为别的流量而失灵。
+  **误差（slack）**：一个 App 可能超出约「同时服务它的 isolate 数 × 每个 isolate 在约 60 秒里收到的它的请求数」，再加最后一次同步到现在的在途请求；一个新 isolate 在第一次同步回来前（一次往返）按 0 算。所以它是**防意外刷量的成本护栏，不是精确计量**。没开统计（没有 `STATS` / `STATS_TOKEN`）时只有单 isolate 计数，不可靠。
+- **403 的内容**（`BLOCK_BODY`）：`error` 不变，`message` 中英一句（噜噜中转只为官方噜噜桌宠提供服务；改版或其它 App 可以申请使用，或改用自己的数据库），新增 **`apply`**：`https://github.com/richardzhuang0412/LuluConnect/issues/new?template=relay-access.yml`。
+- **工具 `relay/scripts/app-key.mjs`**（不跑 wrangler、不部署）：`new <id> <名字> [--limit N] [--beat S]` 生成钥匙（`lla_` + 32 个随机字符），**只打印一次**，把带哈希的条目写进 `~/LuluPet-keys/approved-apps.json`（600，只有哈希）；`revoke <id>`（条目留着、`revoked:true`，**id 不会释放**）；`rotate <id>`（给已有 id 换一把新钥匙，旧钥匙推送后失效，同时取消撤销；钥匙泄露 / 想让撤销过的 App 恢复就用它）；`list`；`push` 只打印命令。`--file` / `$LULUPET_APPS_FILE` 可换文件（测试用临时目录）。
+- **日报**（`scripts/relay_daily_report.mjs`）：新一节「获批的第三方 App」：每个 App 当天的请求、占额度的百分比（额度从上面那个文件读，没有就只显示请求数）、超额被拒次数、最多的请求种类；「错误与限速」里 `overquota` 一行，不算「出错」。
+- **作者的流程（审核一个申请）**：
+  1. 看 GitHub 上的「申请使用噜噜中转」issue：它改了什么、心跳是否 ≥ 55 秒、预计用户数、规则都勾了没。不合适就回复，建议自建数据库，关掉。
+  2. 合适：`node relay/scripts/app-key.mjs new <id> "<名字>" --limit <每天次数>`，把屏幕上打印的钥匙**私下**发给申请人（不要贴在 issue 里）；issue 里回「已批准，id = `<id>`，额度 N/天」。
+  3. `node relay/scripts/app-key.mjs push` 会打印命令（文件路径已加引号），自己执行：`cd relay/worker && npx wrangler secret put APPROVED_APPS < '<文件>'`。按 Cloudflare 的文档，`wrangler secret put` 会立即生成并上线一个新版本，**不用另外 deploy 名单就生效**（这一点没有在这里实际跑过，第一次做完用一个钥匙请求验一下）；但包含 §50 的 Worker 代码本身要先 `npx wrangler deploy` 过一次。
+  4. 撤销：`app-key.mjs revoke <id>` → 再 `push`；它的钥匙立刻等同于没有钥匙（观察档下照常服务、记 `wouldblock`，拦截档下 403）。换钥匙：`rotate <id>` → `push`。额度不够 / 要调整：改 `approved-apps.json` 里的 `dailyLimit` 再 push。
+  5. 日报里「获批的第三方 App」一节看它的用量是否守规矩。
+  **没有在这次改动里部署，也没有设密钥**；现在线上仍是 §49 的 `report` 模式。
+- **仍然是君子协定**：钥匙是共享秘密，泄露了就撤销换新的；它防的是「别的 App 顺手连上来」和「申请的人超量」，不是防有心人。
+- 测试：`relay/test/apps.test.mjs`（有钥匙 / 没钥匙 / 撤销 / 未知；头和 `?k=`；钥匙不到 DO、不进统计；每日额度 429 + 换天；`appTotals`；旧版截止照旧；工具的 new / revoke / list / push 在临时目录）、`relay/test/report.test.mjs`（日报那一节）、`relay/test/official.test.mjs`（403 的内容）。

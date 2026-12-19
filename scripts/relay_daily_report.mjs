@@ -208,6 +208,20 @@ export function projection({ day, byDay, macVersions = [], today = null }) {
 }
 
 /**
+ * 没认出来的客户端（中转 v0.36.1 起记：标签以 unknown 开头的请求，每天最多 20 种原始 User-Agent，已去掉邮箱 / 网址 / 长 id）
+ * → Markdown 行（没有就返回空数组）。
+ */
+export function unknownClientLines(unknown, total = 0) {
+  if (!Array.isArray(unknown) || !unknown.length) return [];
+  const cell = (t) => String(t).replace(/\|/g, "¦").replace(/`/g, "'");
+  const top = (o, n) => Object.entries(o ?? {}).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ${v}`).join("、") || "–";
+  const L = ["### 没认出来的客户端", "", "| User-Agent（原样，已去掉邮箱 / 网址 / 长 id，≤ 200 字）| 请求 | 占比 | 做什么 | `?c=` 标签 |", "|---|---:|---:|---|---|"];
+  for (const e of unknown) L.push(`| \`${cell(e.ua)}\` | ${fmt(e.n)} | ${total ? pct(e.n, total) : "–"} | ${cell(top(e.kinds, 4))} | ${cell(top(e.tags, 3))} |`);
+  L.push("", "none = 没带标签；other = 带了但不是「平台-版本号」的格式（内容不记）。每天最多记 20 种，只有计数，没有房间、设备或 IP。", "");
+  return L;
+}
+
+/**
  * 单台设备量异常：中转的 per-source 统计（GET /_relay/stats 每天的 `sources`）→ 超过中位数 ABNORMAL_FACTOR 倍、且
  * ≥ ABNORMAL_MIN 次的来源（只有前 10 名里的才看得到）。没有这项统计（老中转）→ null。
  */
@@ -303,6 +317,30 @@ const sorted = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]);
 // ---- 报告 ----
 
 /**
+ * 获批的第三方 App 的当天数字：一行一个 App（标签 `app <id>`，也包括名单里今天没来的）。served = 照常服务的请求（不含长连接的帧、
+ * 超额被拒、被挡），over = 超额被拒的次数，kinds = 最多的 3 种请求。和 StatsStore.appTotals（额度判断用的）口径一致。
+ */
+export function approvedAppRows(x, apps = []) {
+  const by = new Map();
+  const row = (id) => { if (!by.has(id)) by.set(id, { id, served: 0, over: 0, kindCount: {} }); return by.get(id); };
+  for (const [k, n] of Object.entries(x ?? {})) {
+    const { client, kind, status } = parseKey(k);
+    if (!client.startsWith("app ")) continue;
+    const r = row(client.slice(4));
+    if (status === "overquota") { r.over += n; continue; }
+    if (status === "blocked" || status === "wouldblock" || (kind.startsWith("ws.") && kind !== "ws.open")) continue;
+    r.served += n;
+    bump(r.kindCount, kind, n);
+  }
+  const meta = new Map((Array.isArray(apps) ? apps : []).map((a) => [a.id, a]));
+  for (const id of meta.keys()) row(id);
+  return [...by.values()].map((r) => ({
+    id: r.id, name: meta.get(r.id)?.name ?? null, limit: meta.get(r.id)?.dailyLimit ?? null, revoked: !!meta.get(r.id)?.revoked,
+    served: r.served, over: r.over, kinds: Object.entries(r.kindCount).sort((a, b) => b[1] - a[1]).slice(0, 3),
+  })).sort((a, b) => b.served - a.served || a.id.localeCompare(b.id));
+}
+
+/**
  * @param {object} p
  * @param {string} p.day                 报告的那天（北京时间）
  * @param {object} p.dayData             GET /_relay/stats?day=<day>
@@ -311,7 +349,7 @@ const sorted = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]);
  * @param {object[]} [p.macVersions]
  * @returns {{markdown: string, summary: string[]}}
  */
-export function buildReport({ day, dayData, daysData, feedback = [], macVersions = [], latest = latestRelease() }) {
+export function buildReport({ day, dayData, daysData, feedback = [], macVersions = [], latest = latestRelease(), apps = [] }) {
   const daysList = daysData?.days ?? [];
   const byDay = new Map(daysList.map((d) => [d.day, d]));
   const today = byDay.get(day) ?? { x: {}, distinct: dayData?.distinct ?? {} };
@@ -324,7 +362,9 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const dist = today.distinct ?? {};
   const rooms = (x) => (x?.rooms?.pairs ?? 0) + (x?.rooms?.groups ?? 0);
   const messages = (g) => g.byCategory["消息（发 / 删；串门、表情、提醒都在里面）"] ?? 0;
-  const errors = (g) => (g.total ? sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => !s.startsWith("2xx") && s !== "3xx"))) : 0);
+  const errors = (g) => (g.total ? sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => !s.startsWith("2xx") && s !== "3xx" && s !== "blocked" && s !== "wouldblock" && s !== "overquota"))) : 0);
+  const wouldblock = (g) => g.byStatus.wouldblock ?? 0;   // 观察模式（BLOCK_UNOFFICIAL_CLIENTS = "report"）：照常服务，只记「如果开了会挡」
+  const blocked = (g) => g.byStatus.blocked ?? 0;   // 只供官方客户端（BLOCK_UNOFFICIAL_CLIENTS）：被 403 挡掉的非官方请求，不算「出错」
   const throttled = (g) => sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => s.startsWith("429"))));
 
   const L = [];
@@ -342,6 +382,8 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   row("请求 + 长连接帧", D.total, P?.total ?? null, avg((_, g) => g.total));
   row("消息写入", messages(D), P ? messages(P) : null, avg((_, g) => messages(g)));
   row("出错（4xx / 429 / 5xx）", errors(D), P ? errors(P) : null, avg((_, g) => errors(g)));
+  row("拦下的非官方请求（403）", blocked(D), P ? blocked(P) : null, avg((_, g) => blocked(g)));
+  if (wouldblock(D) || P && wouldblock(P)) row("非官方请求（观察模式，没拦）", wouldblock(D), P ? wouldblock(P) : null, avg((_, g) => wouldblock(g)));
   row("估算 Worker 请求", D.billing.worker, P?.billing.worker ?? null, avg((_, g) => g.billing.worker));
   row("估算 Durable Object 请求", D.billing.do, P?.billing.do ?? null, avg((_, g) => g.billing.do));
   L.push("", `每台活跃设备每天约 ${fmt(D.total / Math.max(1, dist.devices ?? 0))} 次请求 / 帧。`, "");
@@ -471,6 +513,8 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
     L.push("");
   }
 
+  L.push(...unknownClientLines(today.unknown ?? dayData?.unknown, D.total));
+
   // 小工具同步（眼药水设置 / 当天打卡）走 REST 的读
   const toolsReads = Object.fromEntries(Object.entries(D.clientKinds).map(([l, k]) => [l, k["rest.r.tools"] ?? 0]).filter(([, n]) => n > 0));
   const activeHours = Math.max(1, today.hours ?? Object.keys(dayData?.hours ?? {}).length);
@@ -531,14 +575,31 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const expl = {
     "2xx": "成功", "3xx": "跳转", "4xx": "规则拒绝 / 不存在 / 412 抢位", "429": "某条消息桶、群位置桶、流数满",
     "429room": "房间请求桶空了", "429writes": "房间写入桶空了", "429memo": "Worker 自己重复的 429（没进 DO）", "5xx": "中转出错 / 超额",
+    "wouldblock": "非官方客户端，观察模式下照常服务、只计数（打开 \"1\" 才会 403）",
+    "overquota": "获批的第三方 App 超过当天额度，被 429 挡掉（没进 DO）",
+    "blocked": "非官方客户端，被 403 挡掉（没进 DO；别的 App / 脚本 / 别人的网页）",
     "2xxedge": "成功，Worker 边缘缓存回答（旧版的小工具读取，没进 DO）",
   };
   for (const [s, n] of sorted(st)) L.push(`| ${s} | ${fmt(n)} | ${pct(n, D.total)} | ${expl[s] ?? ""} |`);
   const worst = sorted(Object.fromEntries(Object.entries(D.clientStatus).filter(([k]) => k.split("|")[1].startsWith("429"))))
     .reduce((acc, [k, n]) => { bump(acc, k.split("|")[0], n); return acc; }, {});
   const w3 = sorted(worst).slice(0, 3);
+  const blockedBy = sorted(Object.entries(D.clientStatus).filter(([k]) => ["blocked", "wouldblock"].includes(k.split("|")[1]))
+    .reduce((acc, [k, n]) => { bump(acc, k.split("|")[0], n); return acc; }, {})).slice(0, 5);
+  if (blockedBy.length) L.push("", `${blocked(D) ? "被挡掉" : "（观察模式）会被挡掉"}的非官方请求 ${fmt(blocked(D) + wouldblock(D))}（${pct(blocked(D) + wouldblock(D), D.total)}），最多的：${blockedBy.map(([l, n]) => `${l} ${fmt(n)}`).join("、")}`);
   if (w3.length) L.push("", `429 最多的客户端：${w3.map(([l, n]) => `${l} ${fmt(n)}（${pct(n, throttled(D))}）`).join("、")}`);
   L.push("");
+
+  // 获批的第三方 App（docs/relay-access.md, §50）：标签 `app <id>`；额度来自 ~/LuluPet-keys/approved-apps.json（没有就只显示请求数）
+  const appRows = approvedAppRows(today.x, apps);
+  if (appRows.length) {
+    L.push("## 获批的第三方 App", "", "| App | 请求 | 占额度 | 超额被拒 | 主要请求 |", "|---|---:|---:|---:|---|");
+    for (const r of appRows) {
+      const quota = r.limit ? `${pct(r.served, r.limit)}（上限 ${fmt(r.limit)}）${r.served >= r.limit ? " ⚠️" : ""}` : "–";
+      L.push(`| ${r.id}${r.name && r.name !== r.id ? `（${r.name}）` : ""}${r.revoked ? " 已撤销" : ""} | ${fmt(r.served)} | ${quota} | ${fmt(r.over)} | ${r.kinds.map(([k, n]) => `${k} ${fmt(n)}`).join("、") || "–"} |`);
+    }
+    L.push("");
+  }
 
   // 国家 / 地区
   const cc = {};
@@ -665,6 +726,10 @@ export function suggestions({ D, dist, devs, oldReq, oldDev, capableOld, capable
 
 // ---- 命令行 ----
 
+/** 获批 App 名单（只有哈希，relay/scripts/app-key.mjs）：~/LuluPet-keys/approved-apps.json，没有 / 读不了就是空。 */
+function approvedAppsFromFile() {
+  try { const v = JSON.parse(readFileSync(process.env.LULUPET_APPS_FILE || join(homedir(), "LuluPet-keys", "approved-apps.json"), "utf8")); return Array.isArray(v) ? v : []; } catch { return []; }
+}
 function args(argv) {
   const o = { url: process.env.LULU_RELAY_URL || DEFAULT_URL, tokenFile: DEFAULT_TOKEN, outDir: join(ROOT, "design", "reports", "daily"), feedback: true };
   for (let i = 0; i < argv.length; i++) {
@@ -736,7 +801,7 @@ async function main() {
       feedback = await newFeedback(base, token, cursor);
     }
   }
-  const { markdown, summary } = buildReport({ day: o.day, dayData, daysData, feedback, macVersions: macVersionsFromGit() });
+  const { markdown, summary } = buildReport({ day: o.day, dayData, daysData, feedback, macVersions: macVersionsFromGit(), apps: approvedAppsFromFile() });
   const out = o.out ?? join(o.outDir, `${o.day}.md`);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, markdown);

@@ -2,12 +2,15 @@
 // Uses a fresh random pair, two SSE streams per direction (messages, presence), proves that events AFTER the
 // initial snapshot arrive (live, not just in a snapshot), that a reply works, measures latency, then deletes the pair.
 // No secrets: the pair code is random and thrown away. Exit code 1 on any failure.
+import { testKeyHeaders } from "./test-key.mjs";
 import { derive, seal, open, sealMessage, CODE_ALPHABET } from "../spec/e2e.mjs";
 
 const RELAY = (process.argv[2] ?? "").replace(/\/$/, "");
 if (!/^https?:\/\//.test(RELAY)) { console.error("usage: live-smoke.mjs <relay url>"); process.exit(2); }
 const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => CODE_ALPHABET[b & 31]).join("");
 const k = await derive(secret);
+// the relay may refuse non-official clients (BLOCK_UNOFFICIAL_CLIENTS): ~/LuluPet-keys/relay-test-key is the way in (scripts/test-key.mjs)
+const KEY = testKeyHeaders();
 const base = `${RELAY}/pairs/${k.routingId}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
@@ -16,7 +19,7 @@ const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) 
 /** SSE over fetch: collects {event, data, at}. */
 async function stream(path) {
   const ac = new AbortController();
-  const res = await fetch(base + path, { headers: { Accept: "text/event-stream" }, signal: ac.signal });
+  const res = await fetch(base + path, { headers: { Accept: "text/event-stream", ...KEY }, signal: ac.signal });
   const events = [];
   if (!res.ok) return { status: res.status, events, close() {} };
   (async () => {
@@ -41,7 +44,7 @@ async function until(fn, ms = 10_000) {
   while (Date.now() < end) { const v = fn(); if (v) return v; await sleep(20); }
   return null;
 }
-const put = (path, body) => fetch(base + path, { method: "PUT", body: JSON.stringify(body) });
+const put = (path, body) => fetch(base + path, { method: "PUT", headers: KEY, body: JSON.stringify(body) });
 
 const q = "?orderBy=%22ts%22&startAt=1";
 let streams = [];
@@ -81,8 +84,8 @@ try {
   check(Object.keys(late.events[0]?.data.data ?? {}).length === 2, "a late stream's snapshot holds both messages");
 } finally {
   for (const s of streams) s.close();
-  const del = await fetch(`${base}.json`, { method: "DELETE" });
-  const after = await (await fetch(`${base}/messages.json`)).json();
+  const del = await fetch(`${base}.json`, { method: "DELETE", headers: KEY });
+  const after = await (await fetch(`${base}/messages.json`, { headers: KEY })).json();
   check(del.ok && after === null, "test pair deleted");
 }
 console.log(failures.length ? `\n${failures.length} FAILED` : "\nall ok");

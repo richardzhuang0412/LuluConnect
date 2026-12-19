@@ -1,0 +1,73 @@
+name: 申请使用噜噜中转 / Request hosted-relay access
+description: 改版或第三方 App 想用作者运行的噜噜中转？先看 docs/relay-access.md，再填这张表。 / A modified or third-party app that wants to use the hosted relay.
+title: "[中转申请] <App 名字 / app name>"
+labels: ["relay-access"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        噜噜中转默认只给官方噜噜桌宠用。改版和别的 App **默认请用自己的数据库**（[Firebase 设置](https://github.com/richardzhuang0412/LuluConnect#两个人用firebase-设置)）。
+        确实想用我们的中转，请先读 [docs/relay-access.md](https://github.com/richardzhuang0412/LuluConnect/blob/main/docs/relay-access.md)，再填下面这张表；批准后会私下发给你一把 App 钥匙。
+        **不要在这里贴任何钥匙、配对码或别人的隐私信息。**
+
+        The hosted relay is for the official LuluPet. Forks and other apps should use their own database by default. If you still want to use ours,
+        read [docs/relay-access.md](https://github.com/richardzhuang0412/LuluConnect/blob/main/docs/relay-access.md) and fill in this form; if approved, an app key is sent to you privately.
+        Never paste keys or pairing codes here.
+  - type: input
+    id: app-name
+    attributes:
+      label: App 名字 / App name
+      description: 用户看到的名字，以及你希望我们用的短 id（小写字母、数字、横线，例如 lulu-fork）。 / The name users see, and a short id (lowercase letters, digits, hyphens).
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: 改了什么 / What was changed
+      description: 和官方版比，改了哪些功能？有没有改网络、同步、心跳相关的代码？ / What differs from the official app? Anything touching networking, sync or heartbeats?
+    validations:
+      required: true
+  - type: input
+    id: open-source
+    attributes:
+      label: 开源吗？/ Open source?
+      description: 开源的话请给仓库链接（可选）；不开源就写「不开源」。 / Link to the repository (optional), or say it is closed source.
+    validations:
+      required: false
+  - type: input
+    id: users
+    attributes:
+      label: 预计用户数 / Expected number of users
+      description: 大概有多少人、多少个配对或群会用？ / Roughly how many people, pairs or groups?
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: 心跳与请求方式 / Heartbeat and request behaviour
+      description: 在线心跳多久一次（要 ≥ 55 秒）？用不用长连接（WebSocket）？大概一个用户一天多少请求？ / How often is presence sent (must be at least 55 s)? Do you use the long connection (WebSocket)? Requests per user per day?
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: 联系方式 / Contact
+      description: 批准后怎么私下把钥匙发给你（邮箱、微信、GitHub 私信……）。这个 issue 是公开的，请想好再填；也可以写「请在 issue 里留言，我再私下给」。 / How to send the key privately. This issue is public: think before pasting an email, or say "ask me in a comment".
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: 规则 / Rules
+      description: 详见 docs/relay-access.md。 / See docs/relay-access.md.
+      options:
+        - label: 请求频率不高于官方客户端（在线心跳 ≥ 55 秒，使用长连接）。 / My app sends no more requests than the official client (presence at least 55 s apart, uses the long connection).
+          required: true
+        - label: 我会如实表明身份：每个请求都带上 App 钥匙，不冒充官方客户端。 / My app identifies itself honestly with the app key and never pretends to be an official client.
+          required: true
+        - label: 非商业使用，并遵守 NOTICE.md 里的角色版权说明。 / Non-commercial use only, and I respect the character IP notice in NOTICE.md.
+          required: true
+        - label: 我接受每天的请求额度，超过会被拒绝（429）。 / I accept the daily request quota; beyond it requests are refused (429).
+          required: true
+        - label: 我明白许可可以随时撤销，容量紧张时官方用户优先。 / I understand access can be revoked at any time and that official users come first when capacity is tight.
+          required: true

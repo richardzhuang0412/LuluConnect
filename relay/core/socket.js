@@ -64,9 +64,11 @@ export function socketRoute(pathname) {
  * The state of a new socket (also what the Durable Object stores as the attachment). §38: `client` (core/stats.js
  * clientOfRequest of the upgrade: its `?c=` tag or User-Agent) and `country` are only kept when the relay counts statistics (`st`).
  */
-export function newSocketState({ root, id, ip = "?", now, client = null, country = null }) {
+export function newSocketState({ root, id, ip = "?", now, client = null, country = null, ua = null, tag = null }) {
   const s = { ws: 1, root, id, ip, subs: [], tok: null, at: now, strikes: 0, vol: {} };
   if (client) s.st = { c: client, cc: country && /^[A-Z]{2}$/.test(country) ? country : null, h: {}, d: [] };
+  // v0.36.1: an unknown client's sanitized User-Agent / tag ride along for the unknown-client sample (core/stats.js uaSample)
+  if (client && ua && String(client).startsWith("unknown")) { s.st.u = ua; s.st.t = tag ?? "none"; }
   return s;
 }
 

@@ -2,9 +2,11 @@
 // deploy): the real web channel talks through Worker → Durable Object (SQLite) with SSE held by the Worker over a
 // hibernatable WebSocket; and a hosted (sealed) message goes through the hosted-mode Worker.
 // Needs `npm install` in relay/ (wrangler is a pinned devDependency). Skipped when wrangler is not installed.
+import { createHash } from "node:crypto";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { existsSync, mkdtempSync, rmSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -29,7 +31,8 @@ async function startWorker(mode, vars = {}) {
   if (!existsSync(config)) copyFileSync(join(HERE, "../wrangler.toml.template"), config);
   const proc = spawn(WRANGLER, ["dev", "--local", "-c", config, "--ip", "127.0.0.1", "--port", String(port),
     "--inspector-port", String(await freePort()), "--var", `RELAY_MODE:${mode}`,
-    ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`]), "--persist-to", join(tmp, mode + Object.keys(vars).join(""))], {
+    // the template turns BLOCK_UNOFFICIAL_CLIENTS on; these tests' node clients are not "official", so it is off unless a test asks
+    ...Object.entries({ BLOCK_UNOFFICIAL_CLIENTS: "0", ...vars }).flatMap(([k, v]) => ["--var", `${k}:${v}`]), "--persist-to", join(tmp, mode + Object.keys(vars).join(""))], {
     cwd: RELAY, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: join(tmp, "xdg"), CI: "1", NO_COLOR: "1" },
   });
@@ -358,4 +361,39 @@ test("worker (hosted) v0.30.3: edge cache for a ≤ 0.25 client's tools reads (w
   assert.ok(old, "the old client in the first room, with its main operation");
   assert.match(old.h, /^[0-9a-f]{8}$/);
   assert.ok(!JSON.stringify(body.sources).includes(base.split("/").pop()), "no room id in the statistics");
+});
+
+test("workerd: BLOCK_UNOFFICIAL_CLIENTS (the template default) fences foreign clients, lets official ones and the test key in", { skip, timeout: 120_000 }, async () => {
+  const KEY = "workerd-test-key-not-real";
+  const APP_KEY = "workerd-app-key-not-real";
+  const apps = JSON.stringify([{ id: "lulu-fork", name: "Lulu", keyHash: createHash("sha256").update(APP_KEY).digest("hex"), dailyLimit: 1000 }]);
+  const url = await startWorker("hosted", { BLOCK_UNOFFICIAL_CLIENTS: "1", RELAY_TEST_KEY: KEY, APPROVED_APPS: apps });
+  const rid = "b".repeat(32);
+  const get = (headers) => fetch(`${url}/pairs/${rid}/presence.json`, { headers });
+  const bad = await get({ "user-agent": "Lulu/33 CFNetwork/1568.100.1 Darwin/24.0.0" });
+  assert.equal(bad.status, 403);
+  const refusal = await bad.json();
+  assert.equal(refusal.error, "unofficial client");
+  assert.match(refusal.apply, /issues\/new\?template=relay-access\.yml$/);
+  assert.match(refusal.message, /official LuluPet/);
+  // §50 an approved app: its key (header, or ?k= on the socket) lets a foreign client in; a wrong key does not
+  assert.equal((await get({ "user-agent": "Lulu/33 CFNetwork/1568.100.1 Darwin/24.0.0", "x-lulupet-app-key": APP_KEY })).status, 200);
+  assert.equal((await get({ "user-agent": "Lulu/33 CFNetwork/1568.100.1 Darwin/24.0.0", "x-lulupet-app-key": APP_KEY + "x" })).status, 403);
+  assert.equal((await get({ "user-agent": "curl/8.4.0" })).status, 403);
+  assert.equal((await get({ "user-agent": "LuluPet/671 CFNetwork/1568.100.1 Darwin/24.0.0" })).status, 200);
+  assert.equal((await get({ "user-agent": "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", origin: "https://app.richzlulupet.com" })).status, 200);
+  assert.equal((await get({ "user-agent": "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", origin: "https://evil.example" })).status, 403);
+  assert.equal((await get({ "user-agent": "curl/8.4.0", "x-lulupet-test-key": KEY })).status, 200);
+  assert.equal((await get({ "user-agent": "curl/8.4.0", "x-lulupet-test-key": KEY + "x" })).status, 403);
+  // a socket upgrade: refused with a plain 403 before the object; an official one is accepted (101)
+  const up = (headers) => new Promise((resolve, reject) => {
+    const req = httpRequest(`${url}/pairs/${rid}/ws`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers } });
+    req.on("response", (res) => { res.resume(); resolve(res.statusCode); });
+    req.on("upgrade", (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+    req.on("error", reject); req.end();
+  });
+  assert.equal(await up({ "User-Agent": "curl/8.4.0" }), 403);
+  assert.equal(await up({ "User-Agent": "LuluPet/671 CFNetwork/1568.100.1 Darwin/24.0.0" }), 101);
+  assert.equal(await up({ "User-Agent": "curl/8.4.0", "X-LuluPet-App-Key": APP_KEY }), 101, "an approved app's socket (header)");
+  assert.equal((await fetch(`${url}/_relay/health`, { headers: { "user-agent": "curl/8.4.0" } })).status, 200);
 });
