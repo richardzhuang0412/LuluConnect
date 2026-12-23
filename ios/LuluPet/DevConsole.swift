@@ -19,6 +19,24 @@ enum DevConsole {
             Task { @MainActor in
                 guard let source = try? String(contentsOf: input, encoding: .utf8) else { return }
                 try? FileManager.default.removeItem(at: input)
+                if source.hasPrefix("//nudge ") {   // experiments for the blank-pet bug
+                    let sv = host.webView.scrollView
+                    switch source.dropFirst(8) {
+                    case "layout": host.webView.setNeedsLayout(); host.webView.layoutIfNeeded()
+                    case "offset": sv.setContentOffset(CGPoint(x: 0, y: 1), animated: false); sv.setContentOffset(.zero, animated: false)
+                    case "frame": let f = host.webView.frame; host.webView.frame = f.insetBy(dx: 0, dy: 1); host.webView.frame = f
+                    case "display": host.webView.setNeedsDisplay(); host.webView.layer.setNeedsDisplay(); sv.layer.setNeedsDisplay()
+                    default: break
+                    }
+                    try? "nudged".write(to: output, atomically: true, encoding: .utf8)
+                    return
+                }
+                if source.hasPrefix("//native") {   // the web view's own scroll state (blank-pet debugging)
+                    let sv = host.webView.scrollView
+                    let text = "offset=\(sv.contentOffset) adjusted=\(sv.adjustedContentInset) inset=\(sv.contentInset) size=\(sv.contentSize) frame=\(host.webView.frame)"
+                    try? text.write(to: output, atomically: true, encoding: .utf8)
+                    return
+                }
                 let wrapped = "return await (async () => { \(source) \n})().then((v) => JSON.stringify(v === undefined ? null : v));"
                 host.webView.callAsyncJavaScript(wrapped, arguments: [:], in: nil, in: .page) { result in
                     let text: String

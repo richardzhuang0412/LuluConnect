@@ -1206,4 +1206,10 @@ Mac 从 v0.11.2 / v0.15.5 起会提示「TA 还在用 vX · 📣 叫 TA 升级�
   5. 日报里「获批的第三方 App」一节看它的用量是否守规矩。
   **没有在这次改动里部署，也没有设密钥**；现在线上仍是 §49 的 `report` 模式。
 - **仍然是君子协定**：钥匙是共享秘密，泄露了就撤销换新的；它防的是「别的 App 顺手连上来」和「申请的人超量」，不是防有心人。
+- **诊断：被拦（或观察模式下「会被拦」）的请求从哪来**（中转 v0.36.2，只动 Worker 和统计，线上格式只加不改，**未部署**）。起因：观察模式第一周，一个标签只有 `web` 的浏览器客户端一天 3,485 次 `wouldblock`（`rest.r.presence` / `rest.r.messages` 约每分钟一次），多半是真用户在用自己部署的官方网页版，但统计里没有 Origin，认不出来。
+  现在每个 `blocked` / `wouldblock` 请求会按（客户端标签，原因码，来源）记一份**每天最多 30 组**的样本（新表 `stats_why`，留 14 天，和 `stats_ua` 一样；有计数和请求类型分布，**没有 IP、房间、设备**），`/_relay/stats` 的每天多一个 `blockedWhy: [{label, reason, origin, n, kinds}]`，日报多一节「会被拦 / 被拦的请求从哪来」（并且「会被挡掉的非官方请求」那一行列出**所有**标签，不再只列前几个）。
+  原因码来自 `core/official.js refusalReason`（`blockDecision` 多返回 `reason`）：`origin`（浏览器，或 Electron / App 内置网页，带了不在名单里的 Origin）、`no-origin`、`null-origin`（`Origin: null`）、`bot`、`script`、`unknown-client`。
+  来源只记**浏览器标签**请求的 Origin 的协议 + 域名（小写，默认端口去掉，非默认端口保留，≤ 80 字，去掉路径、账号和长 hex / token 样的一段，`sanitizeOrigin`）；`null` 记 `null`，没带记 `(none)`，本机 / 内网地址原样；非浏览器标签一律记 `-`。模式 `0` 什么都不记。
+  **规则（作者定）**：有人把**没改过的官方网页版**部署在自己的网站上、又想继续用噜噜中转，要**告诉我们**：用同一张 relay-access 表（新增可选栏「网页版的网址」），我们把地址加进 `ALLOWED_ORIGINS`（可以用一个 `*`，见上）。**不需要 App 钥匙**，网页不用改；不想登记就用自己的数据库。已写进 `docs/relay-access.md`、README 的网页版一节和表单。看到日报里某个 `web` / `origin` / 陌生域名每天很多，先看它是不是这种用户，再决定要不要加进名单、改 `"1"` 之前一定先处理。
+  测试：`relay/test/blocked-why.test.mjs`。
 - 测试：`relay/test/apps.test.mjs`（有钥匙 / 没钥匙 / 撤销 / 未知；头和 `?k=`；钥匙不到 DO、不进统计；每日额度 429 + 换天；`appTotals`；旧版截止照旧；工具的 new / revoke / list / push 在临时目录）、`relay/test/report.test.mjs`（日报那一节）、`relay/test/official.test.mjs`（403 的内容）。

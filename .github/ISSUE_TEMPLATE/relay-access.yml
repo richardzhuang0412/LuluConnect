@@ -20,6 +20,13 @@ body:
       description: 用户看到的名字，以及你希望我们用的短 id（小写字母、数字、横线，例如 lulu-fork）。 / The name users see, and a short id (lowercase letters, digits, hyphens).
     validations:
       required: true
+  - type: input
+    id: web-origin
+    attributes:
+      label: 网页版的网址（如果是自己部署的官方网页版） / Web address (if you host the official web app yourself)
+      description: 例如 https://你的项目.web.app 。只填网址（协议 + 域名，不用路径）。没改过的官方网页版不需要钥匙，我们把网址加进允许名单就行。 / e.g. https://your-project.web.app , scheme and host only. An unmodified official web copy needs no app key; we add the address to the allow-list.
+    validations:
+      required: false
   - type: textarea
     id: changes
     attributes:

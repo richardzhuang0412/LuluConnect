@@ -21,7 +21,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * 一键更新：点「更新」→ 下载新的 APK（先国内镜像、再 GitHub，断了从断点接着下、每个地址试两次）→ 检查
+ * 一键更新：点「更新」→ 下载新的 APK（先国内镜像、再 GitHub，断了从断点接着下、每个地址最多试 4 次（中间等 2 / 5 / 10 秒））→ 检查
  * （大小 + sha256 对得上 latest.json、包名是我们的、版本就是要的那个、签名和手机上现在这个 App 的证书一样）
  * → 调起系统安装界面（最后那一下「安装」是 Android 自己的，必须用户点）。
  * 没打开「允许安装未知应用」就先带用户去开，回来接着装。任何一步不对都不装，给出原因并留着「手动下载」。
@@ -32,7 +32,6 @@ import java.util.concurrent.Executors
 object Updater {
     private const val TAG = "LuluUpdater"
     private const val NOTIF_ID = 8
-    private const val ATTEMPTS_PER_SOURCE = 2
     const val EXTRA_START = "lulu.update"
     const val EXTRA_INSTALL = "lulu.install"
 
@@ -103,30 +102,40 @@ object Updater {
         final.delete()
         val urls = UpdateLogic.apkUrls(ver).toMutableList()
         DevConfig.apkUrl(c)?.let { urls.add(0, it) }
-        var lastError = "下载不下来，请检查网络。"
-        for ((si, url) in urls.withIndex()) {
-            val part = File(dir(c), "LuluPet-Android-$ver.apk.part$si")
-            for (attempt in 1..ATTEMPTS_PER_SOURCE) {
+        // 半截文件只有一个、所有来源共用（同一个版本的同一个文件，最后还要过 sha256 / 签名）：网络断了留着，下次（自动重试或点「重试」）从断点接着下
+        val part = File(dir(c), "LuluPet-Android-$ver.apk.part0")
+        dir(c).listFiles()?.forEach { f -> if (f.name.startsWith("LuluPet-Android-$ver.apk.part") && f != part) f.delete() }
+        if (UpdateLogic.partTooLarge(part.length(), expSize)) part.delete()
+        var failure: UpdateLogic.Failure? = null
+        for (url in urls) {
+            for (attempt in 1..UpdateLogic.ATTEMPTS_PER_SOURCE) {
                 try {
-                    set(c, "downloading", 0)
-                    download(c, ver, url, part, expSize)
+                    set(c, "downloading", UpdateLogic.percent(part.length(), expSize ?: -1L).coerceAtLeast(0))
+                    if (!UpdateLogic.partComplete(part.length(), expSize)) download(c, ver, url, part, expSize)
                     set(c, "verifying")
                     val bad = check(c, part, ver, expSha, expSize)
                     if (bad == null) {
                         if (!part.renameTo(final)) throw IllegalStateException("保存安装包失败")
                         apk = final; ready(c, ver); return
                     }
-                    part.delete(); lastError = bad
+                    part.delete()
+                    failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.REJECTED, bad))
                     break   // 这个来源的文件不对，换下一个（不再重试同一个）
                 } catch (e: Exception) {
                     Log.w(TAG, "download ${URL(url).host} try $attempt: ${e.message}")
-                    lastError = "下载不下来，请检查网络（${URL(url).host}）。"
-                    if (e is java.io.FileNotFoundException) break   // 镜像里还没有这个版本：直接换 GitHub
+                    if (e is java.io.FileNotFoundException) {   // 镜像里还没有这个版本：直接换 GitHub
+                        failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.NOT_FOUND, "下载不下来，请检查网络（${URL(url).host}）。"))
+                        break
+                    }
+                    failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.NETWORK, "下载不下来，请检查网络（${URL(url).host}）。"))
+                    val wait = if (attempt < UpdateLogic.ATTEMPTS_PER_SOURCE) UpdateLogic.retryDelayMs(attempt) else 0L
+                    if (wait > 0) try { Thread.sleep(wait) } catch (ie: InterruptedException) { return }
                 }
             }
         }
-        for (si in urls.indices) File(dir(c), "LuluPet-Android-$ver.apk.part$si").delete()
-        fail(c, lastError)
+        val kept = part.isFile && part.length() > 0
+        val base = failure?.message ?: "下载不下来，请检查网络。"
+        fail(c, if (kept && failure?.kind != UpdateLogic.FailKind.REJECTED) "$base 已下载的部分留着，点「重试」接着下。" else base)
     }
 
     /** 下载到 part（有就从断点接着）。写满、大小对得上才算完。 */

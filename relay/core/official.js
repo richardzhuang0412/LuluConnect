@@ -76,18 +76,32 @@ const BROWSER = /^web( mobile)?( \d|$)/;
 export const isBrowserLabel = (label) => BROWSER.test(String(label ?? ""));
 const isNativeTag = (label) => MAC.test(label) || ELECTRON.test(label) || APPVIEW.test(label);
 
-/** Pure decision from the User-Agent's label, the full label (tag first), the Origin and whether the test key matched. */
-export function isOfficial({ uaLabel, label, origin, env = null, testKey = false }) {
-  if (testKey) return true;
+/** Why an Origin does not vouch: "no-origin" (none sent), "null-origin" (opaque page, file:// …) or "origin" (a foreign site). */
+const originReason = (origin) => {
+  const o = String(origin ?? "").trim().toLowerCase();
+  return !o ? "no-origin" : o === "null" ? "null-origin" : "origin";
+};
+
+/**
+ * The verdict with its reason: null when official, else a short code for the diagnostic sample (core/stats.js noteWhy):
+ * "origin" | "no-origin" | "null-origin" (a browser, or a web tag, whose Origin is not official), "origin" also for an
+ * Electron / app-view client with a foreign Origin, "bot", "script", "unknown-client" (no recognisable client at all).
+ */
+export function refusalReason({ uaLabel, label, origin, env = null, testKey = false }) {
+  if (testKey) return null;
   const ua = String(uaLabel ?? ""), full = String(label ?? "");
   const officialOrigin = originOfficial(origin, env);
-  if (isBrowserLabel(ua)) return officialOrigin;                       // a tag cannot vouch for a browser
-  if (MAC.test(ua)) return true;
-  if (ELECTRON.test(ua)) return !origin || ELECTRON_ORIGIN.test(String(origin).trim().toLowerCase()) || officialOrigin;
-  if (APPVIEW.test(ua)) return !origin || officialOrigin;
-  if (isBrowserLabel(full)) return officialOrigin;                      // a web tag on a script / unknown UA: only from our pages
-  return isNativeTag(full);                                             // a native client's own tag
+  if (isBrowserLabel(ua)) return officialOrigin ? null : originReason(origin);   // a tag cannot vouch for a browser
+  if (MAC.test(ua)) return null;
+  if (ELECTRON.test(ua)) return !origin || ELECTRON_ORIGIN.test(String(origin).trim().toLowerCase()) || officialOrigin ? null : "origin";
+  if (APPVIEW.test(ua)) return !origin || officialOrigin ? null : "origin";
+  if (isBrowserLabel(full)) return officialOrigin ? null : originReason(origin);   // a web tag on a script / unknown UA: only from our pages
+  if (isNativeTag(full)) return null;                                              // a native client's own tag
+  return /^bot( |$)/.test(ua) ? "bot" : /^script( |$)/.test(ua) ? "script" : "unknown-client";
 }
+
+/** Pure decision from the User-Agent's label, the full label (tag first), the Origin and whether the test key matched. */
+export const isOfficial = (x) => refusalReason(x) === null;
 
 /** Constant-time-ish equality of two strings (both hashed first). */
 async function sameSecret(given, expected) {
@@ -99,12 +113,12 @@ async function sameSecret(given, expected) {
   return diff === 0;
 }
 
-/** → {block, mode, label}: whether a request to a room does not qualify (refused only when mode is "enforce"). */
+/** → {block, mode, label, reason?}: whether a request to a room does not qualify (refused only when mode is "enforce"). */
 export async function blockDecision(headers, url, env) {
   const mode = blockMode(env);
   const label = clientOfRequest(headers, url);
   if (mode === "off") return { block: false, mode, label };
   const testKey = await sameSecret(headers.get(TEST_HEADER), env?.RELAY_TEST_KEY);
-  const ok = isOfficial({ uaLabel: clientOf(headers.get("user-agent")), label, origin: headers.get("origin"), env, testKey });
-  return { block: !ok, mode, label };
+  const reason = refusalReason({ uaLabel: clientOf(headers.get("user-agent")), label, origin: headers.get("origin"), env, testKey });
+  return reason ? { block: true, mode, label, reason, origin: headers.get("origin") } : { block: false, mode, label };
 }

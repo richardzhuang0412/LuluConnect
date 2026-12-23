@@ -32,7 +32,7 @@
 import { createRelay, SqlStore, HOSTED_ID, PAIR_CODE, RETRY_AFTER_S, THROTTLE_HEADER } from "../../core/relay.js";
 import { socketRoute, admitSocket, refusal, newSocketState, onFrame, onSocketGone, PING, PONG } from "../../core/socket.js";
 import {
-  StatsStore, sealBatch, uaSample, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS, dayOf,
+  StatsStore, sealBatch, uaSample, sanitizeOrigin, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS, dayOf,
 } from "../../core/stats.js";
 import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../../core/feedback.js";
 import { THROTTLE_MEMO_MS, throttle, collector, oldMarks, hotReads, appQuota } from "./isolate.js";
@@ -40,7 +40,7 @@ import { PushSender, vapidFromEnv } from "../../core/push.js";
 import { PUSH_KEY_PATH } from "../../core/relay.js";
 import { restRoute } from "../../core/stats.js";
 import { isCutoffClient, cutoffOn, noticeBody, NOTICE_PATH, OldMarker, OLD_HEADER, MARK_HEADER, OLD_PERSIST_MS, OLD_SEATS, oldSeatOf } from "../../core/cutoff.js";
-import { blockDecision, blockMode, TEST_HEADER, BLOCK_BODY } from "../../core/official.js";
+import { blockDecision, blockMode, isBrowserLabel, TEST_HEADER, BLOCK_BODY } from "../../core/official.js";
 import { APP_HEADER, APP_PARAM, approvedApp, appLabel, overQuotaBody, secondsToReset, stripKeyParam } from "../../core/apps.js";
 import { edgeCache, edgeWindow, edgeHotWindow, isOldClient, toolsPath, touchesTools, edgeLookup, edgeStore, edgeMarkWrite } from "./edge-cache.js";
 
@@ -123,7 +123,7 @@ export default {
     const out = await route(request, env, url, ctx, state);
     if (env.STATS_FLUSH_S !== undefined) collector.flushMs = Number(env.STATS_FLUSH_S) * 1000;   // tests
     if (state.app) Object.assign(seen, { client: appLabel(state.app.id), ua: null, tag: null });   // §50: counted under the app's own label
-    recordRequest(collector, seen, out.status, { blocked: out.blocked, overQuota: out.overQuota, wouldBlock: !!state.would, throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
+    recordRequest(collector, seen, out.status, { why: state.why ?? null, blocked: out.blocked, overQuota: out.overQuota, wouldBlock: !!state.would, throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
     if (collector.due() || (state.app && appQuota.needsSync(dayOf(Date.now())))) {   // an app's first request of the day asks for the totals at once
       const p = sendStats(env, collector.take(), appQuota.snapshot(dayOf(Date.now())));
       try { ctx.waitUntil(p); } catch { /* no ctx (tests) */ }
@@ -177,6 +177,8 @@ async function route(request, env, url, ctx, state = {}) {
     appQuota.note(app.id, today);
   } else if (m || sock) {
     const d = await blockDecision(request.headers, url, env);   // mode "report": served as usual, only counted ("wouldblock")
+    // v0.36.2 why (for the statistics only): reason code, and the Origin's host of a browser-labelled request
+    if (d.block) state.why = { reason: d.reason, origin: isBrowserLabel(d.label) ? sanitizeOrigin(d.origin) : "-" };
     if (d.block && d.mode === "enforce") return done(json(403, BLOCK_BODY), 403, { blocked: true });
     if (d.block) state.would = true;
   }

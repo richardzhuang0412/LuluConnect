@@ -112,4 +112,28 @@ class UpdateLogicTest {
         assertFalse(UpdateLogic.keepName("LuluPet-Android-0.36.01.apk", "0.36.0"))
         assertFalse(UpdateLogic.keepName("LuluPet-Android-0.36.0.apk", null))
     }
+
+    @Test fun retryBackoffAndFailureReasons() {
+        // 断网：等 2 / 5 / 10 秒再试，最后一次之后不等（换下一个来源）；总共不会立刻连试
+        assertEquals(listOf(2_000L, 5_000L, 10_000L, 0L), (1..UpdateLogic.ATTEMPTS_PER_SOURCE).map { UpdateLogic.retryDelayMs(it) })
+        assertEquals(0L, UpdateLogic.retryDelayMs(0)); assertEquals(0L, UpdateLogic.retryDelayMs(9))
+        // 给用户看哪条原因：被拒绝（哈希 / 签名）> 网络 > 镜像里没有；同级留先出现的
+        val rejected = UpdateLogic.Failure(UpdateLogic.FailKind.REJECTED, "对不上")
+        val net1 = UpdateLogic.Failure(UpdateLogic.FailKind.NETWORK, "镜像连不上")
+        val net2 = UpdateLogic.Failure(UpdateLogic.FailKind.NETWORK, "GitHub 连不上")
+        val nf = UpdateLogic.Failure(UpdateLogic.FailKind.NOT_FOUND, "404")
+        assertEquals(rejected, UpdateLogic.worseFailure(UpdateLogic.worseFailure(rejected, nf), net2))   // 先被拒绝，后面 404 / 断网也盖不掉
+        assertEquals(rejected, UpdateLogic.worseFailure(UpdateLogic.worseFailure(nf, net1), rejected))
+        assertEquals(net1, UpdateLogic.worseFailure(net1, net2))
+        assertEquals(net1, UpdateLogic.worseFailure(nf, net1))
+        assertEquals(nf, UpdateLogic.worseFailure(null, nf))
+    }
+
+    @Test fun leftoverPartFile() {
+        assertTrue(UpdateLogic.partComplete(100, 100)); assertFalse(UpdateLogic.partComplete(99, 100))
+        assertFalse(UpdateLogic.partComplete(0, null)); assertFalse(UpdateLogic.partComplete(0, 0)); assertFalse(UpdateLogic.partComplete(100, null))
+        assertTrue(UpdateLogic.partTooLarge(101, 100)); assertFalse(UpdateLogic.partTooLarge(100, 100)); assertFalse(UpdateLogic.partTooLarge(500, null))
+        // 半截文件只用 .part0；旧版留下的 .part1… 也算该留的名字（清理时按版本一起管）
+        assertTrue(UpdateLogic.keepName("LuluPet-Android-0.36.2.apk.part0", "0.36.2"))
+    }
 }

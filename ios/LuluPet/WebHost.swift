@@ -38,10 +38,26 @@ final class WebHost: NSObject {
         webView.isInspectable = true   // Safari → 开发 → Simulator → 噜噜
         #endif
         viewController.view = webView
+        // The soft keyboard going away while a page is (re)loading — the first-run pairing form reloads right after its
+        // 开始 button, with the keyboard still up — leaves WebKit's visible-rect bookkeeping stale: every composited layer
+        // of the new page (the pet, the 🍊 button, the ground) stays unpainted, DOM and canvas intact, until the scroll
+        // view is moved once. Measured on the simulator 5 of 5 times; ios/README.md「空白的宠物」.
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshCompositing() }
+        }
         load()
         #if DEBUG
         DevConsole.start(self)
         #endif
+    }
+
+    /// Moves the scroll view by a point and back in one run-loop turn (never drawn): WebKit re-sends the visible rect and
+    /// commits the layers it had left unpainted. A no-op for a healthy page (no scroll range, bounces off).
+    func refreshCompositing() {
+        let scroll = webView.scrollView
+        Self.debugLog("refreshCompositing")
+        scroll.setContentOffset(CGPoint(x: 0, y: 1), animated: false)
+        DispatchQueue.main.async { scroll.setContentOffset(.zero, animated: false) }
     }
 
     private func load() {
@@ -235,6 +251,12 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
         if url.scheme == AssetSchemeHandler.scheme || url.scheme == "about" { return .allow }
         openExternal(url.absoluteString)
         return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // a reload can finish while the keyboard is still leaving (see init): once more shortly after, and the
+        // keyboardDidHide observer covers the rest
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refreshCompositing() }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

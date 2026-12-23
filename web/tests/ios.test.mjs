@@ -126,3 +126,16 @@ test("widget snapshot: the last line is kept per pair, so switching pairs never 
   current = A; feed();
   assert.equal(sent.at(-1).last.line, "A 又说了一句");
 });
+
+test("blank pet after the first-run pairing (keyboard up at reload): WebHost re-commits the layers when the keyboard leaves", () => {
+  // Without this the pet, the 🍊 button and the ground stay unpainted (DOM and canvas fine) until the next launch /
+  // reload; found and fixed on the simulator (ios/README.md「空白的宠物」). The nudge has to be two run-loop turns: a
+  // y=1 and a y=0 offset set back to back are coalesced and do nothing (measured).
+  const host = read("ios/LuluPet/WebHost.swift");
+  assert.match(host, /keyboardDidHideNotification/);
+  assert.match(host, /func refreshCompositing\(\)/);
+  assert.match(host, /setContentOffset\(CGPoint\(x: 0, y: 1\), animated: false\)\s*\n\s*DispatchQueue\.main\.async \{ scroll\.setContentOffset\(\.zero, animated: false\) \}/);
+  assert.match(host, /func webView\(_ webView: WKWebView, didFinish navigation/);
+  // the page side of the trigger: setup reloads right after 开始, with the form's input possibly still focused
+  assert.match(read("web/js/app.js"), /onSave: \(\) => location\.reload\(\)/);
+});

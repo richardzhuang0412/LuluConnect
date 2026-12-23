@@ -55,6 +55,10 @@ const MAX_LABEL = 40;
 export const UA_MAX_LEN = 200;
 export const UA_PER_DAY = 20;
 const UA_KEEP_DAYS = 14;
+/** v0.36.2 why-blocked sample (stats_why): ≤ WHY_PER_DAY distinct (label, reason, origin) per day, kept WHY_KEEP_DAYS days. */
+export const WHY_PER_DAY = 30;
+const WHY_KEEP_DAYS = 14;
+export const ORIGIN_MAX_LEN = 80;
 const MAX_TAGS_PER_UA = 4;
 
 export const STATS_PATH = "/_relay/stats";
@@ -178,6 +182,24 @@ export function uaSample(headers, url = null) {
   const ua = sanitizeUa(headers?.get?.("user-agent") ?? "");
   return { ua, tag: sanitizeTag(headers?.get?.(CLIENT_HEADER) ?? url?.searchParams?.get(CLIENT_PARAM) ?? "") };
 }
+/**
+ * The Origin of a browser request for the why-blocked sample: scheme + host (+ a non-default port), lowercase, ≤ 80 chars,
+ * no path / userinfo; token-like host labels (long hex, 20+ letters-and-digits without a hyphen) become "~". Missing → "(none)",
+ * "null" → "null". Idempotent (a stored value goes through it again on ingest).
+ */
+export function sanitizeOrigin(raw) {
+  const o = String(raw ?? "").trim().toLowerCase();
+  if (!o || o === "(none)") return "(none)";
+  if (o === "null") return "null";
+  if (o === "-") return "-";
+  const m = /^([a-z][a-z0-9+.-]{0,19}):\/\/(?:[^/?#@\s]*@)?(\[[0-9a-f:.]+\]|[^/?#:\s]*)(?::(\d{1,5}))?(?:[/?#]|$)/.exec(o);
+  if (!m) return "~";
+  const [, scheme, host, port] = m;
+  const label = (l) => (/^(?=[0-9a-f]*\d)[0-9a-f]{12,}$/.test(l) || /^[a-z0-9_+=]{24,}$/.test(l) || (/^[a-z0-9_+=]{20,}$/.test(l) && /\d/.test(l)) ? "~" : l);
+  const h = host.startsWith("[") ? host : host.split(".").map(label).join(".").replace(/[^a-z0-9.\-~]/g, "");
+  const p = port && !((scheme === "http" && port === "80") || (scheme === "https" && port === "443")) ? `:${port}` : "";
+  return `${scheme}://${h || "~"}${p}`.slice(0, ORIGIN_MAX_LEN);
+}
 const isUnknown = (client) => String(client).startsWith("unknown");
 
 /** "mac b1234" → "mac"; "windows 0.28.1" → "windows"; "web mobile" → "web". */
@@ -272,7 +294,7 @@ export async function describeRequest(request, url = new URL(request.url)) {
  * Counts a described request once its answer is known. Rooms only when the relay knew the id; devices on success;
  * sources (per-source volume) unless the id was unknown (404: scanners must not make a source per guess).
  */
-export function recordRequest(collector, d, status, { blocked = false, overQuota = false, wouldBlock = false, throttle = null, memo = false, edge = false, country = null, at } = {}) {
+export function recordRequest(collector, d, status, { why = null, blocked = false, overQuota = false, wouldBlock = false, throttle = null, memo = false, edge = false, country = null, at } = {}) {
   if (!collector || !d) return;
   const cls = blocked ? "blocked" : overQuota ? "overquota" : wouldBlock && status < 400 ? "wouldblock" : statusClass(status, throttle, memo, edge);
   collector.add({
@@ -281,6 +303,7 @@ export function recordRequest(collector, d, status, { blocked = false, overQuota
     device: cls === "2xx" ? d.device : null,
     source: !blocked && !overQuota && status !== 404 ? d.source ?? d.room ?? null : null,
     ua: d.ua ?? null, tag: d.tag ?? null,
+    why: why && (cls === "blocked" || cls === "wouldblock") ? why : null,
   });
 }
 
@@ -307,6 +330,7 @@ export class StatsCollector {
     this.devices = new Map();   // day → Map(device → client)
     this.sources = new Map();   // day → Map("<room>|<client>" → {c: client, n, k: {kind: n}})
     this.uas = new Map();       // day → Map(sanitized UA → {n, k: {kind: n}, t: {tag: n}}), unknown clients only
+    this.why = new Map();       // day → Map("label|reason|origin" → {l, r, o, n, k: {kind: n}}): v0.36.2 why-blocked sample
     this.events = 0;
     this.since = null;
   }
@@ -315,7 +339,7 @@ export class StatsCollector {
    * `room` = "<pairs|groups>/<id>", `device` = presence `device`, `source` = the room for the per-source volume: all
    * stay in memory until sealBatch hashes them.
    */
-  add({ section = "-", client = "other", kind, status, country = null, room = null, device = null, source = null, ua = null, tag = null, at = this.now() }) {
+  add({ section = "-", client = "other", kind, status, country = null, room = null, device = null, source = null, ua = null, tag = null, why = null, at = this.now() }) {
     const { day, hour } = dayHour(at);
     const hk = `${day}|${hour}`;
     let h = this.hours.get(hk);
@@ -330,6 +354,7 @@ export class StatsCollector {
     if (device) this.noteId(this.devices, day, "d", device, clean(client));
     if (source) noteSource(this.sources, day, source, clean(client), clean(kind), 1);
     if (ua && isUnknown(client)) noteUa(this.uas, day, ua, clean(kind), tag, 1);
+    if (why) noteWhy(this.why, day, clean(client), why.reason, why.origin, clean(kind), 1);
     this.events++;
     this.since ??= at;
   }
@@ -346,7 +371,7 @@ export class StatsCollector {
   }
   /** The unsent counters as a raw batch (null when empty); the collector starts over. */
   take() {
-    if (this.events === 0 && !this.rooms.size && !this.devices.size && !this.uas.size) return null;
+    if (this.events === 0 && !this.rooms.size && !this.devices.size && !this.uas.size && !this.why.size) return null;
     const batch = {
       v: 1,
       hours: [...this.hours].map(([hk, h]) => { const [day, hour] = hk.split("|"); return { day, hour: Number(hour), x: h.x, cc: h.cc }; }),
@@ -354,6 +379,7 @@ export class StatsCollector {
       devices: Object.fromEntries([...this.devices].map(([d, m]) => [d, [...m]])),
       sources: sourcesOut(this.sources),
       uas: uasOut(this.uas),
+      why: whyOut(this.why),
     };
     // Remember what was sent today (a room seen on every request is hashed and sent once per isolate per day).
     const today = dayOf(this.now());
@@ -400,6 +426,24 @@ function noteUa(map, day, ua, kind, tag, n) {
   const t = sanitizeTag(tag);
   if (t in e.t || Object.keys(e.t).length < MAX_TAGS_PER_UA) bump(e.t, t, n);
 }
+/** Counts `n` of `kind` for (label, reason, origin) of `day` (≤ WHY_PER_DAY distinct per day). `origin` is sanitized here. */
+function noteWhy(map, day, label, reason, origin, kind, n) {
+  const r = /^[a-z-]{1,20}$/.test(String(reason)) ? reason : "other";
+  const o = origin === "-" ? "-" : sanitizeOrigin(origin);
+  let m = map.get(day);
+  if (!m) { m = new Map(); map.set(day, m); }
+  const id = `${label}|${r}|${o}`;
+  let e = m.get(id);
+  if (!e) {
+    if (m.size >= WHY_PER_DAY) return;
+    e = { l: label, r, o, n: 0, k: {} };
+    m.set(id, e);
+  }
+  e.n += n;
+  if (kind in e.k || Object.keys(e.k).length < MAX_KINDS_PER_SOURCE) bump(e.k, kind, n);
+}
+const whyOut = (map) => Object.fromEntries([...map].map(([d, m]) => [d, [...m.values()].map((e) => [e.l, e.r, e.o, e.n, e.k])]));
+
 /** day → Map(ua → {n, k, t}) → the raw batch's {day: [[ua, n, {kind: n}, {tag: n}], …]}. */
 const uasOut = (map) => Object.fromEntries([...map].map(([d, m]) => [d, [...m].map(([ua, e]) => [ua, e.n, e.k, e.t])]));
 
@@ -485,7 +529,7 @@ export async function sealBatch(raw) {
   for (const [day, list] of Object.entries(raw.sources ?? {})) {
     sources[day] = await Promise.all(list.map(async ([id, label, n, k]) => [await prehash("s", id), label, n, k]));
   }
-  return { v: 1, hours: raw.hours ?? [], rooms: await seal(raw.rooms, "r"), devices: await seal(raw.devices, "d"), sources, uas: raw.uas ?? {} };
+  return { v: 1, hours: raw.hours ?? [], rooms: await seal(raw.rooms, "r"), devices: await seal(raw.devices, "d"), sources, uas: raw.uas ?? {}, why: raw.why ?? {} };
 }
 
 /** Constant-time comparison of a presented bearer token with the configured one (both hashed first). */
@@ -520,6 +564,10 @@ export const STATS_SCHEMA = [
   // request kinds {kind: n} and the client tags {tag: n}; no room, device or IP. Kept UA_KEEP_DAYS days.
   `CREATE TABLE IF NOT EXISTS stats_ua (day TEXT NOT NULL, ua TEXT NOT NULL, n INTEGER NOT NULL, k TEXT NOT NULL,
      t TEXT NOT NULL, PRIMARY KEY (day, ua)) WITHOUT ROWID`,
+  // v0.36.2 why a request was (or would have been) refused as 「不是官方客户端」: per (client label, reason code, Origin scheme+host of
+  // a browser-labelled request, else "-") the count and {kind: n}; ≤ WHY_PER_DAY rows per day, kept WHY_KEEP_DAYS days. No IP / room / device.
+  `CREATE TABLE IF NOT EXISTS stats_why (day TEXT NOT NULL, label TEXT NOT NULL, reason TEXT NOT NULL, origin TEXT NOT NULL,
+     n INTEGER NOT NULL, k TEXT NOT NULL, PRIMARY KEY (day, label, reason, origin)) WITHOUT ROWID`,
 ];
 
 const parseObj = (s) => { try { const v = JSON.parse(s); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
@@ -599,8 +647,26 @@ export class StatsStore {
         uas.push([day, sanitizeUa(e[0]), e[1], sub(e[2], MAX_KINDS_PER_SOURCE, clean), sub(e[3], MAX_TAGS_PER_UA, sanitizeTag)]);
       }
     }
+    const why = [];
+    for (const [day, list] of Object.entries(batch.why ?? {})) {
+      if (!isDay(day) || day < addDays(today, -WHY_KEEP_DAYS) || day > tomorrow || !Array.isArray(list)) continue;
+      for (const e of list.slice(0, WHY_PER_DAY)) {
+        if (!Array.isArray(e) || typeof e[0] !== "string" || typeof e[1] !== "string" || typeof e[2] !== "string" || !Number.isSafeInteger(e[3]) || e[3] <= 0) continue;
+        const k = Object.fromEntries(Object.entries(e[4] && typeof e[4] === "object" ? e[4] : {}).slice(0, MAX_KINDS_PER_SOURCE)
+          .filter(([, v]) => Number.isSafeInteger(v) && v > 0).map(([kk, v]) => [clean(kk), v]));
+        why.push([day, clean(e[0]), /^[a-z-]{1,20}$/.test(e[1]) ? e[1] : "other", e[2] === "-" ? "-" : sanitizeOrigin(e[2]), e[3], k]);
+      }
+    }
     const hasApp = hours.some((h) => Object.keys(h.x ?? {}).some((k) => String(k).split("|")[1]?.startsWith("app ")));
     this.db.tx(() => {
+      for (const [day, label, reason, origin, n, k] of why) {
+        const row = this.db.all("SELECT k FROM stats_why WHERE day = ? AND label = ? AND reason = ? AND origin = ?", day, label, reason, origin)[0];
+        if (!row && Number(this.db.all("SELECT COUNT(*) AS c FROM stats_why WHERE day = ?", day)[0].c) >= WHY_PER_DAY) continue;
+        const kk = row ? parseObj(row.k) : {};
+        for (const [kind, v] of Object.entries(k)) if (kind in kk || Object.keys(kk).length < MAX_KINDS_PER_SOURCE) bump(kk, kind, v);
+        this.db.run(`INSERT INTO stats_why (day, label, reason, origin, n, k) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (day, label, reason, origin) DO UPDATE SET n = n + excluded.n, k = excluded.k`, day, label, reason, origin, n, JSON.stringify(kk));
+      }
       for (const [day, ua, n, k, t] of uas) {
         const row = this.db.all("SELECT k, t FROM stats_ua WHERE day = ? AND ua = ?", day, ua)[0];
         if (!row && Number(this.db.all("SELECT COUNT(*) AS c FROM stats_ua WHERE day = ?", day)[0].c) >= UA_PER_DAY) continue;
@@ -709,6 +775,14 @@ export class StatsStore {
     }));
   }
 
+  /** v0.36.2 the day's why-blocked sample: [{label, reason, origin, n, kinds}] by n (empty when none). */
+  blockedWhyOf(day) {
+    return this.db.all("SELECT label, reason, origin, n, k FROM stats_why WHERE day = ? ORDER BY n DESC, label, reason, origin LIMIT ?", day, WHY_PER_DAY).map((r) => ({
+      label: r.label, reason: r.reason, origin: r.origin, n: Number(r.n),
+      kinds: Object.fromEntries(Object.entries(parseObj(r.k)).sort((a, b) => b[1] - a[1])),
+    }));
+  }
+
   /**
    * Day D's hashes and salt are deleted once today ≥ D + SALT_KEEP_DAYS (its distinct counts are kept in stats_days);
    * everything older than KEEP_DAYS goes. Returns the days purged.
@@ -741,6 +815,7 @@ export class StatsStore {
     this.db.run("DELETE FROM stats_hours WHERE day < ?", old);
     this.db.run("DELETE FROM stats_days WHERE day < ?", old);
     this.db.run("DELETE FROM stats_ua WHERE day < ?", addDays(today, -UA_KEEP_DAYS));
+    this.db.run("DELETE FROM stats_why WHERE day < ?", addDays(today, -WHY_KEEP_DAYS));
     return done;
   }
   /** Whether anything still waits for a purge (the Durable Object keeps an alarm while it does). */
@@ -754,7 +829,7 @@ export class StatsStore {
     for (const r of this.db.all("SELECT hour, x, cc FROM stats_hours WHERE day = ? ORDER BY hour", day)) {
       hours[r.hour] = { x: parseObj(r.x), cc: parseObj(r.cc) };
     }
-    return { v: 1, tz: TZ, day, hours, distinct: this.distinctOf(day), sources: this.sourcesOf(day), unknown: this.unknownOf(day) };
+    return { v: 1, tz: TZ, day, hours, distinct: this.distinctOf(day), sources: this.sourcesOf(day), unknown: this.unknownOf(day), blockedWhy: this.blockedWhyOf(day) };
   }
 
   /** The last `n` days up to `until` (inclusive): per day the counters summed over its hours + distinct counts. */
@@ -769,7 +844,7 @@ export class StatsStore {
         for (const [k, v] of Object.entries(parseObj(r.x))) bump(x, k, v);
         for (const [k, v] of Object.entries(parseObj(r.cc))) bump(cc, k, v);
       }
-      out.push({ day, hours: hoursWithData, x, cc, distinct: this.distinctOf(day), sources: this.sourcesOf(day), unknown: this.unknownOf(day) });
+      out.push({ day, hours: hoursWithData, x, cc, distinct: this.distinctOf(day), sources: this.sourcesOf(day), unknown: this.unknownOf(day), blockedWhy: this.blockedWhyOf(day) });
     }
     return { v: 1, tz: TZ, until, days: out };
   }

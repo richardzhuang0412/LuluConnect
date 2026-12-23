@@ -97,6 +97,22 @@ object UpdateLogic {
         return name == "LuluPet-Android-$latest.apk" || Regex("^" + Regex.escape("LuluPet-Android-$latest.apk") + "\\.part\\d$").matches(name)
     }
 
+    /** 每个下载地址最多试几次；两次之间等一会儿（网络刚断、基站切换这种几秒内就恢复的，立刻重试 20 毫秒是白试）。 */
+    const val ATTEMPTS_PER_SOURCE = 4
+    /** 第 [failedAttempt]（从 1 数）次失败以后等多久再试：2 秒、5 秒、10 秒；最后一次失败后不用等（换下一个来源）。 */
+    fun retryDelayMs(failedAttempt: Int): Long = when (failedAttempt) { 1 -> 2_000L; 2 -> 5_000L; 3 -> 10_000L; else -> 0L }
+
+    /** 一个来源失败的原因，按「说哪个给用户看」排序：安装包被拒绝（哈希 / 签名不对）> 网络问题 > 镜像里没有这个版本。 */
+    enum class FailKind { NOT_FOUND, NETWORK, REJECTED }
+    data class Failure(val kind: FailKind, val message: String)
+    /** 多个来源都失败时留哪条：级别高的；同级留先出现的（主来源的原因，不被后面的来源盖掉）。 */
+    fun worseFailure(old: Failure?, new: Failure): Failure = if (old == null || new.kind.ordinal > old.kind.ordinal) new else old
+
+    /** 上次留下的半截文件已经是完整大小了（下完、还没来得及检查就被打断）：不用再下，直接检查。 */
+    fun partComplete(partSize: Long, expectedSize: Long?): Boolean = expectedSize != null && expectedSize > 0 && partSize == expectedSize
+    /** 半截文件比应有的大小还大：肯定是坏的，删掉重来。 */
+    fun partTooLarge(partSize: Long, expectedSize: Long?): Boolean = expectedSize != null && expectedSize > 0 && partSize > expectedSize
+
     /** 能不能（重新）开始：只有正在下载 / 检查时不行；失败、中断、装完都可以再来。 */
     fun canStart(phase: String): Boolean = phase != "downloading" && phase != "verifying"
 

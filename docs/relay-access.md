@@ -17,6 +17,14 @@
 批准后会**私下**给你一把 App 钥匙（不会贴在 issue 里）。
 *Open the issue form above. If approved, you get an app key privately.*
 
+## 自己部署的官方网页版 / Your own copy of the official web app
+
+如果你把**没改过的官方网页版**部署在自己的网站上（比如自己的 Firebase Hosting：`https://<项目 ID>.web.app`），又想继续用噜噜中转：
+**请告诉我们网页的地址**。开同一张表（[申请使用噜噜中转](https://github.com/richardzhuang0412/LuluConnect/issues/new?template=relay-access.yml)），只填「网页版的网址」那一栏（和 App 名字、联系方式；其它栏写「官方网页版，没改」即可），
+我们会把这个地址加进允许名单（`ALLOWED_ORIGINS`）。**不需要 App 钥匙**，网页也不用改。没登记的网址，中转开启拦截后会拒绝它的请求。
+不想登记的话，就用自己的数据库（上面「默认」）。
+*If you host an unmodified copy of the official web app on your own site (e.g. your own Firebase Hosting) and want to keep using the hosted relay, tell us its address with the same form (fill in the web address field). We add it to the allow-list (`ALLOWED_ORIGINS`); no app key is needed and the page needs no change. Otherwise use your own database.*
+
 ## 规则 / Rules
 
 1. **请求频率不高于官方客户端**：在线心跳（presence）至少隔 55 秒；能用长连接（WebSocket）就用长连接，不要轮询。

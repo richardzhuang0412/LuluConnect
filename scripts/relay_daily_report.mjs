@@ -222,6 +222,25 @@ export function unknownClientLines(unknown, total = 0) {
 }
 
 /**
+ * 会被拦 / 被拦的请求从哪来（中转 v0.36.2 起记：每天最多 30 组「标签 + 原因 + 来源网址」；只有浏览器的请求记来源的协议 + 域名，
+ * 别的客户端是 "-"；没有 IP、房间、设备）→ Markdown 行（没有就返回空数组）。
+ */
+export const WHY_TEXT = {
+  origin: "浏览器，来源网址不在白名单（多半是自己部署的网页版）",
+  "no-origin": "浏览器，没带来源", "null-origin": "浏览器，来源是 null（本地文件 / 沙盒页）",
+  bot: "爬虫", script: "命令行 / 脚本", "unknown-client": "认不出的客户端",
+};
+export function blockedWhyLines(rows, total = 0) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const cell = (t) => String(t).replace(/\|/g, "¦").replace(/`/g, "'");
+  const top = (o, n) => Object.entries(o ?? {}).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ${v}`).join("、") || "–";
+  const L = ["### 会被拦 / 被拦的请求从哪来", "", "| 客户端 | 原因 | 来源网址 | 请求 | 占比 | 做什么 |", "|---|---|---|---:|---:|---|"];
+  for (const e of rows) L.push(`| ${cell(e.label)} | ${cell(WHY_TEXT[e.reason] ?? e.reason)}（${cell(e.reason)}） | \`${cell(e.origin)}\` | ${fmt(e.n)} | ${total ? pct(e.n, total) : "–"} | ${cell(top(e.kinds, 4))} |`);
+  L.push("", "来源网址只记浏览器请求的协议 + 域名（去掉路径和长串）；\"-\" = 不是浏览器；\"(none)\" = 没带 Origin。每天最多 30 组。多半是真用户的话：让他们按 docs/relay-access.md 告诉我们网址，加进 ALLOWED_ORIGINS。", "");
+  return L;
+}
+
+/**
  * 单台设备量异常：中转的 per-source 统计（GET /_relay/stats 每天的 `sources`）→ 超过中位数 ABNORMAL_FACTOR 倍、且
  * ≥ ABNORMAL_MIN 次的来源（只有前 10 名里的才看得到）。没有这项统计（老中转）→ null。
  */
@@ -514,6 +533,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   }
 
   L.push(...unknownClientLines(today.unknown ?? dayData?.unknown, D.total));
+  L.push(...blockedWhyLines(today.blockedWhy ?? dayData?.blockedWhy, D.total));
 
   // 小工具同步（眼药水设置 / 当天打卡）走 REST 的读
   const toolsReads = Object.fromEntries(Object.entries(D.clientKinds).map(([l, k]) => [l, k["rest.r.tools"] ?? 0]).filter(([, n]) => n > 0));
@@ -585,7 +605,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
     .reduce((acc, [k, n]) => { bump(acc, k.split("|")[0], n); return acc; }, {});
   const w3 = sorted(worst).slice(0, 3);
   const blockedBy = sorted(Object.entries(D.clientStatus).filter(([k]) => ["blocked", "wouldblock"].includes(k.split("|")[1]))
-    .reduce((acc, [k, n]) => { bump(acc, k.split("|")[0], n); return acc; }, {})).slice(0, 5);
+    .reduce((acc, [k, n]) => { bump(acc, k.split("|")[0], n); return acc; }, {}));   // 所有标签，不只前几个
   if (blockedBy.length) L.push("", `${blocked(D) ? "被挡掉" : "（观察模式）会被挡掉"}的非官方请求 ${fmt(blocked(D) + wouldblock(D))}（${pct(blocked(D) + wouldblock(D), D.total)}），最多的：${blockedBy.map(([l, n]) => `${l} ${fmt(n)}`).join("、")}`);
   if (w3.length) L.push("", `429 最多的客户端：${w3.map(([l, n]) => `${l} ${fmt(n)}（${pct(n, throttled(D))}）`).join("、")}`);
   L.push("");
