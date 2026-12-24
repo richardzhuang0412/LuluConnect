@@ -4,14 +4,18 @@
     CHANGELOG.md                      the full log, newest first: `## vX.Y.Z（YYYY-MM-DD）` + one bullet per item
     README.md                         the 「最近更新」 block (newest RECENT versions) between
                                       <!-- recent-changes:start --> and <!-- recent-changes:end -->
+    Resources/changelog.json          the copy the Mac app reads
+    web/assets/manifest.json          its `changelog` (更新日志 in the web version, Windows, Linux, Android), written in
+                                      tools/build_web_assets.py's format; everything else in the file stays as it is
 
-    python3 tools/gen_changelog.py            # write both (only if they changed)
-    python3 tools/gen_changelog.py --check    # exit 1 if either is stale (scripts/check_docs_sync.sh)
+    python3 tools/gen_changelog.py            # write them (only if they changed)
+    python3 tools/gen_changelog.py --check    # exit 1 if any is stale (scripts/check_docs_sync.sh)
 
 Run by scripts/release.sh before its checks; assets/changelog.json is the only source — never edit the
 generated text by hand.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -19,6 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "assets" / "changelog.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 README = ROOT / "README.md"
+APP_COPY = ROOT / "Resources" / "changelog.json"
+WEB_MANIFEST = ROOT / "web" / "assets" / "manifest.json"
 START, END = "<!-- recent-changes:start -->", "<!-- recent-changes:end -->"
 RECENT = 3
 
@@ -60,12 +66,24 @@ def readme_with_block(text, block):
     return text[:i] + block + text[j + len(END):]
 
 
+def manifest_with_changelog(text, entries):
+    manifest = json.loads(text)
+    manifest["changelog"] = entries
+    text = json.dumps(manifest, ensure_ascii=False, indent=1, separators=(",", ": "))
+    # number arrays on one line each, as build_web_assets.py writes them
+    text = re.sub(r"\[\s*(-?[0-9.]+(?:,\s*-?[0-9.]+)*)\s*\]",
+                  lambda m: "[" + ", ".join(x.strip() for x in m.group(1).split(",")) + "]", text)
+    return text + "\n"
+
+
 def main():
     check = "--check" in sys.argv[1:]
     entries = load()
     want = {CHANGELOG: changelog_md(entries)}
     readme = README.read_text(encoding="utf-8")
     want[README] = readme_with_block(readme, recent_block(entries))
+    want[APP_COPY] = SOURCE.read_text(encoding="utf-8")
+    want[WEB_MANIFEST] = manifest_with_changelog(WEB_MANIFEST.read_text(encoding="utf-8"), entries)
     stale = [p for p, text in want.items() if not p.exists() or p.read_text(encoding="utf-8") != text]
     if check:
         if stale:

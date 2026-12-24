@@ -349,3 +349,17 @@ test("buildReport: 「获批的第三方 App」 table: requests, % of quota, kin
   assert.match(md, /\| overquota \| 7 \|/, "listed under errors and rate limits");
   assert.ok(!mk({ "pairs|web|rest.w.presence|2xx": 5 }, []).includes("获批的第三方 App"));
 });
+
+test("feedback section: id, whether it can be replied to, and new follow-ups (§51)", () => {
+  const ts = Date.parse("2026-12-10T12:00:00Z");
+  const { markdown, summary } = buildReport({
+    day: "2026-12-10", dayData: {}, daysData: { days: [] }, latest: null,
+    feedback: [{ id: "0123456789abcdef", ts, category: "bug", text: "坏了", platform: "mac", version: "0.34.0", canReply: true, replies: [] },
+      { id: "fedcba9876543210", ts, category: "idea", text: "旧的", platform: "web", version: "0.29.0" }],
+    followups: [{ id: "0123456789abcdef", ts, text: "还是坏的", itemText: "坏了" }],
+  });
+  assert.match(markdown, /`0123456789abcdef` · 可回复/);
+  assert.match(markdown, /`fedcba9876543210` · 不可回复/);
+  assert.match(markdown, /### 新的追问[\s\S]*`0123456789abcdef`[\s\S]*> 还是坏的/);
+  assert.match(summary.join("\n"), /新追问 1 条/);
+});

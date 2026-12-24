@@ -73,7 +73,7 @@ export function stickerSearch({ onInput, onEnter, onEscape, cls = "sticker-searc
  * send({kind, …}) → may return a Promise<boolean>: false = nothing went out (发给谁？ cancelled), anything else = sent.
  * act("heart" | "visit" | "peek" | "water" | "stand").
  */
-export function createCompose({ send, act, onExpand }) {
+export function createCompose({ send, act, onExpand, onText }) {
   let allowIntimate = true;
   let friendFirst = false;   // v0.26 friend mode: intimate stickers listed last
   let expanded = false;
@@ -123,7 +123,7 @@ export function createCompose({ send, act, onExpand }) {
     counter.classList.toggle("over", n > MAX);
     sendBtn.disabled = text.value.trim() === "" || n > MAX;
   }
-  text.addEventListener("input", updateCounter);
+  text.addEventListener("input", () => { updateCounter(); onText?.(text.value); });
   text.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {   // not while the IME is composing
       e.preventDefault();
@@ -207,6 +207,7 @@ export function createCompose({ send, act, onExpand }) {
   return {
     el,
     focus: () => text.focus({ preventScroll: true }),
+    setText(v) { text.value = v; updateCounter(); },
     render,
     /** compact = PiP / the small 传话 window: no hints, no 去找TA / 偷看 (they're in 🍊), the grid folded. */
     setCompact(on) { el.classList.toggle("compact", !!on); if (on) toggleMore(false); },

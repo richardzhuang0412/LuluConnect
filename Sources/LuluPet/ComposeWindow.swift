@@ -10,6 +10,8 @@ final class ComposeWindow: NSPanel {
 
     var onSendText: ((String) -> Void)?
     var onSendSticker: ((String) -> Void)?
+    /// `replying` panel: closed by me (✕ / Esc), so the reply row takes the keyboard again.
+    var onUserClose: (() -> Void)?
     var onSendHeart: (() -> Void)?
     /// Live chat bar inside the「记录」tab: sends without closing the panel, to the pair being viewed (the second
     /// argument, `viewedHistoryPair`; nil = none).
@@ -259,13 +261,16 @@ final class ComposeWindow: NSPanel {
 
     /// The text the 传话 field opened with (multi-pair: a text send whose recipient picker was cancelled).
     let draft: String
+    /// Only the sticker grid, to answer TA's bubble with one.
+    private let replying: Bool
 
     /// `statusNote` is a tiny warning under the title (e.g. when not connected yet); nil hides it.
     init(partnerName: String, stickers: StickerCatalog, partnerFocusNote: String? = nil, statusNote: String? = nil, partnerApp: String? = nil,
          historyRows: [PairMenuRow] = [], historyPair: String? = nil, historyFor: @escaping (String?) -> HistorySource? = { _ in nil },
          tab: Tab = .compose,
          policy: ContentPolicy = .couple, solo: Bool = false, tools: ToolsPanelModel? = nil, weather: WeatherCardData = WeatherCardData(),
-         stickerPrefs sprefs: StickerPrefsModel, draft: String = "") {
+         stickerPrefs sprefs: StickerPrefsModel, draft: String = "", replying: Bool = false) {
+        self.replying = replying
         self.draft = draft
         // v0.11: kiss / hug stickers are hidden in solo; v0.26 friend mode lists them after the friend ones.
         let choices = sprefs.adopt(Self.choices(stickers, policy: policy))
@@ -298,6 +303,7 @@ final class ComposeWindow: NSPanel {
             weather: weatherModel,
             partnerName: partnerName,
             solo: solo,
+            replying: replying,
             statusNote: statusNote,
             focusNote: partnerFocusNote,
             partnerApp: partnerApp,
@@ -322,7 +328,7 @@ final class ComposeWindow: NSPanel {
             onOpenSettings: { [weak self] in self?.openSettingsEntry(.general, self?.onOpenSettings) },
             onOpenToolsSettings: { [weak self] in self?.openSettingsEntry(.tools, self?.onOpenToolsSettings) },
             onOpenStickerSettings: { [weak self] in self?.openSettingsEntry(.stickers, self?.onOpenStickerSettings) },
-            onClose: { [weak self] in self?.dismiss() },
+            onClose: { [weak self] in self?.userClose() },
             text: draft
         )
         let host = DemoHooks.enabled ? DemoFirstClickHostingView(rootView: view) : NSHostingView(rootView: view)
@@ -358,7 +364,12 @@ final class ComposeWindow: NSPanel {
     override func cancelOperation(_ sender: Any?) {
         guard ComposeLayout.closesOnEsc(onSettings: currentTab == .settings) else { return }
         if stickerSearch.escape() { DispatchQueue.main.async { [weak self] in self?.refit() }; return }
+        userClose()
+    }
+
+    private func userClose() {
         dismiss()
+        if replying { onUserClose?() }
     }
 
     private var closesOnOutsideClick: Bool {
@@ -473,6 +484,8 @@ private struct ComposeView: View {
     /// With `solo` this is the pet's own name: the panel is just a sticker grid for it to act out.
     let partnerName: String
     let solo: Bool
+    /// Answering TA's bubble: just the sticker grid (no weather, no text box, no gear).
+    var replying = false
     let statusNote: String?
     let focusNote: String?
     /// v0.11.2: the partner's app version when known (shown tiny next to mine).
@@ -506,6 +519,7 @@ private struct ComposeView: View {
     @State var text: String
     @State private var pinned = false
     @FocusState private var focused: Bool
+    @FocusState private var searchFocused: Bool
     /// 记录's chat field has the keyboard / had it when another person was picked on the switcher (the new pane's
     /// field takes it back).
     @State private var chatFocused = false
@@ -524,6 +538,7 @@ private struct ComposeView: View {
         switch currentTab {
         case .settings: "⚙️ 设置"
         case .tools: "🧰 小工具"
+        case _ where replying: "回\(partnerName)一个表情"
         case _ where solo: "让\(partnerName)演一个"
         case .compose: "给\(partnerName)传话"
         case .history: ComposeLayout.historyTitle(name: history.viewedName)
@@ -626,7 +641,9 @@ private struct ComposeView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Self.accent.opacity(0.2), lineWidth: 1))
         .padding(14)
         .environment(\.colorScheme, .light)
-        .onAppear { if currentTab == .compose { focused = true } }
+        .onAppear {
+            if replying { searchFocused = true } else if currentTab == .compose { focused = true }
+        }
         .onExitCommand {   // Esc: clear 「搜表情」 first, then close; never on 设置 (it may be ending a shortcut recording)
             guard ComposeLayout.closesOnEsc(onSettings: onSettings) else { return }
             if search.escape() { onRefit() } else { onClose() }
@@ -698,8 +715,8 @@ private struct ComposeView: View {
 
     @ViewBuilder
     private var composeBody: some View {
-        weatherLine
-        if solo {
+        if !replying { weatherLine }
+        if solo || replying {
             if !stickers.isEmpty { stickerGrid }
         } else {
             fullComposeBody
@@ -831,13 +848,15 @@ private struct ComposeView: View {
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(Self.accent.opacity(0.85))
                     .help("在 设置 →「表情」里挑 8 个最爱，也可以右键表情放进来")
-                Button(action: onOpenStickerSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Self.accent.opacity(0.85))
+                if !replying {
+                    Button(action: onOpenStickerSettings) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Self.accent.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    .help("调快捷栏：设置 →「表情」")
                 }
-                .buttonStyle(.plain)
-                .help("调快捷栏：设置 →「表情」")
                 Spacer(minLength: 0)
                 if let toast = prefs.toast {
                     Text(toast)
@@ -884,6 +903,7 @@ private struct ComposeView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Self.accent.opacity(0.8))
             TextField("搜表情：名字或拼音，如 bb", text: $search.query)
+                .focused($searchFocused)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, design: .rounded))
                 .onSubmit {

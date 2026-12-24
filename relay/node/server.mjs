@@ -29,7 +29,7 @@ import { readFileSync } from "node:fs";
 import {
   StatsCollector, StatsStore, sealBatch, socketBatch, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, FLUSH_MS,
 } from "../core/stats.js";
-import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../core/feedback.js";
+import { FeedbackStore, feedbackRoute, publicFeedback, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../core/feedback.js";
 import { PushSender, vapidFromEnv } from "../core/push.js";
 
 export function sqliteAdapter(file = ":memory:") {
@@ -172,7 +172,7 @@ export async function startRelay({
     return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
-  /** §38 「意见反馈」: POST (anyone, rate-limited), GET / DELETE (bearer token); otherwise the ordinary 404. */
+  /** §38 / §51 「意见反馈」: the public POSTs (rate-limited), everything else with the bearer token; otherwise the ordinary 404. */
   async function feedbackAnswer(request, url, ip) {
     const id = feedbackRoute(url.pathname);
     const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), {
@@ -180,15 +180,15 @@ export async function startRelay({
     });
     const notFound = () => reply(404, { error: "Not found" }, { "Access-Control-Allow-Origin": "*" });
     if (!stats) return notFound();
-    if (request.method === "POST" && id === "") {
-      if (Number(request.headers.get("content-length") ?? 0) > FEEDBACK_LIMITS.maxBody) return reply(413, { error: "too large" }, FEEDBACK_CORS);
-      const a = await stats.feedback.submit(await request.text(), { sender: ip && ip !== "?" ? await prehash("ip", ip) : null });
-      return reply(a.status, a.body, { ...FEEDBACK_CORS, ...a.headers });
-    }
-    if (!(await tokenMatches(bearer(request.headers.get("authorization")), statsToken))) return notFound();
-    if (request.method === "GET" && id === "") { const a = stats.feedback.list(url.searchParams); return reply(a.status, a.body); }
-    if (request.method === "DELETE" && id) { const a = stats.feedback.remove(id); return reply(a.status, a.body); }
-    return notFound();
+    const open = publicFeedback(request.method, id);
+    if (!open && !(await tokenMatches(bearer(request.headers.get("authorization")), statsToken))) return notFound();
+    const cors = open ? FEEDBACK_CORS : {};
+    if (Number(request.headers.get("content-length") ?? 0) > FEEDBACK_LIMITS.maxBody) return reply(413, { error: "too large" }, cors);
+    const a = await stats.feedback.handle(request.method, id, {
+      body: request.method === "POST" ? await request.text() : "", params: url.searchParams,
+      sender: open && ip && ip !== "?" ? await prehash("ip", ip) : null,
+    });
+    return a ? reply(a.status, a.body, { ...cors, ...a.headers }) : notFound();
   }
 
   server.on("upgrade", (req, sock, head) => {

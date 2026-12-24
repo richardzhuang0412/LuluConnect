@@ -86,7 +86,7 @@ test("help: no real database host, pair code or e-mail (same checks as the Windo
 });
 
 test("help: every section the app and the docs point at exists", () => {
-  for (const id of ["firebase", "firebase-code", "firebase-group", "faq", "install", "relay", "relay-full", "update", "uninstall", "windows-blocked", "android-online", "solo"]) {
+  for (const id of ["firebase", "firebase-code", "firebase-group", "faq", "install", "relay", "relay-full", "update", "uninstall", "windows-blocked", "android-online", "solo", "too-old"]) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.match(html, new RegExp(`id="${id}"`), `#${id}`);

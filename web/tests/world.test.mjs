@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCatalog } from "../js/ui/world/catalog.js";
-import { BubbleQueue, wantsAck } from "../js/ui/world/bubbles.js";
+import { BubbleQueue, wantsAck, createBubbles } from "../js/ui/world/bubbles.js";
 import { createTimers } from "../js/ui/world/timers.js";
 import { createSound, toneFor, TONES, ALWAYS_EVENTS } from "../js/ui/world/sound.js";
 import { sceneLook } from "../js/ui/world/think.js";
@@ -148,6 +148,20 @@ test("bubble queue: my own reminders (urgent) go before TA's bubbles, which come
   assert.equal(q.current.id, "ta1");
   const e = new BubbleQueue();
   assert.equal(e.preempt({ id: "eye", urgent: true }), true);
+});
+
+test("bubbles: a replacement of the bubble on screen reports onShown (its once-only key is saved); a waiting one later", () => {
+  // suspended: nothing is drawn, so no DOM is needed; the queue and the callbacks behave as on screen
+  const bubbles = createBubbles({ suspended: true, timers: { cancel() {}, after: () => 0 } }, {});
+  const seen = [];
+  const item = (tag, name) => ({ tag, onShown: () => seen.push(name) });
+  bubbles.enqueue(item("a", "a1"));
+  bubbles.enqueue(item("b", "b1"));
+  assert.equal(bubbles.replace(item("a", "a2")), true);
+  assert.equal(bubbles.replace(item("b", "b2")), true);
+  assert.deepEqual(seen, ["a1", "a2"], "b2 still waits");
+  bubbles.dismiss();
+  assert.deepEqual(seen, ["a1", "a2", "b2"]);
 });
 
 function fakeWin() {

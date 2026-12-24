@@ -183,6 +183,8 @@ actor RoomSocket {
     private var pending: [Int: CheckedContinuation<RelaySocketFrames.ServerFrame, Error>] = [:]
     private var subs: [Int: Sub] = [:]
     private var lastHeard = Date()
+    /// When a frame last went out: the relay takes a socket it has not heard from for dead when its room is full.
+    private var lastSent = Date()
     private var lastUsed = Date()
     private var pingSentAt: Date?
 
@@ -246,7 +248,8 @@ actor RoomSocket {
             }
             return id
         } catch {
-            subs.removeValue(forKey: id)
+            // An ack that came too late: the relay has the subscription, so give it back (no-op when already gone).
+            unsubscribe(id)
             throw error
         }
     }
@@ -255,6 +258,7 @@ actor RoomSocket {
         guard subs.removeValue(forKey: id) != nil, let task, openedAt != nil else { return }
         lastUsed = Date()
         if let f = try? RelaySocketFrames.frame(op: "unsub", id: takeId(), sub: id) {
+            lastSent = Date()
             task.send(.string(String(decoding: f, as: UTF8.self))) { _ in }
         }
     }
@@ -308,6 +312,7 @@ actor RoomSocket {
             delegate = d
             openedAt = Date()
             lastHeard = Date()
+            lastSent = Date()
             lastUsed = Date()
             pingSentAt = nil
             pool.opened(server: server)
@@ -350,6 +355,7 @@ actor RoomSocket {
         let gen = generation
         return try await withCheckedThrowingContinuation { (c: CheckedContinuation<RelaySocketFrames.ServerFrame, Error>) in
             pending[id] = c
+            lastSent = Date()
             task.send(.string(String(decoding: frame, as: UTF8.self))) { error in
                 guard let error else { return }
                 // The frame did not go out: the socket is closed or closing. A relay that refuses a room accepts the
@@ -454,22 +460,14 @@ actor RoomSocket {
                 died(gen, error: URLError(.timedOut))
                 return false
             }
-        } else if now.timeIntervalSince(lastHeard) >= RelaySocketFrames.pingAfterSilence {
-            // A protocol ping: answered by the relay's runtime, never wakes (or bills) the Durable Object.
+        } else if now.timeIntervalSince(min(lastHeard, lastSent)) >= RelaySocketFrames.pingAfterSilence {
+            // The app-level ping, not a protocol ping: the relay's runtime answers it without waking (or billing) the
+            // Durable Object AND records when, so a socket that only listens is not taken for dead.
             pingSentAt = now
-            task.sendPing { [weak self] error in
-                guard error == nil, let self else { return }
-                Task { await self.pong(gen) }
-            }
+            lastSent = now
+            task.send(.string(RelaySocketFrames.ping)) { _ in }
         }
         return true
-    }
-
-    private func pong(_ gen: Int) {
-        guard gen == generation else { return }
-        lastHeard = Date()
-        pingSentAt = nil
-        keepAlives(lastHeard)
     }
 
     /// The socket `t` (generation `gen`) failed to send or receive: it is closed or closing. Waits for its close code
@@ -490,6 +488,9 @@ actor RoomSocket {
         guard gen == generation, task != nil else { return }
         let lived = openedAt.map { Date().timeIntervalSince($0) } ?? 0
         let close = delegate?.close ?? task.flatMap { $0.closeCode.rawValue != 0 ? ($0.closeCode.rawValue, $0.closeReason.map { String(decoding: $0, as: UTF8.self) }) : nil }
+        // A request that timed out gets here with the task still open: left alone it stays connected, and its
+        // subscriptions keep counting against the room's stream cap. A no-op for a task that is already closed.
+        task?.cancel(with: .goingAway, reason: nil)
         task = nil
         delegate = nil
         openedAt = nil

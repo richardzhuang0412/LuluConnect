@@ -224,6 +224,78 @@
         {"gif": "costume_lumei_sunhat_idle_01", "breathe": {"frame": 0, "period": 3.2, "depth": 0.015}}
       ]
     },
+    "whitesweater": {
+      "label": "白毛衣白花帽",
+      "since": "0.37",
+      "idle": {"gif": "costume_lumei_whitesweater_idle_01", "speed": 0.6},
+      "quiet": {"gif": "costume_lumei_whitesweater_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_whitesweater_happy_01", "speed": 0.8},
+      "happy": {"gif": "costume_lumei_whitesweater_happy_01", "speed": 0.9},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_whitesweater_idle_01", "speed": 0.6}
+      ]
+    },
+    "bunnyhood": {
+      "label": "白兔兜帽粉蓝裙",
+      "since": "0.37",
+      "idle": {"gif": "costume_lumei_bunnyhood_idle_01", "speed": 0.6},
+      "quiet": {"gif": "costume_lumei_bunnyhood_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_bunnyhood_happy_01", "speed": 0.8},
+      "happy": {"gif": "costume_lumei_bunnyhood_happy_01", "speed": 0.9},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_bunnyhood_idle_01", "speed": 0.6}
+      ]
+    },
+    "furcoat": {
+      "label": "粉毛领大衣",
+      "since": "0.37",
+      "idle": {"gif": "costume_lumei_furcoat_idle_01", "speed": 0.6},
+      "quiet": {"gif": "costume_lumei_furcoat_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_furcoat_idle_01", "speed": 0.8},
+      "happy": {"gif": "costume_lumei_furcoat_idle_01", "speed": 0.9},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_furcoat_idle_01", "speed": 0.6}
+      ]
+    },
+    "dino": {
+      "label": "粉色小恐龙",
+      "since": "0.37",
+      "idle": {"gif": "costume_lumei_dino_idle_01", "speed": 0.6},
+      "quiet": {"gif": "costume_lumei_dino_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_dino_idle_01", "speed": 0.8},
+      "happy": {"gif": "costume_lumei_dino_idle_01", "speed": 0.9},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_dino_idle_01", "speed": 0.6}
+      ]
+    },
+    "queen": {
+      "label": "纸牌女王裙",
+      "since": "0.37",
+      "idle": {"gif": "costume_lumei_queen_idle_01", "speed": 0.6},
+      "quiet": {"gif": "costume_lumei_queen_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_queen_idle_01", "speed": 0.8},
+      "happy": {"gif": "costume_lumei_queen_idle_01", "speed": 0.9},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_queen_idle_01", "speed": 0.6}
+      ]
+    },
+    "wedding": {
+      "label": "婚纱",
+      "since": "0.37",
+      "idle": {"gif": "costume_lumei_wedding_idle_01", "speed": 0.6},
+      "quiet": {"gif": "costume_lumei_wedding_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_wedding_idle_01", "speed": 0.8},
+      "happy": {"gif": "costume_lumei_wedding_idle_01", "speed": 0.9},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_wedding_idle_01", "speed": 0.6}
+      ]
+    },
     "weather": {
       "rain": [{"gif": "wx_LR02", "scale": 0.85}, {"gif": "wx_LR04", "scale": 1.15}],
       "hot": [{"gif": "lumei_icecream_01", "scale": 0.8}],

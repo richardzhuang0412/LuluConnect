@@ -61,8 +61,8 @@ test("platform from the bridge; version; what the privacy line says", () => {
   for (const p of ["linux", "android", "ios"]) assert.equal(F.feedbackPlatform({ isDesktop: true, platform: p }), p);
   assert.equal(F.feedbackVersion("0.28.1"), "0.28.1");
   assert.equal(F.feedbackVersion(""), "0.0.0");
-  assert.equal(F.sentAlongLine("windows", "0.29.0"), "会一起发送：平台和版本（Windows 0.29.0）。不会发送聊天记录、配对码或其他任何内容。");
-  assert.equal(F.sentAlongLine("web", "0.29.0"), "会一起发送：平台和版本（网页版 0.29.0）。不会发送聊天记录、配对码或其他任何内容。");
+  assert.equal(F.sentAlongLine("windows", "0.29.0"), "会一起发送：平台和版本（Windows 0.29.0），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。");
+  assert.equal(F.sentAlongLine("web", "0.29.0"), "会一起发送：平台和版本（网页版 0.29.0），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。");
 });
 
 test("answers: 201 → sent, 429 → tooMany, 413 → tooLarge, others → error; messages in plain words", () => {
@@ -119,7 +119,7 @@ test("form: draft kept on every edit (and restored), errors keep the text, succe
   form.setContact("小红书：噜噜粉");
   assert.deepEqual(storage.get(F.DRAFT_KEY), { category: "idea", text: "想要噜噜会打哈欠", contact: "小红书：噜噜粉" });
   assert.equal(form.state().count, 8);
-  assert.equal(form.state().sentAlong, "会一起发送：平台和版本（网页版 0.29.0）。不会发送聊天记录、配对码或其他任何内容。");
+  assert.equal(form.state().sentAlong, "会一起发送：平台和版本（网页版 0.29.0），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。");
 
   // a new form (sheet closed and opened again, or the page reloaded) starts from the draft
   const again = F.createFeedbackForm({ storage, platform: "web", version: "0.29.0", send });

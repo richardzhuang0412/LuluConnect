@@ -8,7 +8,7 @@ driven through the hidden `--pair-control` hooks. The announcement is injected w
 Profiles tmp-co-a (Ann, my version 0.33.1), tmp-co-b (Bo, Ann's partner, publishes app 0.25.1 via --fake-app-version).
   1 before the day: Ann's menu line is red text 「TA 的噜噜版本太旧，M 月 D 日起将无法连接，叫 TA 更新吧 · 📣 叫 TA 升级」, one notice
     beside the pet (log `cutoff: a partner on v0.25.1`), none again on the next presence read
-  2 after the day (--fake-now): 「TA 的噜噜版本太旧，已被停用，叫 TA 更新」
+  2 after the day (--fake-now), switch off: 「…随时会连不上…」; with `enforced`: 「TA 的噜噜版本太旧，已被停用，TA 更新后才能收到消息 · 点这里复制提醒给 TA」
   3 Bo himself (0.25.1) sees 「此版本已停用，请更新」 / 「当前版本即将停用：…」 for himself, whatever his partner
   4 no notice (Ann launched without one): no line, no notice; a self-hosted pair would never warn (unit-tested in LuluCoreTests)
 Never touches /Applications/LuluPet.app, com.lulupet.app or the default profile; every process, profile, plist and log is
@@ -149,6 +149,7 @@ try:
     time.sleep(4)
     ok(len([l for l in cutoff_lines(A) if "a partner on" in l]) == 1 and state(A).get("cutoffNotices") == 1, "1. no second notice on the next presence reads")
     ok(not any("Bo" in l or "self" in l for l in cutoff_lines(A)), "1. Ann never warns about herself")
+    ok("hook: notice-show" in log(A) and "hook: notice-close" not in log(A), "1. the notice is still up after 'connected'")
     # 3. Bo himself, 0.25.1 < 0.26.0
     own = f"当前版本即将停用：{md}起将无法连接，请尽快更新"
     ok(wait(lambda: state(B).get("versionLine") == own, timeout=20), f"3. Bo (0.25.1): his own red line, before the day ({state(B).get('versionLine')})")
@@ -156,15 +157,18 @@ try:
     # 2. after the day
     stop(A)
     ok(launch(A, "0.33.1", dict(NOTICE, cutoff="2026-12-29"), now="2026-12-30T04:00:00Z"), "Ann relaunched 'after the day'")
-    ok(wait(lambda: (state(A).get("versionLine") or "").startswith("TA 的噜噜版本太旧，已被停用，叫 TA 更新"), timeout=30), f"2. after the day: 「…已被停用，叫 TA 更新」 ({state(A).get('versionLine')})")
+    ok(wait(lambda: (state(A).get("versionLine") or "").startswith("TA 的噜噜版本太旧，随时会连不上，叫 TA 更新吧"), timeout=30), f"2. after the day, switch off: 「…随时会连不上…」 ({state(A).get('versionLine')})")
+    stop(A)
+    ok(launch(A, "0.33.1", dict(NOTICE, cutoff="2026-12-29", enforced=True), now="2026-12-30T04:00:00Z"), "Ann relaunched with the switch on")
+    ok(wait(lambda: state(A).get("versionLine") == "TA 的噜噜版本太旧，已被停用，TA 更新后才能收到消息 · 点这里复制提醒给 TA", timeout=30), f"2. switch on: 「…已被停用，TA 更新后才能收到消息」 ({state(A).get('versionLine')})")
     stop(B)
-    ok(launch(B, "0.25.1", dict(NOTICE, cutoff="2026-12-29"), now="2026-12-30T04:00:00Z"), "Bo relaunched 'after the day'")
+    ok(launch(B, "0.25.1", dict(NOTICE, cutoff="2026-12-29", enforced=True), now="2026-12-30T04:00:00Z"), "Bo relaunched with the switch on")
     ok(wait(lambda: state(B).get("versionLine") == "此版本已停用，请更新", timeout=20), f"3. Bo after the day: 「此版本已停用，请更新」 ({state(B).get('versionLine')})")
     # 5. the relay's marker (a ≤ 0.25 client wrote on TA's seat lately); it only speaks while TA's `app` is unknown: Bo reports "dev"
     stop(A); stop(B)
     ok(launch(B, "dev", dict(NOTICE, cutoff=soon)), "Bo relaunched with an unjudgeable version (dev)")
     ok(launch(A, "0.33.1", dict(NOTICE, cutoff=soon), old_seen=3600), "Ann relaunched with the relay's marker 1 h old")
-    ok(wait(lambda: state(A).get("versionLine") == want, timeout=40), f"5. marker within 3 days: the same red line, ping offered ({state(A).get('versionLine')})")
+    ok(wait(lambda: state(A).get("versionLine") == want.replace("版本太旧", "版本可能太旧"), timeout=40), f"5. marker within 3 days: the red line says 可能, ping offered ({state(A).get('versionLine')})")
     ok(wait(lambda: any("a partner on vold" in l for l in cutoff_lines(A)), timeout=10), "5. one notice for the marker")
     stop(A)
     ok(launch(A, "0.33.1", dict(NOTICE, cutoff=soon), old_seen=4 * 86400), "Ann relaunched with a 4-day-old marker")

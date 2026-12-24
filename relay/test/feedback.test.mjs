@@ -71,7 +71,7 @@ test("FeedbackStore: ≤ 5 per sender per hour, ≤ 500 a day, no IP stored, 180
   assert.equal(all.body.items.length, 500);
   const last = fb.list(new URLSearchParams(`since=${NOON + 3_600_000}`)).body.items;
   assert.equal(last.length, 1);
-  assert.deepEqual(Object.keys(last[0]).sort(), ["category", "contact", "country", "id", "platform", "text", "ts", "version"]);
+  assert.deepEqual(Object.keys(last[0]).sort(), ["canReply", "category", "contact", "country", "followups", "id", "platform", "replies", "text", "ts", "version"]);
   assert.deepEqual(fb.remove(last[0].id).body, { ok: true, deleted: 1 });
   assert.deepEqual(fb.remove(last[0].id).body, { ok: true, deleted: 0 });
   assert.equal(fb.remove("../x").status, 400);

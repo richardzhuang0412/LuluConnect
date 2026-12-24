@@ -53,7 +53,7 @@ INSTALLED="/Applications/LuluPet.app"
 HISTORY="$HOME/Library/Application Support/LuluPet/default/history.jsonl"
 # Tracked files a release may leave uncommitted (they go into the release commit).
 source "$(dirname "$0")/release_versioned_names.sh"   # versioned_name / make_versioned_copies
-RELEASE_FILES=(VERSION assets/changelog.json Resources/changelog.json CHANGELOG.md README.md docs/features.md docs/firebase-setup.md docs/DOCS_SYNC.md docs/demo)
+RELEASE_FILES=(VERSION assets/changelog.json Resources/changelog.json web/assets/manifest.json CHANGELOG.md README.md docs/features.md docs/firebase-setup.md docs/DOCS_SYNC.md docs/demo)
 
 TMP="$(mktemp -d -t lulupet-release)"
 trap 'rm -rf "$TMP"' EXIT
@@ -135,8 +135,16 @@ preflight() {
 }
 
 run_tests() {
-  step "测试 / swift run LuluCoreTests"
-  nice -n 10 swift run LuluCoreTests > "$TMP/tests.log" 2>&1 || { tail -30 "$TMP/tests.log" >&2; die "测试没通过 / tests failed"; }
+  # Independent suites, run at the same time; each has its own log and any failure stops the release.
+  step "测试 / swift run LuluCoreTests + 中转 npm test + 网页客户端连中转 test:clients"
+  local swift_pid relay_pid clients_pid bad=0
+  nice -n 10 swift run LuluCoreTests > "$TMP/tests.log" 2>&1 & swift_pid=$!
+  (cd relay && nice -n 10 npm test) > "$TMP/tests-relay.log" 2>&1 & relay_pid=$!
+  (cd relay && nice -n 10 npm run test:clients) > "$TMP/tests-clients.log" 2>&1 & clients_pid=$!
+  wait "$swift_pid" || { tail -30 "$TMP/tests.log" >&2; bad=1; }
+  wait "$relay_pid" || { echo "    ✗ npm test:" >&2; { grep -E "^(✖|not ok)" "$TMP/tests-relay.log" || tail -20 "$TMP/tests-relay.log"; } | head -20 >&2 || true; bad=1; }
+  wait "$clients_pid" || { echo "    ✗ test:clients:" >&2; { grep -E "^(✖|not ok)" "$TMP/tests-clients.log" || tail -20 "$TMP/tests-clients.log"; } | head -20 >&2 || true; bad=1; }
+  [[ $bad == 0 ]] || die "测试没通过 / tests failed"
   tail -3 "$TMP/tests.log" | sed 's/^/    /'
   ok "测试通过 / tests passed"
 }
@@ -345,6 +353,8 @@ for e in json.load(open("assets/changelog.json", encoding="utf-8")):
     if e["version"] == sys.argv[1]:
         # First line: the China-reachable download page (old clients' 「去下载」 opens this release page).
         print("**国内下载（带图文安装教程）：https://app.richzlulupet.com/download**\n")
+        # What a stopped old version (<= 0.25, docs/upgrade-compat.md §47) shows, in its own words, for people who land here from it.
+        print("桌宠显示「未连接：数据库规则拒绝访问」？说明版本太旧，已经停用（0.25 及更早的版本从 12 月 28 日起连不上）。打开上面的网址下载最新版，直接装上去就好，配对和聊天记录都会保留；也请 TA 更新一下。\n")
         print("\n".join("- " + it for it in e["items"]))
         # Install footer (first-time installers land on this page): keep in sync with .claude/skills/release/SKILL.md.
         print("\n---\n第一次安装？先把 LuluPet 拖进「应用程序」，再按 "

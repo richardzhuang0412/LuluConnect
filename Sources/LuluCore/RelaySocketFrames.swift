@@ -140,7 +140,9 @@ public enum RelaySocketFrames {
         return (n >= 2 ? .blocked : .retryLater, n)
     }
 
-    /// Liveness: a protocol ping only after this long without hearing anything (acks, events, pongs)…
+    /// The relay runtime's auto-response matches these bytes exactly (relay/core/socket.js PING).
+    public static let ping = #"{"op":"ping"}"#
+    /// Liveness: a ping only after this long without hearing anything (acks, events, pongs) or without sending…
     public static let pingAfterSilence: TimeInterval = 60
     /// …and the socket is dead when no pong came within this.
     public static let pongTimeout: TimeInterval = 15

@@ -2,7 +2,7 @@
 // a fetch-based EventSource (Node has none without a flag), a fetch wrapper for fault injection, waitFor.
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -23,14 +23,22 @@ export function freePort() {
  * Starts the fake; resolves {url, port, stop(), restart()} once it listens.
  * `LULU_BACKEND=relay` runs the same suites against the 噜噜中转 prototype (relay/node/server.mjs --mode compat)
  * instead of tools/fake_firebase.py (`--cors` is implied there; `--reject` is passed on).
+ * It runs without the per-address limit on new pairs (20 / hour): every test makes its own pair from 127.0.0.1.
+ * Like the hosted Worker, which has no such limit either; relay/test/rules.test.mjs tests the limit itself.
  */
-const RELAY = path.join(ROOT, "relay/node/server.mjs");
+const RELAY = pathToFileURL(path.join(ROOT, "relay/node/server.mjs")).href;
+const relayScript = (port, reject) => `
+  import { startRelay } from ${JSON.stringify(RELAY)};
+  const { url } = await startRelay({
+    port: ${port}, mode: "compat", anyId: true, reject: ${reject}, limits: { newPairsPerHourPerIp: 1_000_000 },
+  });
+  console.log("lulupet relay on " + url);`;
 export async function startFake({ port, args = ["--cors"] } = {}) {
   port ??= await freePort();
   const relay = process.env.LULU_BACKEND === "relay";
   const [cmd, argv, ready] = relay
-    ? ["node", ["--disable-warning=ExperimentalWarning", RELAY, "--port", String(port), "--mode", "compat", "--any-id",
-      ...args.filter((a) => a === "--reject")], "lulupet relay on"]
+    ? ["node", ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", relayScript(port, args.includes("--reject"))],
+      "lulupet relay on"]
     : ["python3", [FAKE, "--port", String(port), ...args], "fake firebase on"];
   let proc;
   const launch = () => new Promise((resolve, reject) => {
@@ -64,7 +72,7 @@ export async function startRelay(dir) {
   const db = path.join(dir, "relay.sqlite");
   let proc;
   const launch = () => new Promise((resolve, reject) => {
-    proc = spawn("node", ["--disable-warning=ExperimentalWarning", RELAY, "--port", String(port), "--mode", "hosted", "--db", db],
+    proc = spawn("node", ["--disable-warning=ExperimentalWarning", fileURLToPath(RELAY), "--port", String(port), "--mode", "hosted", "--db", db],
       { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     const timer = setTimeout(() => reject(new Error("relay did not start: " + out)), 5000);

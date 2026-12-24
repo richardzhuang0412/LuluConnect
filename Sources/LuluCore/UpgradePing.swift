@@ -14,9 +14,10 @@ public enum UpgradePing {
     }
 
     /// The ping message; nil when `version` is not a parseable version (nothing is sent then).
-    public static func message(from: Role, version: String?, ts: Int64 = nowMs()) -> Message? {
+    /// `words` replaces the usual sentence for a partner on a version being stopped (CutoffNotice.oldPartnerText).
+    public static func message(from: Role, version: String?, words: String? = nil, ts: Int64 = nowMs()) -> Message? {
         guard let v = AppVersion(version)?.description else { return nil }
-        return Message(from: from, kind: .text, text: text(version: v), ts: ts, extra: [field: .string(v)])
+        return Message(from: from, kind: .text, text: words ?? text(version: v), ts: ts, extra: [field: .string(v)])
     }
 
     /// Already pinged for my current version (`upgradePingSent` = the version I last pinged from).

@@ -10,6 +10,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   messagesPerMin: 60,       // message children written (a PATCH of deletions counts once)
   messageBurst: 60,
   maxStreams: 20,           // concurrent SSE streams of one pair (2 per hosted device: messages + presence; ≈ 4 devices per seat + slack)
+  staleStreamMs: 3 * 60_000,  // at the cap only: a socket silent this long is taken for dead and dropped (relay.makeRoom)
   newPairsPerHourPerIp: 20, // pairs created (first write) from one client address (Node server only)
   maxPairBytes: 10 * 1024 * 1024,
   maxMessages: 20_000,

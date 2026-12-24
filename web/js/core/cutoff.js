@@ -27,16 +27,48 @@ export function parseNotice(raw) {
   return { min, cutoff: o.cutoff, cutoffMs, enforced: o.enforced === true, month, day };
 }
 
-/** "soon" before the day (and while the relay's switch is off), "over" from the day on or once the switch is on. */
-export const phaseOf = (notice, now) => (notice.enforced || now >= notice.cutoffMs ? "over" : "soon");
+/**
+ * "over" = the relay's switch is on (it refuses old clients now). The day alone stops nobody: with the switch still off
+ * it is "due" from the day on (could happen any moment), "soon" before it.
+ */
+export const phaseOf = (notice, now) => (notice.enforced ? "over" : now >= notice.cutoffMs ? "due" : "soon");
+
+/** From a day before the announced day until the switch is seen on, a client with an old partner re-reads the notice. */
+export const shouldFreshen = (notice, now) => !!notice && !notice.enforced && now >= notice.cutoffMs - 86_400_000;
 const dayText = (n) => `${n.month} 月 ${n.day} 日`;
+
+/** The China-reachable download page, written without a scheme so it stays one short line in an old app's bubble. */
+export const DOWNLOAD_ADDRESS = "app.richzlulupet.com/download";
+
+/**
+ * The words for a partner on a stopped version: the chat message of 「叫 TA 升级」, or the sentence to copy and send
+ * another way. A ≤ 0.25 app shows it as plain text, its web bubble at most 5 lines: keep it short, the address on a
+ * line of its own, high up. `sure` = TA's version is known to be old (false: only the relay's marker says so).
+ */
+export function oldPartnerText(notice, phase, sure = true) {
+  const first = phase === "soon" ? `你的噜噜太旧啦，${dayText(notice)}起连不上～` : phase === "due" ? "你的噜噜太旧啦，随时会连不上～"
+    : sure ? "你的噜噜太旧啦，现在连不上了～" : "你的噜噜要是还是旧版，记得更新哦～";
+  return `${first}\n${DOWNLOAD_ADDRESS}\n浏览器打开更新，配对记录都在`;
+}
+
+/**
+ * The red line about a partner (`w` = "TA " or the pair's name). A message to a stopped partner is kept and arrives once
+ * they update, so it never says that nothing reaches them.
+ */
+function partnerLine(w, notice, phase, sure) {
+  const old = sure ? "版本太旧" : "版本可能太旧";   // only the relay's marker: TA may have updated to a version that reports none
+  if (phase === "soon") return `${w}的噜噜${old}，${dayText(notice)}起将无法连接，叫 TA 更新吧`;
+  if (phase === "due") return `${w}的噜噜${old}，随时会连不上，叫 TA 更新吧`;
+  return sure ? `${w}的噜噜版本太旧，已被停用，TA 更新后才能收到消息` : `${w}可能还在用已停用的旧版噜噜，那样的话更新后才能收到消息`;
+}
 
 /** My own version is below the announced minimum → {phase, line}; else null (unknown / dev builds never warn). */
 export function selfWarning(mine, notice, now) {
   const v = parseAppVersion(mine);
   if (!v || !notice || compareVersions(v, notice.min) >= 0) return null;
   const phase = phaseOf(notice, now);
-  return { phase, line: phase === "over" ? "此版本已停用，请更新" : `当前版本即将停用：${dayText(notice)}起将无法连接，请尽快更新` };
+  const when = phase === "due" ? "随时会无法连接" : `${dayText(notice)}起将无法连接`;
+  return { phase, line: phase === "over" ? "此版本已停用，请更新" : `当前版本即将停用：${when}，请尽快更新` };
 }
 
 /**
@@ -48,10 +80,7 @@ export function partnerWarning(app, notice, now, who = "TA") {
   const v = parseAppVersion(app);
   if (!v || !notice || compareVersions(v, notice.min) >= 0) return null;
   const phase = phaseOf(notice, now), w = who === "TA" ? "TA " : who;   // 「TA 的」 (a space after the Latin letters)
-  return {
-    phase, version: v.join("."),
-    line: phase === "over" ? `${w}的噜噜版本太旧，已被停用，叫 TA 更新` : `${w}的噜噜版本太旧，${dayText(notice)}起将无法连接，叫 TA 更新吧`,
-  };
+  return { phase, version: v.join("."), line: partnerLine(w, notice, phase, true) };
 }
 
 /** A ≤ 0.25 client seen on TA's seat within this long counts as "TA's version is too old" (the relay's marker, relay/core/cutoff.js). */
@@ -70,8 +99,7 @@ export const OLD_POLL_MS = 30 * 60_000;
 export function oldSeenWarning(seenAt, notice, now, who = "TA") {
   if (!notice || !Number.isFinite(seenAt) || now - seenAt > OLD_SEEN_WINDOW_MS || seenAt - now > 3_600_000) return null;
   const phase = phaseOf(notice, now), w = who === "TA" ? "TA " : who;
-  return { phase, version: null,
-    line: phase === "over" ? `${w}的噜噜版本太旧，已被停用，叫 TA 更新` : `${w}的噜噜版本太旧，${dayText(notice)}起将无法连接，叫 TA 更新吧` };
+  return { phase, version: null, line: partnerLine(w, notice, phase, false) };
 }
 
 /** The other seat of a pair. */

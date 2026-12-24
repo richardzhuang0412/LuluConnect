@@ -59,10 +59,13 @@ export const pingText = (version) => `我升级到 v${version} 啦，你也更�
 /** The notice beside the pet / the 极简 card. */
 export const noticeLine = (name, version) => `${name}还在用 v${version}，叫 TA 升级一下吧～`;
 
-/** {text, extra: {upgradeTo}} for my version, or null when my version is unknown (nothing is sent then). */
-export function pingPartial(mine) {
+/**
+ * {text, extra: {upgradeTo}} for my version, or null when my version is unknown (nothing is sent then). `words` replaces
+ * the usual sentence for a partner on a version being stopped (core/cutoff.js oldPartnerText); the wire form is the same.
+ */
+export function pingPartial(mine, words = null) {
   const m = parseAppVersion(mine);
   if (!m) return null;
   const v = text(m);
-  return { kind: "text", text: pingText(v), extra: { [PING_FIELD]: v } };
+  return { kind: "text", text: words ?? pingText(v), extra: { [PING_FIELD]: v } };
 }

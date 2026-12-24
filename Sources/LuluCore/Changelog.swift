@@ -95,7 +95,7 @@ public enum SetupTodos {
     /// reminders, partnerUpgrade. `paired` = couple / friend mode (solo never has partnerUpgrade);
     /// `partnerOlder` = the partner's version is known and older than mine (unknown → false).
     public static func compute(hasCity: Bool, waterOn: Bool, standOn: Bool, paired: Bool,
-                               partnerOlder: Bool, dismissed: Set<String>) -> [SetupTodo] {
+                               partnerOlder: Bool, partnerCutoff: CutoffNotice.Warning? = nil, dismissed: Set<String>) -> [SetupTodo] {
         var out: [SetupTodo] = []
         if !hasCity {
             out.append(SetupTodo(id: cityID, title: "设置我的城市", detail: "设了城市，宠物就能告诉你天气，TA 也能看到你那边的天气",
@@ -106,7 +106,14 @@ public enum SetupTodos {
                                  button: "去设置", action: .openToolsTab))
         }
         if paired && partnerOlder {
-            out.append(SetupTodo(id: partnerUpgradeID, title: "TA 的版本比你旧", detail: "让 TA 也升级，就能一起用上新功能",
+            // `partnerCutoff` = the stop applies to TA: the row says so (the red line before and on the day), as the web's does
+            let stop = partnerCutoff.map { w in
+                if w.phase == .over, let v = w.version { return "TA 还在用 v\(v)，已被停用，TA 更新后才能收到消息。复制提醒，用微信等发给 TA" }
+                return w.line
+            }
+            let maybe = partnerCutoff != nil && partnerCutoff?.version == nil
+            out.append(SetupTodo(id: partnerUpgradeID, title: maybe ? "TA 的版本可能比你旧" : "TA 的版本比你旧",
+                                 detail: stop ?? "让 TA 也升级，就能一起用上新功能",
                                  button: "怎么升级", action: .howToUpgradePartner))
         }
         return out.filter { !dismissed.contains($0.id) }

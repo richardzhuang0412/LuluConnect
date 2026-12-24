@@ -12,6 +12,8 @@ import { loadManifest, stickerById, outfitOf, getManifest } from "./ui/assets.js
 import { describe } from "./ui/describe.js";
 import { createCompose } from "./ui/compose.js";
 import { pickRecipient, sheetHost } from "./ui/recipient-picker.js";
+import { pickSticker, replySheet } from "./ui/sticker-pick.js";
+import { PAIR_GONE, replyParts, replyPreview } from "./core/reply.js";
 import { createWeatherCard, snapshotFor } from "./ui/weather-card.js";
 import { createAwayCard } from "./ui/away-card.js";
 import { createSetup, noteHostedPartner, watchBlindSeat, deleteRelayData } from "./ui/setup.js";
@@ -36,7 +38,7 @@ import { createSettingsTab, versionLine } from "./ui/settings-tab.js";
 import { widgetSnapshot, weatherLine } from "./ui/native-snapshot.js";
 import { createGroupFeature } from "./ui/lounge/group-feature.js";
 import { openMenu, closeMenu, menuOpen } from "./ui/menu.js";
-import { openFeedback } from "./ui/feedback.js";
+import { openFeedback, startFeedbackReplies } from "./ui/feedback.js";
 import { openSheet, closeSheet, openTodos, openChangelog, setupTodos, whatsNew, isStandalone, setSheetDoc, canInstall, onInstallable, promptInstall, installHow } from "./ui/sheets.js";
 import { createBackdrop } from "./ui/backdrop.js";
 import { createPetMode, layoutFor } from "./ui/petmode.js";
@@ -343,6 +345,12 @@ async function run(config, booted) {
       return { allowsIntimate: intimate(), autoIntimate: autoIntimate(), allowsCoupleClips: p.character !== myCharacter(), partnerCharacter: p.character, partnerOutfit: p.outfit };
     },
     onReply: (msg, answer) => reply(msg, answer),
+    onQuickReply: can.channel ? (msg, r) => quickReply(msg, r) : null,
+    onPickSticker: (msg) => pickReplySticker(msg),
+    onUnpickSticker: () => replyPick?.close(),
+    // Android 悬浮的噜噜 cannot take the keyboard (PetOverlay.kt FLAG_NOT_FOCUSABLE): 「回复」 asks in the panel window.
+    replyInSheet: () => window.luluDesktop?.platform === "android" && !!petMode,
+    onReplySheet: (msg, draft, onDraft) => askReply(msg, draft, onDraft),
     onRead: (m) => markRead(m),
     // 「看看」 on a card: the history of the pair its messages came through (mixed / unknown → the current pair's)
     onCompose: (t, o = {}) => {
@@ -716,20 +724,29 @@ async function run(config, booted) {
     el: $("#cutoff-banner"), store, fetchFn: (...a) => fetch(...a), base: () => hostedRelayURL(), list: () => allPairs(),
     mine: () => (window.luluDesktop?.isDesktop && window.luluDesktop.version) || version,
     update: () => (window.luluDesktop?.isDesktop ? window.luluDesktop.installUpdate?.() : location.reload()),
+    changed: () => syncUpgradeTodo(),
   });
   const upgrade = createUpgradeNudge({
     mine: () => version,
-    show: ({ pair, line, onShown }) => world.bubble({ header: pair.name(), line, tag: "upgrade-" + pair.id, sound: null, onShown,
-      buttons: [{ title: PING_BUTTON, primary: true }, { title: "知道啦" }] }),
+    show: ({ pair, line, button = PING_BUTTON, onShown }) => world.bubble({ header: pair.name(), line, tag: "upgrade-" + pair.id, sound: null, onShown,
+      buttons: [{ title: button, primary: true }, { title: "知道啦" }] }),
     send: (partial, pair) => send(partial, pair),
     quiet: () => !worldVisible() || dnd.isOn() || pomodoro.focusing(),
     toast, cutoff: cutoff.source,
   });
   cutoff.attach(upgrade);
   let upgradeTodoKey = "null";
+  /** 待设置's 「TA 的版本比你旧」 follows the current pair (presence reads, the notice, the minute re-check). */
+  function syncUpgradeTodo() {
+    const pair = cur(), k = pair ? JSON.stringify(upgrade.status(pair)) : "null";
+    if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
+  }
   function upgradeTodo(pair) {
     const s = pair && !solo ? upgrade.status(pair) : null;
-    return s && { ...s, ping: () => { upgrade.ping(pair); countTodos(); } };
+    return s && { ...s, ping: () => {
+      if (s.cutoff) upgrade.press(pair, s.state === "copy" ? "copy" : "ping"); else upgrade.ping(pair);
+      countTodos();
+    } };
   }
 
   // ---- 发给谁？ (multi-pair phase 2): every explicit send (传话, stickers, ❤️, 喝水 / 动动, 去找TA; the tray too) ----
@@ -813,6 +830,35 @@ async function run(config, booted) {
     };
   }
   const withCondition = (snap) => (snap ? { ...snap, condition: snap.condition ?? null } : null);
+
+  /** 「回复」 on TA's bubble: to the pair it came from (never 发给谁？, the current pair stays); a removed pair gets
+   * nothing, and I am told. Words and a sticker are two messages, words first. */
+  function quickReply(msg, r) {
+    const pair = pairOf(msg);
+    if (!pair) { toast(PAIR_GONE); return; }
+    const label = msg.kind === "sticker" ? stickerById(msg.stickerId)?.label : null;
+    for (const part of replyParts(r, msg.id, replyPreview(msg, label))) send(part, pair);
+  }
+  /** A sheet (`open` = pickSticker / replySheet) for answering `msg`, by that pair's 情侣 / 朋友 rules → its result. */
+  let replyPick = null;   // the open one, so the bubble's Esc / 发送 closes it
+  async function askAbout(msg, open, title, extra = {}) {
+    const pair = pairOf(msg);
+    if (!pair) { toast(PAIR_GONE); return null; }
+    const mine = modeOf(pair), theirs = lookOf(pair).mode;
+    const name = msg.via?.name || taName();
+    const unhost = petMode?.hostSheet();   // 桌宠模式: in the panel window, never over the pet
+    try {
+      const sheet = open({ title: title(name), partner: name, intimate: allowsIntimate(mine, theirs),
+        friend: prefersFriendActions(mine, theirs), doc: sheetHost(pip.doc(), document), ...extra });
+      replyPick = sheet;
+      return await sheet.done;
+    } finally { unhost?.(); }
+  }
+  /** 「表情」 in the reply row → {id, label} or null. */
+  const pickReplySticker = (msg) => askAbout(msg, pickSticker, (name) => `回${name}一个表情`);
+  /** 「回复」 where the bubble has no keyboard → {text, sticker} or null. */
+  const askReply = (msg, draft, onDraft) => askAbout(msg, replySheet, (name) => `回复${name}`,
+    { draft, onDraft, quote: replyPreview(msg, msg.kind === "sticker" ? stickerById(msg.stickerId)?.label : null) });
 
   /** TA's reminder answered: to the pair it came from (msg.via), whichever pair is current now. */
   function reply(msg, answer, late = false) {
@@ -1197,10 +1243,6 @@ async function run(config, booted) {
     st.online = !!online;
     upgrade.check(pair);   // TA's Mac older than mine → 「叫 TA 升级」 once per TA version
     cutoff.refresh();      // 停用旧版本: TA's version below the announced minimum → the red strip
-    if (pair === cur()) {   // 待设置's 「TA 的版本比你旧」 follows
-      const k = JSON.stringify(upgrade.status(pair));
-      if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
-    }
     const cameOnline = st.wasOnline === false && st.online;
     st.wasOnline = st.online;
     if (pair === cur()) {   // per pair: switching pairs never cheers
@@ -1410,6 +1452,12 @@ async function run(config, booted) {
   }
   const pendingAction = await notify.takePending();
   if (pendingAction) handleAction(pendingAction);
+  // §51: the author's replies to 意见反馈 (no requests unless one was sent from here)
+  startFeedbackReplies({
+    show: (b) => world.bubble({ ...b, sound: null }),
+    quiet: () => !worldVisible() || dnd.isOn() || pomodoro.focusing(),
+    open: (thread) => { showPanel("settings"); openFeedback({ version: () => version, thread }); },
+  });
   whatsNew(version, (seen) => {
     if (!petMode) return openChangelog(version, seen);
     // 桌宠模式: no room for a sheet here, and a new window needs a click — the pet says it instead

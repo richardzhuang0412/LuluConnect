@@ -34,7 +34,7 @@ import { socketRoute, admitSocket, refusal, newSocketState, onFrame, onSocketGon
 import {
   StatsStore, sealBatch, uaSample, sanitizeOrigin, describeRequest, recordRequest, clientOfRequest, tokenMatches, bearer, prehash, STATS_PATH, TZ_OFFSET_MS, dayOf,
 } from "../../core/stats.js";
-import { FeedbackStore, feedbackRoute, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../../core/feedback.js";
+import { FeedbackStore, feedbackRoute, publicFeedback, FEEDBACK_CORS, FEEDBACK_LIMITS } from "../../core/feedback.js";
 import { THROTTLE_MEMO_MS, throttle, collector, oldMarks, hotReads, appQuota } from "./isolate.js";
 import { PushSender, vapidFromEnv } from "../../core/push.js";
 import { PUSH_KEY_PATH } from "../../core/relay.js";
@@ -212,7 +212,7 @@ async function route(request, env, url, ctx, state = {}) {
       res = unavailable(e);
     }
     if (res.status === 101) return done(res);
-    return done(refuseSocket({ status: res.status, retryAfter: Number(res.headers.get("retry-after")) || null }), res.status);
+    return done(refuseSocket({ status: res.status, retryAfter: Number(res.headers.get("retry-after")) || null }), res.status, { throttle: res.headers.get(THROTTLE_HEADER) });
   }
   const room = `${m[1]}/${m[2]}`;
   const method = request.method.toUpperCase();
@@ -291,9 +291,9 @@ function markRoomOld(env, id, seat, ctx) {
 }
 
 /**
- * §38 「意见反馈」 (core/feedback.js): POST from any client (rate-limited in RelayStats by HMAC(daily salt, SHA-256(IP));
- * the IP itself never leaves this Worker), GET ?since=&limit= and DELETE /<id> with the stats token. Without
- * statistics configured, or without the token for GET / DELETE: the ordinary 404.
+ * §38 / §51 「意见反馈」 (core/feedback.js): the public POSTs (send, thread, followup) from any client, rate-limited in
+ * RelayStats by HMAC(daily salt, SHA-256(IP)) — the IP itself never leaves this Worker; everything else (list, show,
+ * reply, delete) with the stats token. Without statistics configured, or without the token: the ordinary 404.
  */
 async function feedbackEndpoint(request, env, url) {
   const id = feedbackRoute(url.pathname);
@@ -301,25 +301,27 @@ async function feedbackEndpoint(request, env, url) {
   const pass = async (res, extra = {}) => new Response(res.body, {
     status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra, ...pick(res.headers, ["retry-after"]) },
   });
+  const open = publicFeedback(request.method, id);
+  const cors = open ? { ...FEEDBACK_CORS } : {};
+  const tooBig = () => new Response('{"error":"too large"}', { status: 413, headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
   try {
-    if (request.method === "POST" && id === "") {
-      const cors = { ...FEEDBACK_CORS };
-      if (Number(request.headers.get("content-length") ?? 0) > FEEDBACK_LIMITS.maxBody) return new Response('{"error":"too large"}', { status: 413, headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
-      const body = await request.text();
-      if (new TextEncoder().encode(body).length > FEEDBACK_LIMITS.maxBody) return new Response('{"error":"too large"}', { status: 413, headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
-      const ip = request.headers.get("cf-connecting-ip");
-      const headers = { "content-type": "application/json" };
-      if (ip) headers["x-relay-sender"] = await prehash("ip", ip);
-      if (request.cf?.country) headers["x-relay-country"] = request.cf.country;
-      return pass(await statsStub(env).fetch("https://stats.internal/feedback", { method: "POST", headers, body }), cors);
+    if (!open && !(await tokenMatches(bearer(request.headers.get("authorization")), env.STATS_TOKEN))) return json(404, { error: "Not found" });
+    if (!["GET", "POST", "DELETE"].includes(request.method)) return json(404, { error: "Not found" });
+    const init = { method: request.method, headers: {} };
+    if (request.method === "POST") {
+      if (Number(request.headers.get("content-length") ?? 0) > FEEDBACK_LIMITS.maxBody) return tooBig();
+      init.body = await request.text();
+      if (new TextEncoder().encode(init.body).length > FEEDBACK_LIMITS.maxBody) return tooBig();
+      init.headers["content-type"] = "application/json";
+      const ip = open ? request.headers.get("cf-connecting-ip") : null;
+      if (ip) init.headers["x-relay-sender"] = await prehash("ip", ip);
+      if (open && request.cf?.country) init.headers["x-relay-country"] = request.cf.country;
     }
-    if (!(await tokenMatches(bearer(request.headers.get("authorization")), env.STATS_TOKEN))) return json(404, { error: "Not found" });
-    if (request.method === "GET" && id === "") return pass(await statsStub(env).fetch(`https://stats.internal/feedback${url.search}`));
-    if (request.method === "DELETE" && id) return pass(await statsStub(env).fetch(`https://stats.internal/feedback/${encodeURIComponent(id)}`, { method: "DELETE" }));
+    const path = id ? `/feedback/${id}` : "/feedback";
+    return pass(await statsStub(env).fetch(`https://stats.internal${path}${url.search}`, init), cors);
   } catch (e) {
     return unavailable(e);
   }
-  return json(404, { error: "Not found" });
 }
 const pick = (headers, names) => Object.fromEntries(names.filter((n) => headers.get(n)).map((n) => [n, headers.get(n)]));
 
@@ -457,7 +459,8 @@ export class PairRelay {
       return {
         segs: a.segs ?? [], q: a.q ?? null,
         send: (event, data) => { try { ws.send(JSON.stringify([event, data])); } catch { /* gone */ } },
-        close: () => { try { ws.close(1000, "pair deleted"); } catch { /* gone */ } },
+        at: a.at ?? 0,   // attachments from before this field count as the oldest
+        close: (reason = "pair deleted") => { try { ws.close(1000, reason); } catch { /* gone */ } },
       };
     });
   }
@@ -475,6 +478,8 @@ export class PairRelay {
       save: () => { try { ws.serializeAttachment(h.state); } catch { /* closed */ } },
       send: (text) => { try { ws.send(text); } catch { /* gone */ } },
       close: (code, reason) => { try { ws.close(code, reason); } catch { /* gone */ } },
+      // when the runtime last answered this socket's `{"op":"ping"}` (web clients; the Mac's protocol pings are not told)
+      pingAt: () => this.ctx.getWebSocketAutoResponseTimestamp?.(ws)?.getTime() ?? 0,
     } : null;
     this.handles.set(ws, h);
     return h;
@@ -503,7 +508,8 @@ export class PairRelay {
       const ok = admitSocket(this.relay, route);
       if (!ok.rid) {
         return new Response(JSON.stringify({ error: ok.error }), {
-          status: ok.status, headers: ok.retryAfter ? { "Retry-After": String(ok.retryAfter) } : {},
+          status: ok.status,
+        headers: { ...(ok.retryAfter ? { "Retry-After": String(ok.retryAfter) } : {}), ...(ok.scope ? { [THROTTLE_HEADER]: ok.scope } : {}) },
         });
       }
       const [client, server] = Object.values(new WebSocketPair());
@@ -520,7 +526,7 @@ export class PairRelay {
       if (s.error) return s.error;
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ segs: s.segs, q: s.q });
+      server.serializeAttachment({ segs: s.segs, q: s.q, at: Date.now() });
       server.send(JSON.stringify(["put", { path: "/", data: s.snapshot }]));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -604,21 +610,16 @@ export class RelayStats {
       if (r?.apps) return new Response(JSON.stringify(r.apps), { status: 200, headers: { "Content-Type": "application/json" } });
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === "/feedback" && request.method === "POST") {
-      const a = await this.feedback.submit(await request.text(), {
+    const route = feedbackRoute(`/_relay${url.pathname}`);
+    if (route !== null) {
+      const a = await this.feedback.handle(request.method, route, {
+        body: request.method === "POST" ? await request.text() : "", params: url.searchParams,
         sender: request.headers.get("x-relay-sender"), country: request.headers.get("x-relay-country"),
       });
-      if (a.status === 201) await this.armAlarm();
+      if (!a) return new Response('{"error":"Not found"}', { status: 404 });
+      // a thread check also leaves a rate row: the same nightly purge takes it
+      if (request.method === "POST" && a.status < 300) await this.armAlarm();
       return new Response(JSON.stringify(a.body), { status: a.status, headers: a.headers });
-    }
-    if (url.pathname === "/feedback" && request.method === "GET") {
-      const a = this.feedback.list(url.searchParams);
-      return new Response(JSON.stringify(a.body), { status: a.status });
-    }
-    const del = /^\/feedback\/([^/]+)$/.exec(url.pathname);
-    if (del && request.method === "DELETE") {
-      const a = this.feedback.remove(decodeURIComponent(del[1]));
-      return new Response(JSON.stringify(a.body), { status: a.status });
     }
     if (request.method === "GET" && url.pathname === "/query") {
       const { status, body } = this.store.query(url.searchParams);

@@ -13,7 +13,7 @@ final class WhatsNewModel: ObservableObject {
     /// The partner-upgrade explanation is unfolded.
     @Published var showUpgradeHelp = false
     /// v0.15.5 「📣 叫 TA 升级」 on the partner-upgrade row.
-    enum PingStatus { case unavailable, ready, sent }
+    enum PingStatus { case unavailable, ready, sent, copy }
     @Published var pingStatus: PingStatus = .unavailable
     var pingStatusProvider: () -> PingStatus = { .unavailable }
     var ping: () -> Void = {}
@@ -66,7 +66,7 @@ final class WhatsNewModel: ObservableObject {
     }
 
     func sendPing() {
-        guard pingStatus == .ready else { return }
+        guard pingStatus == .ready || pingStatus == .copy else { return }
         ping()
         pingStatus = pingStatusProvider()
     }
@@ -238,7 +238,7 @@ private struct WhatsNewView: View {
             }
             HStack(spacing: 8) {
                 if todo.action == .howToUpgradePartner, model.pingStatus != .unavailable {
-                    Button(model.pingStatus == .sent ? "已经叫过 TA 了 ✓" : "📣 叫 TA 升级") { model.sendPing() }
+                    Button(model.pingStatus == .sent ? "已经叫过 TA 了 ✓" : model.pingStatus == .copy ? "复制提醒给 TA" : "📣 叫 TA 升级") { model.sendPing() }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(model.pingStatus == .sent)
                     Button(model.showUpgradeHelp ? "收起" : todo.button) { model.go(todo) }

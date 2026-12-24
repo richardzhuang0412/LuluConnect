@@ -19,7 +19,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     var onWardrobe: (() -> Void)?      // v0.30 选择造型 → 打开造型衣橱…
     var onUpdateTapped: (() -> Void)?  // v0.14 「有新版本 vX」
     var onUpdateSelf: (() -> Void)?   // 停用旧版本: my own version is too old → the line starts the updater
-    var onPingUpgrade: (() -> Void)?   // v0.15.5 「TA 还在用 vX」 line → 叫 TA 升级
+    var onPingUpgrade: ((_ cutoff: Bool) -> Void)?   // v0.15.5 「TA 还在用 vX」 line → 叫 TA 升级
+    var onCopyDownloadAddress: (() -> Void)?   // 停用旧版本: under the red line about TA
+    var onCopyReminder: (() -> Void)?          // 停用旧版本: the sentence about updating, to send another way
     /// v0.12: 「天气小组件」 toggled (the new state).
     var onTogglePin: (() -> Void)?
     var onGoVisit: (() -> Void)?
@@ -99,6 +101,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let dndLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     /// v0.11.2: "有新版本 v0.12.0（TA 已升级）" / "TA 还在用 v0.11.1" under the status line; hidden when nothing to say.
     private let versionLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let copyTextItem = NSMenuItem(title: "复制提醒给 TA", action: nil, keyEquivalent: "")
+    private let copyLinkItem = NSMenuItem(title: "复制下载地址", action: nil, keyEquivalent: "")
+    private var pingIsCutoff = false   // what the clickable line was about when it was drawn
     private let dndOffItem = NSMenuItem(title: "关闭勿扰", action: #selector(dndOff), keyEquivalent: "")
     private let dndOffSeparator = NSMenuItem.separator()
     private var dndMoodItems: [DNDMood: NSMenuItem] = [:]
@@ -157,6 +162,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         versionLine.isEnabled = false
         versionLine.isHidden = true
         menu.addItem(versionLine)
+        for (item, action) in [(copyTextItem, #selector(copyReminderTapped)), (copyLinkItem, #selector(copyDownloadAddressTapped))] {
+            item.target = self
+            item.action = action
+            item.indentationLevel = 1
+            item.isHidden = true
+            menu.addItem(item)
+        }
         menu.addItem(topSeparator)
         showItem.target = self
         showItem.isHidden = true
@@ -424,7 +436,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// v0.11.2: the upgrade line (nil / empty = hidden).
     /// `pingable` (v0.15.5): the 「TA 还在用 vX」 line is clickable and sends 「叫 TA 升级」.
     /// 停用旧版本: `urgent` draws the line in red; `updateSelf` makes a click start the updater instead of the ping.
-    func setVersionLine(_ text: String?, pingable: Bool = false, urgent: Bool = false, updateSelf: Bool = false) {
+    func setVersionLine(_ text: String?, pingable: Bool = false, urgent: Bool = false, updateSelf: Bool = false,
+                        partnerCutoff: Bool = false, copies: Bool = false) {
+        // about a stopped partner: the two copy items below; `copies` = the line itself copies (📣 can't help)
+        pingIsCutoff = partnerCutoff
+        copyTextItem.isHidden = text == nil || !partnerCutoff || copies
+        copyLinkItem.isHidden = text == nil || !partnerCutoff
         versionLine.title = text ?? ""
         if urgent, let text {
             versionLine.attributedTitle = NSAttributedString(string: text, attributes: [
@@ -433,9 +450,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             versionLine.attributedTitle = nil
         }
         versionLine.isHidden = text == nil
-        versionLine.isEnabled = pingable || updateSelf
-        versionLine.target = (pingable || updateSelf) ? self : nil
-        versionLine.action = updateSelf ? #selector(updateSelfTapped) : pingable ? #selector(pingUpgrade) : nil
+        let clickable = pingable || updateSelf || copies
+        versionLine.isEnabled = clickable
+        versionLine.target = clickable ? self : nil
+        versionLine.action = updateSelf ? #selector(updateSelfTapped) : copies ? #selector(copyReminderTapped) : pingable ? #selector(pingUpgrade) : nil
     }
 
     var versionLineTitle: String? { versionLine.isHidden ? nil : versionLine.title }
@@ -712,7 +730,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
     @objc private func goVisit() { onGoVisit?() }
     @objc private func peek() { onPeek?() }
-    @objc private func pingUpgrade() { onPingUpgrade?() }
+    @objc private func pingUpgrade() { onPingUpgrade?(pingIsCutoff) }
+    @objc private func copyReminderTapped() { onCopyReminder?() }
+    @objc private func copyDownloadAddressTapped() { onCopyDownloadAddress?() }
     @objc private func updateSelfTapped() { onUpdateSelf?() }
     @objc private func openSettings() { onSettings?() }
     @objc private func openWhatsNew() { onWhatsNew?() }

@@ -33,5 +33,13 @@
  "costume_lulu_nightcap_idle_01": {"keep": "largest", "open": 3},
  "costume_lulu_snowscarf_01": {"keep": "largest", "open": 6},
  "costume_lulu_santa_01": {"keep": "largest", "open": 5},
- "costume_lulu_crocbox_02": {"keep": "largest"}
+ "costume_lulu_crocbox_02": {"keep": "largest"},
+ "costume_lumei_whitesweater_idle_01": {"keep": "largest"},
+ "costume_lumei_whitesweater_happy_01": {"keep": "largest"},
+ "costume_lumei_bunnyhood_idle_01": {"keep": "largest", "fill": 1200},
+ "costume_lumei_bunnyhood_happy_01": {"keep": "largest", "fill": 1200},
+ "costume_lumei_furcoat_idle_01": {"keep": "largest"},
+ "costume_lumei_dino_idle_01": {"keep": "largest"},
+ "costume_lumei_queen_idle_01": {"keep": "largest"},
+ "costume_lumei_wedding_idle_01": {"keep": "largest"}
 }

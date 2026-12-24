@@ -34,7 +34,7 @@
 // adapters accept the socket and close it with the status instead (refuseSocket).
 
 import { RuleError, SIZE } from "./rules.js";
-import { parseQuery, RETRY_AFTER_S } from "./relay.js";
+import { parseQuery, RETRY_AFTER_S, THROTTLE_HEADER } from "./relay.js";
 import { kindOf, statusClass, tallyFrame, socketBatch, deviceOf } from "./stats.js";
 
 export const SOCKET_PATH = /^\/(pairs|groups)\/([^/]+)\/ws$/;
@@ -65,7 +65,7 @@ export function socketRoute(pathname) {
  * clientOfRequest of the upgrade: its `?c=` tag or User-Agent) and `country` are only kept when the relay counts statistics (`st`).
  */
 export function newSocketState({ root, id, ip = "?", now, client = null, country = null, ua = null, tag = null }) {
-  const s = { ws: 1, root, id, ip, subs: [], tok: null, at: now, strikes: 0, vol: {} };
+  const s = { ws: 1, root, id, ip, subs: [], tok: null, at: now, born: now, strikes: 0, vol: {} };
   if (client) s.st = { c: client, cc: country && /^[A-Z]{2}$/.test(country) ? country : null, h: {}, d: [] };
   // v0.36.1: an unknown client's sanitized User-Agent / tag ride along for the unknown-client sample (core/stats.js uaSample)
   if (client && ua && String(client).startsWith("unknown")) { s.st.u = ua; s.st.t = tag ?? "none"; }
@@ -76,10 +76,10 @@ export function newSocketState({ root, id, ip = "?", now, client = null, country
  * §38: counts one frame in the socket's state (when relay.statsSink is set) and sends the socket's counters once they
  * have grown (core/stats.js tallyFrame). Never throws.
  */
-function noteFrame(relay, handle, kind, status, device = null) {
+function noteFrame(relay, handle, kind, status, device = null, scope = null) {
   if (!relay.statsSink) return;
   try {
-    if (tallyFrame(handle.state, { kind, status: statusClass(status), device }, relay.now())) flushSocketStats(relay, handle);
+    if (tallyFrame(handle.state, { kind, status: statusClass(status, scope), device }, relay.now())) flushSocketStats(relay, handle);
     else handle.save?.();
   } catch { /* statistics never break a frame */ }
 }
@@ -103,10 +103,9 @@ export function admitSocket(relay, { root, id }) {
   if (!parsed) return { status: 404, error: "Not found" };
   if (relay.reject) return { status: 401, error: "Permission denied" };
   const lim = relay.space(parsed.rid).limits;
-  if (!relay.buckets.take(`r:${parsed.rid}`, lim.requestsPerMin, lim.requestBurst)) return { status: 429, retryAfter: RETRY_AFTER_S, error: "Too many requests" };
-  if (relay.socketCount(parsed.rid) >= lim.maxStreams || relay.streamCount(parsed.rid) >= lim.maxStreams) {
-    return { status: 429, retryAfter: RETRY_AFTER_S, error: "Too many streams" };
-  }
+  if (!relay.buckets.take(`r:${parsed.rid}`, lim.requestsPerMin, lim.requestBurst)) return { status: 429, retryAfter: RETRY_AFTER_S, error: "Too many requests", scope: "room" };
+  const full = () => relay.socketCount(parsed.rid) >= lim.maxStreams || relay.streamCount(parsed.rid) >= lim.maxStreams;
+  if (!relay.makeRoom(parsed.rid, full)) return { status: 429, retryAfter: RETRY_AFTER_S, error: "Too many streams", scope: "streams" };
   relay.stats.socketsOpened++;
   return { rid: parsed.rid };
 }
@@ -142,19 +141,19 @@ export async function onFrame(relay, rid, handle, text) {
   relay.stats.frames++;
   const bad = (code, reason) => { noteFrame(relay, handle, "ws.bad", 400); return { close: { code, reason } }; };
   if (typeof text !== "string") return bad(1003, "text frames only");
-  if (text === PING) { noteFrame(relay, handle, "ws.ping", 200); handle.send(PONG); return null; }
+  if (text === PING) { state.seen = relay.now(); noteFrame(relay, handle, "ws.ping", 200); handle.send(PONG); return null; }
   if (text.length > SOCKET_LIMITS.maxFrameBytes) return bad(1009, "frame too big");
   let f;
   try { f = JSON.parse(text); } catch { return bad(1007, "not JSON"); }
   if (f === null || typeof f !== "object" || Array.isArray(f)) return bad(1007, "not a frame");
-  if (f.op === "ping") { noteFrame(relay, handle, "ws.ping", 200); handle.send(PONG); return null; }
+  if (f.op === "ping") { state.seen = relay.now(); noteFrame(relay, handle, "ws.ping", 200); handle.send(PONG); return null; }
   // §38: what this frame does, for the statistics (counted once, with the status of its answer)
   const segs0 = typeof f.path === "string" ? f.path.split("/").filter(Boolean) : [];
   const kind = f.op === "sub" ? kindOf("ws", "SUB", segs0, state.root) : f.op === "unsub" ? "ws.unsub"
     : OPS[f.op] ? kindOf("ws", OPS[f.op], segs0, state.root) : "ws.bad";
   let device = null;
-  const answer = (status, body = null, extra = {}) => {
-    noteFrame(relay, handle, kind, status, device);
+  const answer = (status, body = null, extra = {}, scope = null) => {
+    noteFrame(relay, handle, kind, status, device, scope);
     if (isId(f.id)) handle.send(JSON.stringify({ id: f.id, status, body, ...extra }));
   };
 
@@ -177,10 +176,10 @@ export async function onFrame(relay, rid, handle, text) {
     return null;
   }
   if (f.op === "sub") {
-    if (state.subs.length >= SOCKET_LIMITS.maxSubs) { answer(429, { error: "Too many subscriptions" }, { retryAfter: RETRY_AFTER_S }); return null; }
+    if (state.subs.length >= SOCKET_LIMITS.maxSubs) { answer(429, { error: "Too many subscriptions" }, { retryAfter: RETRY_AFTER_S }, "subs"); return null; }
     if (state.subs.some((s) => s.id === f.id)) { answer(400, { error: "Duplicate id" }); return null; }
     const sp = relay.space(rid);
-    if (!relay.buckets.take(`r:${rid}`, sp.limits.requestsPerMin, sp.limits.requestBurst)) { answer(429, { error: "Too many requests" }, { retryAfter: RETRY_AFTER_S }); return null; }
+    if (!relay.buckets.take(`r:${rid}`, sp.limits.requestsPerMin, sp.limits.requestBurst)) { answer(429, { error: "Too many requests" }, { retryAfter: RETRY_AFTER_S }, "room"); return null; }
     try {
       const segs = String(f.path ?? "").split("/").filter(Boolean);
       const info = sp.checkPath(segs);
@@ -193,7 +192,7 @@ export async function onFrame(relay, rid, handle, text) {
       handle.send(JSON.stringify({ sub: f.id, ev: "put", data: { path: "/", data: s.snapshot } }));
     } catch (e) {
       if (!(e instanceof RuleError)) throw e;
-      answer(e.status, { error: e.message }, e.status === 429 ? { retryAfter: RETRY_AFTER_S } : {});
+      answer(e.status, { error: e.message }, e.status === 429 ? { retryAfter: RETRY_AFTER_S } : {}, e.scope);
     }
     return null;
   }
@@ -208,7 +207,14 @@ export async function onFrame(relay, rid, handle, text) {
     method, headers, body: hasBody ? JSON.stringify(f.body ?? null) : undefined,
   });
   const res = await relay.fetch(req, { ip: state.ip, socket: handle });
-  if (relay.statsSink && res.ok && (method === "PUT" || method === "PATCH") && segs0[0] === "presence" && segs0.length === 2) device = deviceOf(f.body);
+  if (res.ok && (method === "PUT" || method === "PATCH") && segs0[0] === "presence" && segs0.length === 2) {
+    // relay.makeRoom: this socket writes presence, for this seat and device
+    const dev = deviceOf(f.body);
+    state.beat = true;
+    if (dev) state.dev = `${segs0[1]}/${dev}`;
+    handle.save?.();
+    if (relay.statsSink) device = dev;
+  }
   const bodyText = await res.text();
   let body = null;
   try { body = bodyText ? JSON.parse(bodyText) : null; } catch { body = null; }
@@ -217,7 +223,7 @@ export async function onFrame(relay, rid, handle, text) {
   if (etag) extra.etag = etag;
   const ra = res.headers.get("retry-after");
   if (ra) extra.retryAfter = Number(ra);
-  answer(res.status, body, extra);
+  answer(res.status, body, extra, res.headers.get(THROTTLE_HEADER));
   // 「删除我们的数据」 over this socket: every other socket of the room was closed already; this one after its answer.
   if (method === "DELETE" && res.ok && String(f.path ?? "").split("/").filter(Boolean).length === 0) {
     return { close: { code: 1000, reason: "deleted" } };

@@ -153,7 +153,7 @@ test('assets: one thumbnail sheet per character, every outfit a distinct cell, c
     }
   }
   assert.equal(manifest.characters.lulu.order.length, 29);
-  assert.equal(manifest.characters.lumei.order.length, 16);
+  assert.equal(manifest.characters.lumei.order.length, 22);
   // no stray files; totalBytes counts them (like every referenced asset)
   const names = new Set(Object.values(manifest.outfitThumbs).map((t) => t.file));
   for (const f of readdirSync(join(ASSETS, 'outfits'))) assert.ok(names.has(`outfits/${f}`), `stray outfits/${f}`);

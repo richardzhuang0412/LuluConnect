@@ -1263,8 +1263,8 @@ do {
     check(trialOutfits(.lulu).isEmpty && trialOutfits(.lumei).isEmpty && cat.trials(for: .lulu).isEmpty && cat.trials(for: .lumei).isEmpty,
           "no trial outfits left (\(trialOutfits(.lulu).sorted()) \(trialOutfits(.lumei).sorted()))")
     check(lumei.first == "lace" && lulu.first == "classic", "shipped preferred outfits: lace / classic")
-    check(lumei.count == 16 && lulu.count == 29 && lumei.count + lulu.count == 45 && !lumei.contains("bow"),
-          "shipped outfits: 16 噜妹 (no bow) + 29 噜噜 (\(lumei.count) + \(lulu.count))")
+    check(lumei.count == 22 && lulu.count == 29 && lumei.count + lulu.count == 51 && !lumei.contains("bow"),
+          "shipped outfits: 22 噜妹 (no bow) + 29 噜噜 (\(lumei.count) + \(lulu.count))")
     check(Array(lulu.prefix(11)) == ["classic", "bear", "panda", "bee", "cherry", "xingshi", "pajama", "caishen", "xmastree", "dog", "yellowhat"]
           && Array(lumei.prefix(11)) == ["lace", "xiaoxiang", "maid", "bluedress", "lion", "bonnet", "angel", "pinkbow", "pinkhood", "strawberry", "lilac"],
           "the new outfits come after the existing ones (\(lulu) \(lumei))")
@@ -1280,7 +1280,10 @@ do {
     // The one accepted exception, like in every 噜噜 outfit, is the 放个屁 prank clip.
     let trialA: [(Role, String, Set<String>)] = [
         (.lumei, "dotdress", []), (.lumei, "pinkbear", ["lumei_dance_03", "lumei_dance_04"]), (.lumei, "knitset", []),
-        (.lumei, "tutu", []), (.lumei, "sunhat", []), (.lulu, "knitset", [])]
+        (.lumei, "tutu", []), (.lumei, "sunhat", []), (.lulu, "knitset", []),
+        // v0.37: the six 噜妹 outfits from video captures, held to the same rules
+        (.lumei, "whitesweater", []), (.lumei, "bunnyhood", []), (.lumei, "furcoat", []), (.lumei, "dino", []), (.lumei, "queen", []),
+        (.lumei, "wedding", [])]
     for (ch, o, sources) in trialA {
         let tag = "\(ch.rawValue)/\(o)"
         check((ch == .lumei ? lumei : lulu).contains(o), "batch A: \(tag) is shipped")
@@ -1315,15 +1318,15 @@ do {
             .filter { !$0.hasPrefix("costume_lulu_\(o)_") && $0 != "lulu_fart_01" }
         check(foreign.isEmpty, "\(o): fidgets / stay / reaction clips are its own (only the 放个屁 prank clip is shared) (\(foreign.sorted()))")
     }
-    // Every outfit added in v0.28 is role-checked by one of the batch checks (A / B / C, or the strawberry / lilac test below).
+    // Every outfit added since v0.28 is role-checked by one of the batch checks (A / B / C, or the strawberry / lilac test below).
     let checkedNew: Set<String> = Set(trialA.map { "\($0.0.rawValue)/\($0.1)" } + trialB.map { "lulu/\($0)" }
         + ["bearwings", "snowscarf", "dino", "hula", "watermelon", "fairy", "robe", "crocbox", "army", "santa"].map { "lulu/\($0)" }
         + ["lumei/strawberry", "lumei/lilac"])
     check(cat.regularOutfits(for: .lulu) == lulu && cat.regularOutfits(for: .lumei) == lumei,
           "SpriteCatalog.regularOutfits (the app's rotation pool) = every outfit")
     let newOutfits = Set(lumei.dropFirst(9).map { "lumei/\($0)" } + lulu.dropFirst(11).map { "lulu/\($0)" })
-    check(newOutfits == checkedNew && newOutfits.count == 7 + 18,
-          "v0.28 outfits: 7 噜妹 + 18 噜噜, each role-checked (unchecked: \(newOutfits.subtracting(checkedNew).sorted()), missing: \(checkedNew.subtracting(newOutfits).sorted()))")
+    check(newOutfits == checkedNew && newOutfits.count == 7 + 6 + 18,
+          "outfits since v0.28: 13 噜妹 + 18 噜噜, each role-checked (unchecked: \(newOutfits.subtracting(checkedNew).sorted()), missing: \(checkedNew.subtracting(newOutfits).sorted()))")
     check(Set(cat.seasons(for: .lulu).values).allSatisfy { OutfitSeason(rawValue: $0) != nil }, "shipped seasons are known")
     let fm = FileManager.default
     var missing: [String] = []
@@ -4866,6 +4869,7 @@ runComposeLayoutTests()   // multi-pair phase 3: the panel's 「设置」 tab: w
 runHistorySwitcherTests()   // multi-pair phase 3: 记录 person switcher rules (Phase3Tests.swift)
 runVisitorQueueTests()   // multi-pair phase 3: visitor queue rules (Phase3Tests.swift)
 await runPairsSyncTests()   // multi-pair phase 1: PairChannel scope + parallel sign-off (PairsTests.swift)
+await runQuickReplyTests()   // the reply bubble: words / sticker, offline, its own pair (QuickReplyTests.swift)
 await runFeedbackTests()   // v0.29 意见反馈: contract payload, validation, draft, stubbed answers (FeedbackTests.swift)
 runCutoffTests()   // 停用旧版本: notice, the day, my / TA's version below the minimum, the words (CutoffTests.swift; the same cases as web/tests/cutoff.test.mjs)
 await runRoomSocketTests()   // v0.27 room socket on 噜噜中转: frames vs relay/spec/ws-frames.json, Node relay round trip (RoomSocketTests.swift)

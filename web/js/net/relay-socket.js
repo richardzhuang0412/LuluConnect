@@ -12,7 +12,7 @@
 export const SOCKET_TIMING = Object.freeze({
   openTimeoutMs: 10_000,
   restAfterMs: 3_000,      // a request does not wait longer than this for a socket that is still opening: REST instead
-  pingAfterMs: 60_000,     // nothing heard for this long → '{"op":"ping"}' (answered by the relay runtime, not billed)
+  pingAfterMs: 60_000,     // nothing heard, or nothing sent, for this long → '{"op":"ping"}' (answered by the relay runtime, not billed)
   pongTimeoutMs: 15_000,   // … and nothing within this → the socket is dead
   keepAliveEveryMs: 20_000, // a subscription gets a local `keep-alive` at most this often while the socket is heard
   idleCloseMs: 120_000,    // no subscription and nothing pending for this long → close
@@ -259,13 +259,13 @@ export class RoomSocket {
       };
       signal?.addEventListener?.("abort", onAbort, { once: true });
       this.pending.set(id, { resolve: (a) => { done(); resolve(a); }, reject: (e) => { done(); reject(e); } });
-      try { ws.send(frame); this.stats.frames++; } catch { done(); reject(new TypeError("network error")); }
+      try { ws.send(frame); this.lastSent = this.sched.now(); this.stats.frames++; } catch { done(); reject(new TypeError("network error")); }
     });
   }
 
   send(text) {
     if (this.ws?.readyState !== 1) return false;
-    try { this.ws.send(text); this.stats.frames++; return true; } catch { return false; }
+    try { this.ws.send(text); this.lastSent = this.sched.now(); this.stats.frames++; return true; } catch { return false; }
   }
 
   /** Resolves when the socket is open; throws UseREST when it cannot be now (REST for this one). */
@@ -317,6 +317,7 @@ export class RoomSocket {
     this.stats.opened++;
     this.openedAt = this.sched.now();
     this.lastHeard = this.sched.now();
+    this.lastSent = this.sched.now();
     this.pingSent = null;
     failedWhileUp.set(this.server, 0);
     ws.onmessage = (ev) => this.heard(ws, ev.data);
@@ -366,7 +367,8 @@ export class RoomSocket {
       if (ws !== this.ws) return;
       const now = this.sched.now();
       if (this.pingSent !== null && now - this.pingSent >= this.t.pongTimeoutMs) { this.died(ws, null); return; }
-      if (this.pingSent === null && now - this.lastHeard >= this.t.pingAfterMs) {
+      // Nothing sent counts too: the relay takes a socket it has not heard from for dead when its room is full.
+      if (this.pingSent === null && now - Math.min(this.lastHeard, this.lastSent) >= this.t.pingAfterMs) {
         if (this.send(PING)) { this.pingSent = now; this.stats.pings++; }
       }
       if (!this.subs.size && !this.pending.size && now - Math.max(this.lastUsed ?? 0, this.openedAt) >= this.t.idleCloseMs) {

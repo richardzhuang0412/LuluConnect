@@ -73,7 +73,7 @@ const roll = (n) => Math.floor(Math.random() * n);
 
 export function createWorld(opts = {}) {
   const {
-    manifest, sound = null, policy = null, onReply, onRead, onCompose, onMenu, onPeekDone,
+    manifest, sound = null, policy = null, onReply, onQuickReply, onPickSticker, onUnpickSticker, replyInSheet, onReplySheet, onRead, onCompose, onMenu, onPeekDone,
     assetsBase = DEFAULT_ASSETS, log = null, doc: doc0 = globalThis.document,
   } = opts;
   const listeners = new Map();
@@ -490,6 +490,14 @@ export function createWorld(opts = {}) {
       if (action === "queueForCard") { visits.queueForCard(msg); log?.(`incoming ${msg.kind}: kept for the trip card`); resolve("queued"); return; }
       const item = visits.bubbleItem(msg, (answer) => onReply?.(msg, answer));
       if (item && msg.id != null) item.tag = msg.id;
+      // TA's words / stickers can be answered from the bubble (「回复」: typed words and / or a sticker).
+      if (item && onQuickReply && msg.id != null && (msg.kind === "text" || msg.kind === "sticker")) {
+        item.reply = {
+          send: (r) => onQuickReply(msg, r),
+          pick: () => onPickSticker?.(msg) ?? Promise.resolve(null), unpick: () => onUnpickSticker?.(),
+          inSheet: () => !!replyInSheet?.(), sheet: (draft, onDraft) => onReplySheet?.(msg, draft, onDraft) ?? Promise.resolve(null),
+        };
+      }
       const e = visits.event(msg, { live, bubble: item });
       e.done = (outcome) => { if (!item && outcome !== "dropped") onRead?.(msg); resolve(outcome); };
       if (action === "collision") visits.collide(msg, e);

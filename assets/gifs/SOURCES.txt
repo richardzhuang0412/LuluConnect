@@ -954,3 +954,12 @@ costume_lulu_crocbox_01.gif  https://media.tenor.com/n31sWPO6sN4AAAAC/capylulu-c
 costume_lulu_crocbox_02.gif  https://media.tenor.com/59Ctr1z_V7cAAAAC/capylulu-capybara.gif  cut from tenor_005.gif (library) full frame 240x240, frames 0-13, Lanczos x1.67 + unsharp -> 400x400 (trial outfit batch C, design/outfits-v2/trial-C, 2026-12-10)
 costume_lulu_army_01.gif  https://q5.itc.cn/q_70/images03/20251128/bbfeabd4bd6348469155fa75673c4132.gif  cut from baidu_101.gif (library) full frame 320x320, frames 7-31, Lanczos x1.25 + unsharp -> 400x400 (trial outfit batch C, design/outfits-v2/trial-C, 2026-12-10)
 costume_lulu_santa_01.gif  https://media.tenor.com/0DeDWddoEQwAAAAC/capylulu-capybara.gif  cut from tenor_180.gif (library) full frame 240x240, frames 3-8, Lanczos x1.67 + unsharp -> 400x400 (trial outfit batch C, design/outfits-v2/trial-C, 2026-12-10)
+# 噜妹 6 outfits (v0.37): cut by design/outfits-v2/lumei-new/make_sources.py from paused-video screen captures (no download), ping-pong
+costume_lumei_whitesweater_idle_01.gif  https://www.bilibili.com/video/BV1o597B5EHF  (噜总日志) 8.6-9.4s
+costume_lumei_whitesweater_happy_01.gif  https://www.bilibili.com/video/BV1o597B5EHF  (噜总日志) 3.1-4.6s
+costume_lumei_bunnyhood_idle_01.gif  https://www.bilibili.com/video/BV1VqYA6nEJh  (小花有点白) 33.4-34.4s
+costume_lumei_bunnyhood_happy_01.gif  https://www.bilibili.com/video/BV1VqYA6nEJh  (小花有点白) 31.2-33.1s
+costume_lumei_furcoat_idle_01.gif  https://www.bilibili.com/video/BV1L14B6gE6Z  (小花有点白) 0.0-1.9s
+costume_lumei_dino_idle_01.gif  https://www.bilibili.com/video/BV1f8Yj6aECu  (小花有点白) 0.0-0.63s
+costume_lumei_queen_idle_01.gif  https://www.bilibili.com/video/BV1jGYm6jE3V  (小花有点白) 15.6-17.1s
+costume_lumei_wedding_idle_01.gif  https://www.bilibili.com/video/BV1WWJp69En9  (小花有点白) 0.0-0.8s

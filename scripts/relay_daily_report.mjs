@@ -365,10 +365,11 @@ export function approvedAppRows(x, apps = []) {
  * @param {object} p.dayData             GET /_relay/stats?day=<day>
  * @param {object} p.daysData            GET /_relay/stats?days=8&until=<day>（那天 + 前 7 天）
  * @param {object[]} [p.feedback]        新收到的反馈（GET /_relay/feedback）
+ * @param {object[]} [p.followups]       新的追问（同一个回答里的 followups，§51）
  * @param {object[]} [p.macVersions]
  * @returns {{markdown: string, summary: string[]}}
  */
-export function buildReport({ day, dayData, daysData, feedback = [], macVersions = [], latest = latestRelease(), apps = [] }) {
+export function buildReport({ day, dayData, daysData, feedback = [], followups = [], macVersions = [], latest = latestRelease(), apps = [] }) {
   const daysList = daysData?.days ?? [];
   const byDay = new Map(daysList.map((d) => [d.day, d]));
   const today = byDay.get(day) ?? { x: {}, distinct: dayData?.distinct ?? {} };
@@ -593,7 +594,8 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const st = D.byStatus;
   L.push("## 错误与限速", "", "| 状态 | 次数 | 占比 | 说明 |", "|---|---:|---:|---|");
   const expl = {
-    "2xx": "成功", "3xx": "跳转", "4xx": "规则拒绝 / 不存在 / 412 抢位", "429": "某条消息桶、群位置桶、流数满",
+    "2xx": "成功", "3xx": "跳转", "4xx": "规则拒绝 / 不存在 / 412 抢位", "429": "某条消息桶、群位置桶",
+    "429streams": "房间的长连接数满了（已清掉失联的还是满）", "429subs": "一条 socket 订阅太多",
     "429room": "房间请求桶空了", "429writes": "房间写入桶空了", "429memo": "Worker 自己重复的 429（没进 DO）", "5xx": "中转出错 / 超额",
     "wouldblock": "非官方客户端，观察模式下照常服务、只计数（打开 \"1\" 才会 403）",
     "overquota": "获批的第三方 App 超过当天额度，被 429 挡掉（没进 DO）",
@@ -642,15 +644,23 @@ export function buildReport({ day, dayData, daysData, feedback = [], macVersions
   const CAT = { bug: "🐞 问题", idea: "💡 建议", praise: "❤️ 表扬", other: "💬 其他" };
   for (const f of feedback) {
     const when = new Date(f.ts + TZ_OFFSET_MS).toISOString().slice(5, 16).replace("T", " ");
-    L.push(`- **${CAT[f.category] ?? f.category}** · ${f.platform} ${f.version} · ${when}${f.country ? ` · ${f.country}` : ""}${f.contact ? ` · 联系方式：${f.contact}` : ""} · \`${f.id}\``);
+    L.push(`- **${CAT[f.category] ?? f.category}** · ${f.platform} ${f.version} · ${when}${f.country ? ` · ${f.country}` : ""}${f.contact ? ` · 联系方式：${f.contact}` : ""} · \`${f.id}\` · ${f.canReply ? "可回复" : "不可回复"}${f.replies?.length ? ` · 已回复 ${f.replies.length}` : ""}`);
     for (const line of String(f.text).split("\n")) L.push(`  > ${line}`);
+  }
+  if (followups.length) {
+    L.push("", "### 新的追问", "");
+    for (const m of followups) {
+      const when = new Date(m.ts + TZ_OFFSET_MS).toISOString().slice(5, 16).replace("T", " ");
+      L.push(`- \`${m.id}\` · ${when} · 原来那条：${String(m.itemText).replace(/\s+/g, " ").slice(0, 60)}`);
+      for (const line of String(m.text).split("\n")) L.push(`  > ${line}`);
+    }
   }
   L.push("", `---`, `生成：scripts/relay_daily_report.mjs · 数据：/_relay/stats（北京时间 ${day}）`);
 
   const summary = [
     `噜噜中转 ${day}：日活设备 ${fmt(dist.devices ?? 0)}（${delta(dist.devices ?? 0, prev ? prev.distinct?.devices ?? 0 : null)}），活跃房间 ${fmt(rooms(dist))}（配对 ${fmt(dist.rooms?.pairs ?? 0)} / 群 ${fmt(dist.rooms?.groups ?? 0)}）`,
     `请求 + 帧 ${fmt(D.total)}，长连接 ${pct(ws, ws + old)}，429 ${pct(throttled(D), D.total)}，5xx ${pct(st["5xx"] ?? 0, D.total)}；估算 Worker ${fmt(D.billing.worker)} / DO ${fmt(D.billing.do)}`,
-    `旧版（≤ 0.25）占请求 ${pct(oldReq, D.total)}；新反馈 ${feedback.length} 条` + (ab?.flagged.length ? `；⚠️ ${ab.flagged.length} 个来源请求量异常` : ""),
+    `旧版（≤ 0.25）占请求 ${pct(oldReq, D.total)}；新反馈 ${feedback.length} 条` + (followups.length ? `，新追问 ${followups.length} 条` : "") + (ab?.flagged.length ? `；⚠️ ${ab.flagged.length} 个来源请求量异常` : ""),
     ...(proj ? [`本月预估：Worker ${fmt(proj.rows[0].month)} / ${fmt(PLAN.workerIncluded)}，DO ${fmt(proj.rows[1].month)} / ${fmt(PLAN.doIncluded)}，超额约 $${proj.cost.toFixed(2)}`] : []),
     ...(tips.length ? [`建议：${tips[0].replace(/\*\*/g, "").slice(0, 120)}`] : []),
   ];
@@ -787,29 +797,33 @@ async function getJSON(base, path, token) {
   return res.json();
 }
 
-/** 反馈：从游标之后取（每次最多 500 条，取完为止）。 */
+/** 反馈：从游标之后取（每次最多 500 条，取完为止）。追问（§51）按自己的时间游标取，旧反馈上的新追问也不漏。 */
 async function newFeedback(base, token, cursor) {
   const items = [];
+  let followups = [];
   let since = Math.max(0, (cursor.since ?? 0) - 1);
+  const fsince = cursor.fsince ?? 0;
   for (let page = 0; page < 20; page++) {
-    const r = await getJSON(base, `/_relay/feedback?since=${since}&limit=500`, token);
+    const r = await getJSON(base, `/_relay/feedback?since=${since}&limit=500&followupsSince=${fsince}`, token);
+    if (page === 0) followups = r.followups ?? [];   // 旧中转没有这一项
     const fresh = r.items.filter((f) => !(f.ts === cursor.since && (cursor.ids ?? []).includes(f.id)));
     items.push(...fresh.filter((f) => !items.some((g) => g.id === f.id)));
     if (r.items.length < 500) break;
     since = r.items[r.items.length - 1].ts - 1;
   }
-  return items;
+  return { items, followups };
 }
 
 async function main() {
   const o = args(process.argv.slice(2));
-  let dayData, daysData, feedback = [];
+  let dayData, daysData, feedback = [], followups = [];
   const cursorFile = join(o.outDir, ".feedback-cursor.json");
   let cursor = null;
   if (o.fromJson) {
     const j = JSON.parse(readFileSync(o.fromJson, "utf8"));
     ({ day: dayData, days: daysData } = j);
     feedback = j.feedback ?? [];
+    followups = j.followups ?? [];
   } else {
     const base = new URL(o.url);
     if (base.protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(base.hostname)) throw new Error("中转地址要用 https://");
@@ -818,16 +832,18 @@ async function main() {
     daysData = await getJSON(base, `/_relay/stats?days=8&until=${o.day}`, token);
     if (o.feedback) {
       cursor = existsSync(cursorFile) ? JSON.parse(readFileSync(cursorFile, "utf8")) : { since: 0, ids: [] };
-      feedback = await newFeedback(base, token, cursor);
+      ({ items: feedback, followups } = await newFeedback(base, token, cursor));
     }
   }
-  const { markdown, summary } = buildReport({ day: o.day, dayData, daysData, feedback, macVersions: macVersionsFromGit(), apps: approvedAppsFromFile() });
+  const { markdown, summary } = buildReport({ day: o.day, dayData, daysData, feedback, followups, macVersions: macVersionsFromGit(), apps: approvedAppsFromFile() });
   const out = o.out ?? join(o.outDir, `${o.day}.md`);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, markdown);
-  if (cursor && feedback.length) {
-    const since = Math.max(...feedback.map((f) => f.ts));
-    writeFileSync(cursorFile, JSON.stringify({ since, ids: feedback.filter((f) => f.ts === since).map((f) => f.id) }) + "\n");
+  if (cursor && (feedback.length || followups.length)) {
+    const since = feedback.length ? Math.max(...feedback.map((f) => f.ts)) : cursor.since ?? 0;
+    const ids = feedback.length ? feedback.filter((f) => f.ts === since).map((f) => f.id) : cursor.ids ?? [];
+    const fsince = followups.length ? Math.max(...followups.map((m) => m.ts)) : cursor.fsince ?? 0;
+    writeFileSync(cursorFile, JSON.stringify({ since, ids, fsince }) + "\n");
   }
   if (o.stdout) console.log(markdown);
   for (const s of summary) console.log(s);

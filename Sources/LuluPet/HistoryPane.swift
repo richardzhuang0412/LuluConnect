@@ -502,6 +502,7 @@ struct HistoryPane: View {
         case .sticker:
             let id = m.stickerId ?? ""
             VStack(spacing: 2) {
+                quoteLine(m, mine: mine)
                 if let img = model.thumbnails[id] {
                     Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
                         .frame(maxWidth: 76, maxHeight: 60)
@@ -521,15 +522,7 @@ struct HistoryPane: View {
             chip("🏃", mine ? "去找\(partnerName)玩" : "\(partnerName)来找你玩", mine: mine)
         case .text:
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                if let q = m.replyPreview, !q.isEmpty {
-                    Text("↩ \(q)")
-                        .font(.system(size: 10, design: .rounded))
-                        .foregroundStyle(mine ? Color.white.opacity(0.85) : Self.accent.opacity(0.9))
-                        .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(mine ? Color.white.opacity(0.18) : Self.accent.opacity(0.1)))
-                }
+                quoteLine(m, mine: mine)
                 bubble(m.text ?? "", mine: mine)
             }
         case .remind:
@@ -540,6 +533,22 @@ struct HistoryPane: View {
             }
         case .unknown:
             bubble("［新版本消息］", mine: mine, faint: true)
+        }
+    }
+
+    /// The quoted line above a reply (words or sticker).
+    @ViewBuilder
+    private func quoteLine(_ m: Message, mine: Bool) -> some View {
+        if let q = m.replyPreview, !q.isEmpty {
+            // A sticker's own background is pale, so its quote is drawn like TA's.
+            let white = mine && m.kind == .text
+            Text("↩ \(q)")
+                .font(.system(size: 10, design: .rounded))
+                .foregroundStyle(white ? Color.white.opacity(0.85) : Self.accent.opacity(0.9))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 8).fill(white ? Color.white.opacity(0.18) : Self.accent.opacity(0.1)))
         }
     }
 

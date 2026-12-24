@@ -319,3 +319,23 @@ test("§38 client tag: a page names platform + version on its socket (?c=), neve
     setClientVersion(null);
   }
 });
+
+test("a socket that only listens still pings: nothing SENT for pingAfterMs, however much it hears", async () => {
+  // A fake relay end that keeps talking: what a tab that yields to a Mac sees while TA's heartbeats arrive.
+  const sent = [];
+  let feed;
+  class Chatty {
+    constructor() {
+      this.readyState = 0;
+      setTimeout(() => { this.readyState = 1; this.onopen?.({}); feed = setInterval(() => this.onmessage?.({ data: '{"sub":99,"ev":"put","data":null}' }), 20); }, 0);
+    }
+    send(t) { sent.push(t); }
+    close() { clearInterval(feed); this.readyState = 3; }
+  }
+  const t = socketTransport({ databaseURL: "https://relay.example", root: "pairs", id: "f".repeat(32), WebSocket: Chatty, fetch: globalThis.fetch,
+    EventSource: null, timing: { pingAfterMs: 150, pongTimeoutMs: 5000, tickMs: 20, idleCloseMs: 60_000 } });
+  await t.socket.ensureOpen();
+  try {
+    await waitFor(() => sent.includes('{"op":"ping"}'), { what: "an app-level ping", timeout: 3000 });
+  } finally { t.socket.close(); }
+});

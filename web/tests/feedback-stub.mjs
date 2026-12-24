@@ -13,7 +13,8 @@ const PLATFORMS = new Set(["mac", "windows", "linux", "web", "android", "ios"]);
 export function checkBody(b) {
   if (!b || typeof b !== "object" || Array.isArray(b)) return "not an object";
   const keys = Object.keys(b).sort().join(",");
-  if (keys !== "app,category,contact,lang,text,v") return `keys ${keys}`;
+  if (keys !== "app,category,contact,lang,text,v" && keys !== "app,category,contact,lang,reply,text,v") return `keys ${keys}`;
+  if (b.reply !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(b.reply)) return "reply";
   if (b.v !== 1) return "v";
   if (!CATS.has(b.category)) return "category";
   if (typeof b.text !== "string" || b.text.trim().length < 1 || b.text.length > 2000) return "text";

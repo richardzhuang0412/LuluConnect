@@ -112,8 +112,11 @@ for (const backend of ["relay", "firebase"]) {
       assert.ok(!B.events.of("message").find((e) => e.msg.text === SECRET.text).own);
 
       // 开黑集合 + replies
+      const asked = Date.now();
       const g = await A.ch.gather();
-      assert.ok(g.until - g.ts === 30 * 60_000);
+      // `until` and `ts` are two clock reads (until first): 30 min from the moment of sending, not to the millisecond
+      const from = g.until - 30 * 60_000;
+      assert.ok(from >= asked && from <= g.ts && g.ts <= Date.now(), `until ${g.until}, ts ${g.ts}, asked ${asked}`);
       await waitFor(() => B.events.msgs("gather").length === 1 && C.events.msgs("gather").length === 1, { what: "gather" });
       const gid = B.events.msgs("gather")[0].id;
       assert.equal(gid, g.id);

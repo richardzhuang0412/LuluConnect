@@ -130,13 +130,15 @@ func runWardrobeTests() {
         let all = cat.outfits(for: ch), sinceMap = cat.since(for: ch)
         let missing = all.filter { cat.thumbnailURL(ch, outfit: $0) == nil }
         check(missing.isEmpty, "wardrobe: every \(ch.rawValue) outfit has a thumbnail (missing \(missing))")
-        check(Wardrobe.newestSince(sinceMap, among: all) == AppVersion("0.28"), "wardrobe: \(ch.rawValue) newest outfits are v0.28's")
+        check(Wardrobe.newestSince(sinceMap, among: all) == AppVersion(ch == .lumei ? "0.37.0" : "0.28"), "wardrobe: \(ch.rawValue) newest outfits")
         let thumbs = (try? Data(contentsOf: res.deletingLastPathComponent().appendingPathComponent("OutfitThumbs/\(ch.rawValue)/thumbs.json")))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [String: Int]] } ?? [:]
         check(Set(thumbs.keys) == Set(all) && thumbs.values.allSatisfy { $0["h"] == 160 || ($0["w"] ?? 0) == 200 },
               "wardrobe: \(ch.rawValue) thumbs.json lists every outfit at 160 px tall")
     }
-    check(cat.since(for: .lulu).count == 18 && cat.since(for: .lumei).count == 7, "wardrobe: 25 outfits marked since 0.28 (18 噜噜 + 7 噜妹)")
+    check(cat.since(for: .lulu).count == 18 && cat.since(for: .lumei).filter { $0.value == "0.28" }.count == 7, "wardrobe: 25 outfits marked since 0.28 (18 噜噜 + 7 噜妹)")
+    check(Set(cat.since(for: .lumei).filter { $0.value == "0.37" }.keys) == ["whitesweater", "bunnyhood", "furcoat", "dino", "queen", "wedding"],
+          "wardrobe: the six 0.37 噜妹 outfits are the 新 ones")
     check(cat.since(for: .lulu)["santa"] == "0.28" && cat.since(for: .lulu)["classic"] == nil, "wardrobe: since per outfit")
     check(cat.thumbnailURL(.lulu, outfit: "../x") == nil, "wardrobe: thumbnail path stays inside OutfitThumbs")
 }

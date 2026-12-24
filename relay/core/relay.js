@@ -30,6 +30,7 @@
 // REST / SSE clients see live presence whenever they ask.
 
 import { SqlStore } from "./sqlstore.js";
+import { onSocketGone } from "./socket.js";   // a cycle (socket.js imports from here): only used inside functions
 import { DEFAULT_LIMITS, GROUP_LIMITS, Buckets } from "./limits.js";
 import {
   HOSTED_ID, PAIR_CODE, SEAT_SECTIONS, SIZE, RuleError, checkPath, validateMessage, validateNode, pruneToolsDays, byteLength,
@@ -90,12 +91,14 @@ function json(status, body, extra = {}) {
 export const RETRY_AFTER_S = 30;
 /** v0.25.1: a room's `last_write` is kept to this precision (it only feeds the 180-day idle clean-up). */
 export const TOUCH_EVERY_MS = 3_600_000;
-const err = (status, message) => json(status, { error: message }, status === 429 ? { "Retry-After": String(RETRY_AFTER_S) } : {});
+const err = (status, message, scope = null) => json(status, { error: message },
+  status === 429 ? { "Retry-After": String(RETRY_AFTER_S), ...(scope ? { [THROTTLE_HEADER]: scope } : {}) } : {});
 /**
  * A room's request bucket ("room": every request of the room is refused) or write bucket ("writes": its writes are)
  * is empty. The 429 says which in `X-Relay-Throttle`, so the Cloudflare Worker can answer the next ones of the same
  * kind itself for a moment without waking the Durable Object (worker/src/index.js). Other 429s (one message
- * bucket, one group slot, the stream cap) never carry it: they must not hold back the rest of the room.
+ * bucket, one group slot) never carry it. The stream caps carry "streams" / "subs" for the statistics only (status
+ * "429streams" / "429subs"): the Worker repeats "room" and "writes" alone, so they hold back nothing else.
  */
 export const THROTTLE_HEADER = "X-Relay-Throttle";
 const throttled = (scope) => json(429, { error: "Too many requests" }, { "Retry-After": String(RETRY_AFTER_S), [THROTTLE_HEADER]: scope });
@@ -396,7 +399,7 @@ export class Relay {
       return this.write(rid, segs, info, method, body, ip, ifMatch, socket);
     } catch (e) {
       if (e instanceof PreconditionFailed) return json(412, e.value, { ETag: etagOf(e.value) });
-      if (e instanceof RuleError) return err(e.status, e.message);
+      if (e instanceof RuleError) return err(e.status, e.message, e.scope);
       throw e;
     }
   }
@@ -656,13 +659,57 @@ export class Relay {
   }
 
   /**
+   * Called when a stream or socket would be refused (`full()` = the cap is reached): a device that slept, changed
+   * network or was killed leaves its socket (or SSE stream) behind with no close, and nothing else ever frees it.
+   * One connection is dropped at a time, only until there is room, and only one not heard from for `staleStreamMs`.
+   * Silence is NOT proof of death: a web tab that yields to a Mac and a group device that is not the active one never
+   * write, installed web clients ping only after hearing nothing, and the object never sees the Mac's protocol pings.
+   * So sockets go in this order: those whose seat and device have a newer socket; then those that used to write
+   * presence; then the rest; the longest silent first. A live one that was cut reconnects. SSE streams come after: they
+   * are one-way, so nothing tells a dead one from a live one (oldest first). Returns false when the room is still full.
+   */
+  makeRoom(rid, full) {
+    if (!full()) return true;
+    const before = this.now() - this.space(rid).limits.staleStreamMs;
+    const sockets = [...this.sockets(rid)];
+    const newest = new Map();   // "seat/device" → when its newest socket connected
+    for (const { state } of sockets) if (state?.dev) newest.set(state.dev, Math.max(newest.get(state.dev) ?? 0, state.born ?? 0));
+    const rank = (s) => (s?.dev && (s.born ?? 0) < newest.get(s.dev) ? 0 : s?.beat ? 1 : 2);
+    const silent = sockets
+      .map((h) => ({ h, rank: rank(h.state), heard: Math.max(h.state?.at ?? 0, h.state?.seen ?? 0, h.pingAt?.() ?? 0) }))
+      .filter((c) => c.heard < before)
+      .sort((a, b) => a.rank - b.rank || a.heard - b.heard);
+    for (const { h } of silent) {
+      this.dropSocket(rid, h);
+      if (!full()) return true;
+    }
+    const sse = [...this.streams.get(rid) ?? [], ...this.externalSinks(rid)]
+      .filter((s) => (s.at ?? 0) < before).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    for (const s of sse) {
+      s.close("stale");
+      if (!full()) return true;
+    }
+    return !full();
+  }
+
+  /** Frees a socket taken for dead: it counts for nothing from here on, whether or not its close ever completes. */
+  dropSocket(rid, h) {
+    h.gone = true;
+    this.removeSocket(rid, h);
+    onSocketGone(this, rid, h);
+    h.save?.();
+    try { h.close?.(1001, "stale"); } catch { /* already gone */ }
+  }
+
+  /**
    * Checks a stream request and returns {segs, q, snapshot}; throws RuleError. Used by openSSE and by the
    * Durable Object (which keeps its streams as hibernating WebSockets).
    */
   prepareStream(rid, segs, info, q) {
     if (info.section === null) throw new RuleError(403, "Permission denied (stream the pair root)");
     if (q.shallow || q.first !== null || q.last !== null) throw new RuleError(400, "Streams take orderBy / startAt / endAt only");
-    if (this.streamCount(rid) >= this.space(rid).limits.maxStreams) throw new RuleError(429, "Too many streams");
+    const max = this.space(rid).limits.maxStreams;
+    if (!this.makeRoom(rid, () => this.streamCount(rid) >= max)) throw Object.assign(new RuleError(429, "Too many streams"), { scope: "streams" });
     this.stats.streamsOpened++;
     return { segs, q: q.ordered ? q : null, snapshot: this.read(rid, segs, info, q) };
   }
@@ -684,7 +731,7 @@ export class Relay {
       if (q.ordered && !(info.section === "messages" && info.key === null)) throw new RuleError(400, "Index not defined");
       return { rid: parsed.rid, ...this.prepareStream(parsed.rid, parsed.segs, info, q) };
     } catch (e) {
-      if (e instanceof RuleError) return { error: err(e.status, e.message) };
+      if (e instanceof RuleError) return { error: err(e.status, e.message, e.scope) };
       throw e;
     }
   }
@@ -701,7 +748,7 @@ export class Relay {
           if (this.streams.get(rid)?.size === 0) this.streams.delete(rid);
         };
         sink = {
-          segs, q: sq,
+          segs, q: sq, at: this.now(),
           send(event, data) {
             try { controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { drop(); }
           },

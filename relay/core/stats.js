@@ -229,10 +229,11 @@ export function kindOf(transport, method, segs = [], root = "pairs") {
  * is counted as "wouldblock" instead of its own status.)
  * Status class: "2xx" (101 counts as success), "2xxedge" (v0.30.3: a ≤ 0.25 client's tools read answered from the
  * Worker's edge cache, worker/src/edge-cache.js, without the Durable Object), "3xx", "4xx", "429", "429room" /
- * "429writes" (the room's request / write bucket, core/relay.js THROTTLE_HEADER), "429memo" (repeated by the Worker
+ * "429writes" (the room's request / write bucket, core/relay.js THROTTLE_HEADER), "429streams" / "429subs" (the room's
+ * stream cap / one socket's subscription cap), "429memo" (repeated by the Worker
  * without waking the object), "5xx". */
 export function statusClass(status, throttle = null, memo = false, edge = false) {
-  if (status === 429) return memo ? "429memo" : throttle === "room" || throttle === "writes" ? `429${throttle}` : "429";
+  if (status === 429) return memo ? "429memo" : ["room", "writes", "streams", "subs"].includes(throttle) ? `429${throttle}` : "429";
   if (status === 101 || (status >= 200 && status < 300)) return edge ? "2xxedge" : "2xx";
   if (status >= 300 && status < 400) return "3xx";
   if (status >= 400 && status < 500) return "4xx";

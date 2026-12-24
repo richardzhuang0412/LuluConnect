@@ -114,11 +114,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* 停用旧版本 (ui/cutoff-banner.js): the red strip under the title bar */
 .cutoff-banner { flex: none; background: #fdecea; color: #a8271b; border-bottom: 1px solid #f2b8b0; font-size: 13px; font-weight: 600; }
 .cutoff-banner[hidden] { display: none; }
-.cutoff-line { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+.cutoff-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 12px; }
 .cutoff-line + .cutoff-line { border-top: 1px solid #f2b8b0; }
-.cutoff-text { flex: 1; min-width: 0; }
+.cutoff-text { flex: 1 1 12em; min-width: 0; }
 .cutoff-btn { appearance: none; border: 0; border-radius: 999px; background: #cf4a3c; color: #fff; padding: 3px 12px; font-size: 12px; font-weight: 700; cursor: pointer; flex: none; }
 .cutoff-btn:hover { background: #b93d30; }
+.cutoff-link { appearance: none; border: 0; background: none; color: inherit; padding: 3px 0; font-size: 12px; text-decoration: underline; cursor: pointer; flex: none; }
 .conn-short { display: none; }   /* the 桌宠 window's pill (below) */
 .update { background: var(--accent-soft); border-radius: 999px; padding: 1px 4px 1px 10px; font-size: 12px; white-space: nowrap; }
 body.first-run .titlebar .ta-line { visibility: hidden; }
@@ -543,6 +544,22 @@ input.cr-interval { width: 5em; font-variant-numeric: tabular-nums; }
 .fb-thanks-big { font-size: 34px; }
 .fb-thanks-line { font-size: 16px; font-weight: 800; color: var(--ok); }
 .fb-thanks .fb-actions { justify-content: center; }
+.fb-thread[hidden], .fb-mine[hidden] { display: none; }
+.fb-thread, .fb-mine, .fb-list, .fb-msgs { display: flex; flex-direction: column; gap: 8px; }
+.fb-mine { border-top: 1px solid var(--line-2); padding-top: 10px; }
+.fb-mine-title { font-size: 12px; font-weight: 700; }
+.fb-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: transparent; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.fb-item-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fb-item-date { font-size: 11px; color: var(--ink-3); }
+.fb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; }
+.fb-msg { max-width: 88%; align-self: flex-end; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); }
+.fb-msg.author { align-self: flex-start; background: var(--accent-soft); }
+.fb-msg-who { font-size: 11px; color: var(--ink-3); }
+.fb-msg-text { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.fb-answer { min-height: 64px; }
+.fb-back { align-self: flex-start; }
+.fb-delete { align-self: center; font-size: 12px; }
+.fb-hint { margin-top: -4px; }
 
 /* 👗 造型衣橱 (js/ui/wardrobe.js) + 「看看样子」 grids */
 .sheet-card.wd-sheet { max-width: 600px; }
@@ -748,3 +765,7 @@ body.is-parked .titlebar .ta-line { visibility: hidden; }
   }
   .panes { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 }
+
+/* 「表情」 from the reply bubble: the 传话 sticker list alone */
+.compose.sticker-pick { box-shadow: none; padding: 0; background: none; border: 0; }
+.compose.sticker-pick:not(.with-text) .text-box, .compose.sticker-pick .mini-row, .compose.sticker-pick .compose-unsent, .compose.sticker-pick .compose-hint { display: none; }

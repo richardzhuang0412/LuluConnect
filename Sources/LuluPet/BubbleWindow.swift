@@ -59,8 +59,13 @@ final class BubbleWindow: NSPanel {
     var onDismiss: ((BubbleItem) -> Void)?
     /// v0.5: an item became the current bubble (for its sound).
     var onShow: ((BubbleItem) -> Void)?
-    /// Custom inline reply submitted from the bubble: `(originalItem, replyText)` (the bubble is already dismissed & marked read).
-    var onReply: ((BubbleItem, String) -> Void)?
+    /// A reply from the bubble: `(originalItem, typed text, sticker id)`, at least one of the two (the bubble is already
+    /// dismissed & marked read).
+    var onReply: ((BubbleItem, String, String?) -> Void)?
+    /// 「表情」 in the reply row: pick a sticker for this item (`sendStickerReply` sends it).
+    var onPickSticker: ((BubbleItem) -> Void)?
+    /// The bubble went off screen but keeps its queue (hidden / 勿扰 / full screen).
+    var onSuspend: (() -> Void)?
     /// Fired when inline reply editing begins / ends (so VisitController keeps the visitor from leaving mid-typing).
     var onReplyModeChanged: ((Bool) -> Void)?
     /// True while the user is typing a custom reply inside the bubble.
@@ -96,6 +101,7 @@ final class BubbleWindow: NSPanel {
         bubbleView.onToolButton = { [weak self] i in self?.pressToolButton(i) }
         bubbleView.onStartReply = { [weak self] in self?.beginReply() }
         bubbleView.onSubmitReply = { [weak self] text in self?.submitReply(text) }
+        bubbleView.onPickSticker = { [weak self] in self?.pickSticker() }
         bubbleView.onCancelReply = { [weak self] in self?.cancelReply() }
     }
 
@@ -120,9 +126,31 @@ final class BubbleWindow: NSPanel {
         onReplyModeChanged?(false)
     }
 
-    private func submitReply(_ raw: String) {
+    private func pickSticker() {
+        guard isReplying, let item = current else { return }
+        onPickSticker?(item)
+    }
+
+    /// The sticker picked for `item`. Words already typed in its reply row go first. If that bubble is no longer the
+    /// one on screen, the sticker still goes to the person it was picked for.
+    func sendStickerReply(_ id: String, to item: BubbleItem) {
+        if isReplying, current?.message?.id == item.message?.id, current?.pair == item.pair {
+            submitReply(bubbleView.replyText, sticker: id)
+        } else {
+            onReply?(item, "", id)
+        }
+    }
+
+    /// The keyboard back to the reply row (the picker was closed without picking).
+    func refocusReply() {
+        guard isReplying, !isSuspended else { return }
+        makeKeyAndOrderFront(nil)
+        bubbleView.focusReplyField(in: self)
+    }
+
+    private func submitReply(_ raw: String, sticker: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let item = current else {
+        guard !text.isEmpty || sticker != nil, let item = current else {
             cancelReply()
             return
         }
@@ -130,7 +158,7 @@ final class BubbleWindow: NSPanel {
         bubbleView.setReplyExpanded(false)
         onReplyModeChanged?(false)
         dismissCurrent()
-        onReply?(item, text)
+        onReply?(item, text, sticker)
     }
 
     /// Hidden `--demo-bubble-reply`: the reply path without the text field (nothing is activated or made key).
@@ -167,7 +195,7 @@ final class BubbleWindow: NSPanel {
             if item.wantsAck { item.header = Visits.pinnedHeader }
         }
         if current != nil {
-            bubbleView.configure(current!, pending: items.waiting.count)
+            configure(current!)
             relayout()
         }
         return items.count
@@ -187,6 +215,7 @@ final class BubbleWindow: NSPanel {
         autoHideWork?.cancel()
         autoHideWork = nil
         orderOut(nil)
+        onSuspend?()
     }
 
     /// Shows the current bubble again after `suspend()`.
@@ -307,9 +336,20 @@ final class BubbleWindow: NSPanel {
         }
     }
 
+    /// Draws `item`. While a reply is being typed (the visitor leaving, shown again after hiding) only the header and
+    /// the count change: hiding the field, even for a moment, takes its focus and the unfinished pinyin with it.
+    private func configure(_ item: BubbleItem) {
+        if isReplying {
+            bubbleView.setHeader(item.header)
+            bubbleView.setPendingCount(items.waiting.count)
+        } else {
+            bubbleView.configure(item, pending: items.waiting.count)
+        }
+    }
+
     private func render() {
         guard let item = current else { return }
-        bubbleView.configure(item, pending: items.waiting.count)
+        configure(item)
         relayout()
         guard !isSuspended else { return }
         orderFrontRegardless()
@@ -370,6 +410,12 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
     var onStartReply: (() -> Void)?
     var onSubmitReply: ((String) -> Void)?
     var onCancelReply: (() -> Void)?
+    var onPickSticker: (() -> Void)?
+    var replyText: String { replyField.stringValue }
+    func setHeader(_ s: String) {
+        header.stringValue = s
+        needsDisplay = true
+    }
     var tailOnTop = false { didSet { needsLayout = true } }
     var tailX: CGFloat = 0
 
@@ -395,6 +441,7 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
     private let ackButton = PillButton(small: true)
     private let replyButton = PillButton(small: true, secondary: true)
     private let sendReplyButton = PillButton(small: true)
+    private let stickerReplyButton = PillButton(small: true, secondary: true)
     private let replyField = NSTextField()
     private let quoteLabel = NSTextField(labelWithString: "")
     private var hasAck = false
@@ -403,6 +450,7 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
     private var quoteHeight: CGFloat = 0
     private static let quoteGap: CGFloat = 4
     private static let replyRowHeight: CGFloat = 26
+    private static let replyRowWidth: CGFloat = 270
     private static let replyRowGap: CGFloat = 8
     /// v0.10: up to two small buttons in the bottom row (right-aligned, like「收到 ❤️」, which they replace).
     private let toolButtons = [PillButton(small: true), PillButton(small: true)]
@@ -450,7 +498,11 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
             guard let self else { return }
             self.onSubmitReply?(self.replyField.stringValue)
         }
-        replyField.placeholderString = "回复 TA…（回车发送，Esc 取消）"
+        stickerReplyButton.title = "表情"
+        stickerReplyButton.isHidden = true
+        stickerReplyButton.toolTip = "回个表情（按 Tab 也可以）"
+        stickerReplyButton.onClick = { [weak self] in self?.onPickSticker?() }
+        replyField.placeholderString = "回复 TA…（Esc 取消）"   // longer ones are cut off beside 表情 and 发送
         replyField.font = Effects.roundedFont(12.5, weight: .regular)
         replyField.focusRingType = .none
         replyField.isBezeled = true
@@ -466,13 +518,14 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
             b.isHidden = true
             b.onClick = { [weak self] in self?.onToolButton?(i) }
         }
-        ([header, quoteLabel, footer, textLabel, gifView, previewLabel, button, ackButton, replyButton, replyField, sendReplyButton] + toolButtons).forEach { addSubview($0) }
+        ([header, quoteLabel, footer, textLabel, gifView, previewLabel, button, ackButton, replyButton, replyField, stickerReplyButton, sendReplyButton] + toolButtons).forEach { addSubview($0) }
     }
 
     func setReplyExpanded(_ expanded: Bool) {
         replyExpanded = expanded
         replyField.isHidden = !expanded
         sendReplyButton.isHidden = !expanded
+        stickerReplyButton.isHidden = !expanded
         replyButton.isHidden = !(hasReply && !expanded)
         ackButton.isHidden = !(hasAck && !expanded)
         if !expanded { replyField.stringValue = "" }
@@ -486,6 +539,10 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
             onSubmitReply?(replyField.stringValue)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            onPickSticker?()
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
@@ -508,6 +565,7 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
         if replyExpanded {
             if replyField.frame.contains(p) { return replyField.hitTest(p) ?? replyField }
             if sendReplyButton.frame.insetBy(dx: -3, dy: -3).contains(p) { return sendReplyButton }
+            if stickerReplyButton.frame.insetBy(dx: -3, dy: -3).contains(p) { return stickerReplyButton }
             return self
         }
         if isCard, !button.isHidden, button.frame.contains(p) { return button }
@@ -528,6 +586,7 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
         replyField.stringValue = ""
         replyField.isHidden = true
         sendReplyButton.isHidden = true
+        stickerReplyButton.isHidden = true
         ackButton.isHidden = !hasAck
         replyButton.isHidden = !hasReply
         if let q = item.replyQuote, !q.isEmpty {
@@ -663,7 +722,7 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
     }
 
     var fittingBubbleSize: NSSize {
-        let bottomW = replyExpanded ? 240 : (hasButtonRow ? (footer.isHidden ? 0 : footerWidth + 8) + rowButtonsWidth : footerWidth)
+        let bottomW = replyExpanded ? Self.replyRowWidth : (hasButtonRow ? (footer.isHidden ? 0 : footerWidth + 8) + rowButtonsWidth : footerWidth)
         let quoteW = quoteHeight > 0 ? min(240, ceil(quoteLabel.intrinsicContentSize.width)) : 0
         let innerW = max(contentSize.width, header.intrinsicContentSize.width, quoteW, bottomW, 60)
         let qh = quoteHeight > 0 ? quoteHeight + Self.quoteGap : 0
@@ -710,8 +769,11 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
             let sw = sendReplyButton.fittingWidth
             sendReplyButton.frame = NSRect(x: body.maxX - sw, y: body.minY + (Self.replyRowHeight - PillButton.smallHeight) / 2,
                                            width: sw, height: PillButton.smallHeight)
+            let pw = stickerReplyButton.fittingWidth
+            stickerReplyButton.frame = NSRect(x: sendReplyButton.frame.minX - 6 - pw, y: sendReplyButton.frame.minY,
+                                              width: pw, height: PillButton.smallHeight)
             replyField.frame = NSRect(x: body.minX, y: body.minY + 1,
-                                      width: max(60, body.width - sw - 6), height: Self.replyRowHeight - 2)
+                                      width: max(60, body.width - sw - pw - 12), height: Self.replyRowHeight - 2)
             footer.frame = .zero
         } else if hasButtonRow {
             var x = body.maxX

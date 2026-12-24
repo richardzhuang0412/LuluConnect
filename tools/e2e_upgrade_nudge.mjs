@@ -16,7 +16,7 @@
 //   4 after a reload: no notice for either pair
 //   5 停用旧版本 (§47): the relay's /notice.json is stubbed at the page (the Node relay has no such route; the Worker's own is
 //     tested in relay/test/cutoff.test.mjs): before the day, A's red strip says 「噜妹的噜噜版本太旧，M 月 D 日起…」 for B and
-//     「噜噜的…」 for C (two pairs → their names) and each old TA gets one cutoff notice; after the day 「…已被停用，叫 TA 更新」;
+//     「噜噜的…」 for C (two pairs → their names) and each old TA gets one cutoff notice; with the switch on 「…已被停用，TA 更新后才能收到消息」;
 //     my own version below the minimum → 「此版本已停用，请更新」; no notice (a relay without it) → no strip
 //   6 no page errors; no console line contains either code
 //
@@ -319,7 +319,7 @@ async function main() {
   await shot(A, "cutoff-strip-soon");
   await stub(gone, true);
   await A.reload(); await ready(A); await allOnline(A);
-  ok(await waitFor(async () => (await strip(A)).length === 2 && (await strip(A)).every((t) => /已被停用，叫 TA 更新/.test(t)), { timeout: 20_000 }), "5. A: after the day 「…已被停用，叫 TA 更新」", JSON.stringify(await strip(A)));
+  ok(await waitFor(async () => (await strip(A)).length === 2 && (await strip(A)).every((t) => /已被停用，TA 更新后才能收到消息复制提醒给 TA复制下载地址/.test(t)), { timeout: 20_000 }), "5. A: switch on 「…已被停用，TA 更新后才能收到消息」 + the two copy buttons", JSON.stringify(await strip(A)));
   await shot(A, "cutoff-strip-over");
   await ctxA.route("**/version.json*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: "0.25.0" }) }));
   await A.reload(); await ready(A); await allOnline(A);

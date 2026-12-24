@@ -9,6 +9,8 @@ final class NoticeWindow: NSPanel {
     private var hideWork: DispatchWorkItem?
     /// v0.4: while the pet is hidden no notice pops up.
     var suppressed = false
+    /// The notice on screen is about my own connection: the only kind that `.connected` takes away.
+    private(set) var aboutConnection = false
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 260, height: 100),
@@ -29,11 +31,14 @@ final class NoticeWindow: NSPanel {
     /// Shows the notice beside `petFrame` (the pet sprite's screen rect). With `autoHide`, it
     /// fades away by itself after that many seconds.
     func show(title: String?, body: String, actionTitle: String? = nil, action: (() -> Void)? = nil,
-              autoHide: TimeInterval? = nil, urgent: Bool = false, beside petFrame: NSRect) {
+              links: [(title: String, run: () -> Void)] = [],
+              autoHide: TimeInterval? = nil, urgent: Bool = false, connection: Bool = false, beside petFrame: NSRect) {
         guard !suppressed else { return }
+        aboutConnection = connection
         let view = NoticeView(
-            title: title, message: body, actionTitle: actionTitle, urgent: urgent,
+            title: title, message: body, actionTitle: actionTitle, linkTitles: links.map(\.title), urgent: urgent,
             onAction: { [weak self] in self?.dismiss(); action?() },
+            onLink: { [weak self] i in self?.dismiss(); links[i].run() },
             onClose: { [weak self] in self?.dismiss() }
         )
         let host = FirstClickHostingView(rootView: view)
@@ -97,9 +102,12 @@ private struct NoticeView: View {
     let title: String?
     let message: String
     let actionTitle: String?
+    /// Small underlined actions above the button.
+    var linkTitles: [String] = []
     /// 停用旧版本: red instead of orange.
     var urgent = false
     let onAction: () -> Void
+    var onLink: (Int) -> Void = { _ in }
     let onClose: () -> Void
 
     private static let orange = Color(red: 0.91, green: 0.54, blue: 0.29)
@@ -129,6 +137,17 @@ private struct NoticeView: View {
                 .foregroundStyle(urgent ? Self.red : Color(white: 0.3))
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
+            if !linkTitles.isEmpty {
+                HStack(spacing: 12) {
+                    Spacer()
+                    ForEach(Array(linkTitles.enumerated()), id: \.offset) { i, title in
+                        Button(action: { onLink(i) }) {
+                            Text(title).font(.system(size: 11, design: .rounded)).underline().foregroundStyle(accent)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
             if let actionTitle {
                 HStack {
                     Spacer()

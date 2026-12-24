@@ -8,6 +8,8 @@ import Foundation
 ///   "app":{"platform":"mac",…,"version":"x.y.z"},"lang":"zh"}` → 201 `{"ok":true}`, 400, 413, 429 (+ Retry-After).
 /// Always the author's relay (`HostedRelay.url(config: nil, …)`: the built-in address or a test override), also for
 /// pairs on their own Firebase. Nothing else goes along, and nothing is sent until 发送 is pressed.
+/// §51: plus "reply", the hash of a random secret made for this one feedback (`FeedbackThreads`), so the author can
+/// answer. A relay that keeps it answers `{"ok":true,"reply":true}`; an older one ignores it.
 public enum FeedbackCategory: String, CaseIterable, Codable, Sendable {
     case bug, idea, praise, other
 
@@ -41,8 +43,9 @@ public struct FeedbackPayload: Encodable, Equatable, Sendable {
     public var contact: String?
     public var app: App
     public var lang = "zh"
+    public var reply: String?
 
-    private enum CodingKeys: String, CodingKey { case v, category, text, contact, app, lang }
+    private enum CodingKeys: String, CodingKey { case v, category, text, contact, app, lang, reply }
 
     /// `contact` is always present (null when empty).
     public func encode(to encoder: Encoder) throws {
@@ -53,6 +56,7 @@ public struct FeedbackPayload: Encodable, Equatable, Sendable {
         if let contact { try c.encode(contact, forKey: .contact) } else { try c.encodeNil(forKey: .contact) }
         try c.encode(app, forKey: .app)
         try c.encode(lang, forKey: .lang)
+        try c.encodeIfPresent(reply, forKey: .reply)
     }
 
     public func jsonData() throws -> Data {
@@ -94,7 +98,8 @@ public enum Feedback {
     public enum Problem: Equatable, Sendable { case empty, tooLong, contactTooLong }
 
     /// The outcome of one send.
-    public enum Outcome: Equatable, Sendable { case sent, offline, tooMany, tooLarge, error }
+    /// `.sentReply`: sent, and the relay kept the reply hash (the author can answer).
+    public enum Outcome: Equatable, Sendable { case sent, sentReply, offline, tooMany, tooLarge, error }
 
     /// Lengths as the counter shows them and the relay counts them (UTF-16 units, like JavaScript's `.length`).
     public static func length(_ s: String) -> Int { s.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count }
@@ -122,12 +127,12 @@ public enum Feedback {
     }
 
     /// The body to send, or nil while the draft is not sendable.
-    public static func payload(_ d: FeedbackDraft, platform: String = "mac", version raw: String?) -> FeedbackPayload? {
+    public static func payload(_ d: FeedbackDraft, platform: String = "mac", version raw: String?, reply: String? = nil) -> FeedbackPayload? {
         guard validate(text: d.text, contact: d.contact) == nil else { return nil }
         let contact = d.contact.trimmingCharacters(in: .whitespacesAndNewlines)
         return FeedbackPayload(category: d.category, text: d.text.trimmingCharacters(in: .whitespacesAndNewlines),
                                contact: contact.isEmpty ? nil : contact,
-                               app: .init(platform: platform, version: version(raw)))
+                               app: .init(platform: platform, version: version(raw)), reply: reply)
     }
 
     /// `<relay>/_relay/feedback`.
@@ -149,6 +154,7 @@ public enum Feedback {
     public static func message(_ o: Outcome) -> String {
         switch o {
         case .sent: return "谢谢！已经收到啦"
+        case .sentReply: return "收到啦！作者回复后会在这里告诉你"
         case .offline: return "没连上网，稍后再试"
         case .tooMany: return "发得有点多啦，过一会儿再试"
         case .tooLarge: return "写得太长啦，删掉一点再发"
@@ -166,25 +172,41 @@ public enum Feedback {
 
     /// The line under the form: exactly what goes along with the text.
     public static func sentAlongLine(platform: String = "Mac", version raw: String?) -> String {
-        "会一起发送：平台和版本（\(platform) \(version(raw))）。不会发送聊天记录、配对码或其他任何内容。"
+        "会一起发送：平台和版本（\(platform) \(version(raw))），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。"
     }
 
     /// POSTs one payload; never throws. Network failures (no connection, DNS, timeout) read as `.offline`.
     public static func send(_ payload: FeedbackPayload, base: String, session: URLSession = .shared, timeout: TimeInterval = 15) async -> Outcome {
-        guard let url = url(base: base), let body = try? payload.jsonData() else { return .error }
+        await deliver(payload, base: base, session: session, timeout: timeout).outcome
+    }
+
+    /// `send`, plus `unknown`: it cannot be told whether the relay stored it (timeout / connection lost, 5xx, an
+    /// unreadable 200), so a reply ticket must be kept. A 201 counts as kept even when its body cannot be read.
+    public static func deliver(_ payload: FeedbackPayload, base: String, session: URLSession = .shared,
+                               timeout: TimeInterval = 15) async -> (outcome: Outcome, unknown: Bool) {
+        guard let url = url(base: base), let body = try? payload.jsonData() else { return (.error, false) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpShouldHandleCookies = false
         req.httpBody = body
         do {
-            let (_, resp) = try await session.data(for: req)
-            return outcome(status: (resp as? HTTPURLResponse)?.statusCode ?? 0)
-        } catch let e as URLError where [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost,
-                                         .timedOut, .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains(e.code) {
-            return .offline
+            let (data, resp) = try await session.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let result = outcome(status: status)
+            if result == .sent, payload.reply != nil {
+                let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                if answer?["reply"] as? Bool == true || (answer == nil && status == 201) { return (.sentReply, false) }
+                return answer == nil ? (.error, true) : (result, false)
+            }
+            return (result, status >= 500)
+        } catch let e as URLError where [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+                                         .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains(e.code) {
+            return (.offline, false)   // never left this Mac
+        } catch let e as URLError where [.networkConnectionLost, .timedOut].contains(e.code) {
+            return (.offline, true)
         } catch {
-            return .error
+            return (.error, true)
         }
     }
 }

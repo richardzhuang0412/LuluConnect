@@ -34,6 +34,7 @@ import * as notify from "../notify.js";
 import { minimalPrefs, switchMode, setFavicon, notifyIcon } from "./mode.js";
 import { titleText, shownName, partnerNotice, stickerText, readable, notifyPartner, wantsOtherPairCard, miPlaceholder } from "./logic.js";
 import { createNotices } from "./notices.js";
+import { openFeedback, startFeedbackReplies } from "../feedback.js";
 import { createMiniTools } from "./tools.js";
 import { createMiniCompose } from "./compose.js";
 import { modeSection } from "./settings-section.js";
@@ -347,12 +348,13 @@ export async function runMinimal(config, { version, pairs }) {
     el: $("#cutoff-banner"), store, fetchFn: (...a) => fetch(...a), base: () => hostedRelayURL(), list: () => rt.list(),
     mine: () => (window.luluDesktop?.isDesktop && window.luluDesktop.version) || version(),
     update: () => (window.luluDesktop?.isDesktop ? window.luluDesktop.installUpdate?.() : location.reload()),
+    changed: () => syncUpgradeTodo(),
   });
   const upgrade = createUpgradeNudge({
     mine: () => version(),
-    show: ({ pair, line, onShown }) => {
+    show: ({ pair, line, button = PING_BUTTON, onShown }) => {
       const done = notices.add({ tag: "upgrade-" + pair.id, tone: "ta", title: nameFor(pair), line,
-        buttons: [{ title: PING_BUTTON, primary: true }, { title: "知道啦" }] });
+        buttons: [{ title: button, primary: true }, { title: "知道啦" }] });
       onShown();   // a card is on screen as soon as it is added
       return done;
     },
@@ -362,9 +364,17 @@ export async function runMinimal(config, { version, pairs }) {
   });
   cutoff.attach(upgrade);
   let upgradeTodoKey = "null";
+  /** 待设置's 「TA 的版本比你旧」 follows the current pair (presence reads, the notice, the minute re-check). */
+  function syncUpgradeTodo() {
+    const pair = cur(), k = pair ? JSON.stringify(upgrade.status(pair)) : "null";
+    if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
+  }
   function upgradeTodo(pair) {
     const s = pair ? upgrade.status(pair) : null;
-    return s && { ...s, ping: () => { upgrade.ping(pair); countTodos(); } };
+    return s && { ...s, ping: () => {
+      if (s.cutoff) upgrade.press(pair, s.state === "copy" ? "copy" : "ping"); else upgrade.ping(pair);
+      countTodos();
+    } };
   }
 
   // ---- 发给谁？ (multi-pair phase 2): every explicit send (传话, stickers, ❤️, 喝水 / 动动) ----
@@ -659,11 +669,7 @@ export async function runMinimal(config, { version, pairs }) {
     st.online = !!online;
     upgrade.check(pair);   // TA's Mac older than mine → 「叫 TA 升级」 once per TA version
     cutoff.refresh();      // 停用旧版本: TA's version below the announced minimum → the red strip
-    if (pair === cur()) {
-      renderPartner();
-      const k = JSON.stringify(upgrade.status(pair));   // 待设置's 「TA 的版本比你旧」 follows
-      if (k !== upgradeTodoKey) { upgradeTodoKey = k; countTodos(); }
-    }
+    if (pair === cur()) renderPartner();
     refreshPickers();
   });
   const withVia = (pair, msgs) => { for (const m of msgs) m.via = viaFor(pair); return msgs; };
@@ -846,6 +852,16 @@ export async function runMinimal(config, { version, pairs }) {
   rt.watchOtherTabs(() => location.reload());   // another tab added / removed / promoted a pair: this copy is stale
   const pendingAction = await notify.takePending();
   if (pendingAction) handleAction(pendingAction);
+  // §51: the author's replies to 意见反馈, as a card here (the full layout says it with the pet's bubble)
+  startFeedbackReplies({
+    show: ({ header, line, tag, onShown, buttons }) => {
+      const done = notices.add({ tag, title: header, line, buttons });
+      onShown();   // a card is on screen as soon as it is added
+      return done;
+    },
+    quiet: () => document.hidden || dnd.isOn() || pomodoro.focusing(),
+    open: (thread) => openFeedback({ version, thread }),
+  });
   whatsNew(version(), (seenV) => openChangelog(version(), seenV));
   compose.focus();
 

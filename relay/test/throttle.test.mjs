@@ -42,7 +42,7 @@ test("only the room's request and write buckets tag their 429 (X-Relay-Throttle)
     assert.equal(s.status, 200);
     const r = await call("GET", P("messages"), undefined, { accept: "text/event-stream" });
     assert.equal(r.status, 429);
-    assert.equal(r.headers.get(THROTTLE_HEADER), null, "the stream cap must not hold back REST");
+    assert.equal(r.headers.get(THROTTLE_HEADER), "streams", "counted apart; the Worker repeats only room / writes (below)");
     await s.body.cancel();
   }
 });
@@ -97,7 +97,15 @@ test("the Worker repeats a room / writes refusal for 2 s without waking the obje
   assert.equal((await go("DELETE")).status, 429, "a room refusal covers writes too");
   assert.equal(seen.length, n, "both answered by the Worker");
 
-  // An untagged 429 (message bucket, stream cap, group slot) is never repeated.
+  // An untagged 429 (message bucket, group slot) is never repeated, nor the stream cap's "streams".
+  for (const other of ["streams", "subs"]) {
+    scope = other;
+    now += THROTTLE_MEMO_MS;
+    const before = seen.length;
+    await go("GET");
+    await go("GET");
+    assert.equal(seen.length, before + 2, `${other}: not repeated by the Worker`);
+  }
   now += THROTTLE_MEMO_MS;
   scope = null;
   const { env: env2, seen: seen2 } = fakeEnv(() => new Response('{"error":"Too many messages"}', { status: 429, headers: { "Retry-After": "30" } }));

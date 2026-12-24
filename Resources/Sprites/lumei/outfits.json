@@ -53,5 +53,29 @@
  "sunhat": {
   "label": "遮阳帽白裙",
   "since": "0.28"
+ },
+ "whitesweater": {
+  "label": "白毛衣白花帽",
+  "since": "0.37"
+ },
+ "bunnyhood": {
+  "label": "白兔兜帽粉蓝裙",
+  "since": "0.37"
+ },
+ "furcoat": {
+  "label": "粉毛领大衣",
+  "since": "0.37"
+ },
+ "dino": {
+  "label": "粉色小恐龙",
+  "since": "0.37"
+ },
+ "queen": {
+  "label": "纸牌女王裙",
+  "since": "0.37"
+ },
+ "wedding": {
+  "label": "婚纱",
+  "since": "0.37"
  }
 }

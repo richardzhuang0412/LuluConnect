@@ -154,7 +154,16 @@
 }
 .lw-pill-btn.primary { background: var(--lw-accent); color: #fff; }
 .lw-pill-btn.small { padding: 3px 10px; font-size: 11.5px; background: var(--lw-accent); color: #fff; }
+.lw-pill-btn.small.secondary { background: #f3e6d9; color: var(--lw-ink); }
 .lw-pill-btn:active { transform: scale(0.96); }
+.lw-bubble.replying { cursor: default; width: min(250px, calc(100% - 8px)); max-width: min(250px, calc(100% - 8px)); }
+/* The pet window is small (≈ 220×250): while replying, TA's words are one line and the picture is just its name, so the
+   bubble stays above the pet. */
+.lw-bubble.replying .lw-b-sticker, .lw-bubble.replying .lw-b-note { display: none; }
+.lw-bubble.replying .lw-b-text { white-space: nowrap; text-overflow: ellipsis; max-height: 1.5em; }
+.lw-b-input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 4px 9px; border: 1px solid rgba(238, 132, 41, 0.35);
+  border-radius: 10px; font: 13px/1.3 var(--lw-font); color: var(--lw-ink); background: #fff; }
+@media (pointer: coarse) { .lw-b-input { font-size: 16px; } }   /* iOS zooms into smaller boxes */
 @media (pointer: coarse) { .lw-pill-btn, .lw-pill-btn.small { padding: 7px 14px; font-size: 13px; } }
 
 /* ---- 想 TA cloud ---- */

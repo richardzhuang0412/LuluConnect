@@ -116,6 +116,7 @@ func runRoomSocketTests() async {
     check(encoded >= 15 && decoded >= 20, "goldens: \(encoded) frames encoded, \(decoded) decoded")
 
     await runRoomSocketIntegration()
+    await runAbandonedSocketCheck()
 }
 
 // MARK: Through the real relay
@@ -127,7 +128,8 @@ private final class NodeRelay {
     let countersFile: URL
     let dir: URL
 
-    init?(ws: Bool) {
+    /// `silent`: GETs of `presence/lumei` are never answered, and the counters file also says how many sockets are open.
+    init?(ws: Bool, silent: Bool = false) {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("lulu-socket-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         countersFile = dir.appendingPathComponent("counters.json")
@@ -138,7 +140,11 @@ private final class NodeRelay {
         const { startRelay } = await import(\(String(decoding: try! JSONSerialization.data(withJSONObject: server, options: .fragmentsAllowed), as: UTF8.self)));
         const r = await startRelay({ port: 0, ws: \(ws), log: () => {} });
         const out = process.argv[2];
-        setInterval(() => writeFileSync(out, JSON.stringify(r.counters)), 50);
+        if (\(silent)) {
+          const real = r.relay.fetch.bind(r.relay);
+          r.relay.fetch = (req, o) => req.method === "GET" && req.url.includes("/presence/lumei.json") ? new Promise(() => {}) : real(req, o);
+        }
+        setInterval(() => writeFileSync(out, JSON.stringify(\(silent) ? { ...r.counters, socketsOpen: r.relay.metrics().socketsOpen } : r.counters)), 50);
         for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => process.exit(0));
         console.log("ready " + r.url);
         """
@@ -197,6 +203,28 @@ private func firstEvent(_ stream: AsyncThrowingStream<SSEEvent, Error>, timeout:
         group.cancelAll()
         return first
     }
+}
+
+/// A request that times out on a quiet socket gives the socket up: it must be closed, or it stays open on the relay with
+/// its subscriptions counting against the room's stream cap.
+private func runAbandonedSocketCheck() async {
+    guard let relay = NodeRelay(ws: true, silent: true) else { print("SKIP abandoned socket check: node relay did not start"); return }
+    defer { relay.stop() }
+    let keys = PairKeys(secret: "SAMPLETESTABCDEFGHJKLMNP")
+    let pool = RoomSocketPool(session: URLSession(configuration: .ephemeral))
+    let client = FirebaseClient(databaseURL: relay.url, pairCode: keys.routingId, session: .shared, sealer: Sealer(keys: keys), sockets: pool)
+    // Kept running: its subscription holds the socket open.
+    let stream = client.messageStream(since: 0)
+    let subscribed = Task { do { for try await _ in stream {} } catch {} }
+    try? await Task.sleep(nanoseconds: 2_500_000_000)   // quiet for longer than the request will wait
+    let before = await relay.counters()["socketsOpen"]
+    check(before == 1, "abandoned socket: one socket open (\(String(describing: before)))")
+    _ = try? await client.room.send("GET", "presence/lumei", timeout: 1)
+    try? await Task.sleep(nanoseconds: 1_000_000_000)
+    let after = await relay.counters()["socketsOpen"]
+    check(after == 0, "abandoned socket: closed after the timed-out request (\(String(describing: after)) still open)")
+    subscribed.cancel()
+    await pool.reset()
 }
 
 private func runRoomSocketIntegration() async {

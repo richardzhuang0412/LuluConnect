@@ -8,6 +8,8 @@
 // → 201 {"ok":true}; 400 bad request; 413 too large; 429 {"error":"too many"} + Retry-After.
 // Always the author's relay (the same host as 噜噜中转), also for pairs on their own Firebase. Nothing else is sent:
 // no chat, no pair code, no device id, no logs. Nothing is sent unless the person presses 发送.
+// §51: plus "reply": the hash of a random secret made for this one feedback (js/core/feedback-threads.js), so the
+// author can answer. A relay that keeps it answers {"ok":true,"reply":true}; an older one ignores it.
 
 export const FEEDBACK_PATH = "/_relay/feedback";
 export const MAX_TEXT = 2000;
@@ -26,6 +28,7 @@ const PLATFORM_NAMES = { mac: "Mac", windows: "Windows", linux: "Linux", web: "�
 export const MESSAGES = {
   sending: "正在发送…",
   sent: "谢谢！已经收到啦",
+  sentReply: "收到啦！作者回复后会在这里告诉你",
   offline: "没连上网，稍后再试",
   tooMany: "发得有点多啦，过一会儿再试",
   tooLarge: "写得太长啦，删掉一点再发",
@@ -37,7 +40,7 @@ export const MESSAGES = {
 
 /** The privacy line under the form: exactly what goes along with the text. */
 export const sentAlongLine = (platform, version) =>
-  `会一起发送：平台和版本（${platformName(platform)}${version ? ` ${version}` : ""}）。不会发送聊天记录、配对码或其他任何内容。`;
+  `会一起发送：平台和版本（${platformName(platform)}${version ? ` ${version}` : ""}），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。`;
 
 export const platformName = (p) => PLATFORM_NAMES[p] ?? "网页版";
 
@@ -70,7 +73,7 @@ export function validateFeedback({ category, text, contact }) {
 }
 
 /** The JSON body, exactly the contract's shape (key order included). Throws on an invalid draft. */
-export function buildFeedbackPayload({ category, text, contact, platform, version }) {
+export function buildFeedbackPayload({ category, text, contact, platform, version, reply = null }) {
   const bad = validateFeedback({ category, text, contact });
   if (bad) throw new Error(`feedback: ${bad}`);
   const c = String(contact ?? "").trim();
@@ -81,6 +84,7 @@ export function buildFeedbackPayload({ category, text, contact, platform, versio
     contact: c ? c : null,
     app: { platform: PLATFORMS.includes(platform) ? platform : "web", version: feedbackVersion(version) },
     lang: "zh",
+    ...(reply ? { reply } : {}),
   };
 }
 
@@ -96,10 +100,13 @@ export function classifyStatus(status) {
 }
 
 /**
- * Sends one payload. → "sent" | "offline" | "tooMany" | "tooLarge" | "error"; never throws.
+ * `meta.unknown` is set when it cannot be told whether the relay stored it (timeout / network, 5xx, an
+ * unreadable 200). A 201 counts as kept even when its body cannot be read.
+ * Sends one payload. → "sent" | "sentReply" (the relay kept the reply hash) | "offline" | "tooMany" | "tooLarge" |
+ * "error"; never throws.
  * `fetchFn` = the platform fetch (passed in: core has no network of its own); `online` = navigator.onLine (false → "offline" without trying).
  */
-export async function sendFeedback(payload, { base, fetchFn, online = true, timeoutMs = 15_000 } = {}) {
+export async function sendFeedback(payload, { base, fetchFn, online = true, timeoutMs = 15_000, meta = {} } = {}) {
   if (online === false) return "offline";
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
@@ -112,8 +119,16 @@ export async function sendFeedback(payload, { base, fetchFn, online = true, time
       credentials: "omit",
       cache: "no-store",
     });
-    return classifyStatus(r.status);
+    const result = classifyStatus(r.status);
+    if (r.status >= 500) meta.unknown = true;
+    if (result === "sent" && payload.reply) {
+      const body = await r.json().catch(() => null);
+      if (body?.reply === true || (!body && r.status === 201)) return "sentReply";
+      if (!body) { meta.unknown = true; return "error"; }
+    }
+    return result;
   } catch {
+    meta.unknown = true;
     return "offline";   // network error / DNS / timeout: from here it looks the same as no network
   } finally {
     if (timer) clearTimeout(timer);
@@ -127,12 +142,13 @@ export async function sendFeedback(payload, { base, fetchFn, online = true, time
  */
 export const DRAFT_KEY = "feedbackDraft";
 
-export function createFeedbackForm({ storage, platform, version, send, onChange = () => {} }) {
+export function createFeedbackForm({ storage, platform, version, send, begin = null, end = () => {}, onChange = () => {} }) {
   const saved = storage.get(DRAFT_KEY, null);
   const s = {
     category: CATEGORY_SET.has(saved?.category) ? saved.category : "bug",
     text: typeof saved?.text === "string" ? saved.text.slice(0, MAX_TEXT) : "",
     contact: typeof saved?.contact === "string" ? saved.contact.slice(0, MAX_CONTACT) : "",
+    replyable: false,   // the last one sent can be answered in the app
     status: "idle",   // idle | sending | sent | offline | tooMany | tooLarge | error | empty | tooLong | contactTooLong
   };
   const keep = () => storage.set(DRAFT_KEY, { category: s.category, text: s.text, contact: s.contact });
@@ -150,7 +166,8 @@ export function createFeedbackForm({ storage, platform, version, send, onChange 
       count: n, max: MAX_TEXT,
       placeholder: CATEGORIES.find((c) => c.value === s.category).placeholder,
       canSend: s.status !== "sending" && validateFeedback(s) === null,
-      message: MESSAGES[s.status] ?? null,
+      message: MESSAGES[s.status === "sent" && s.replyable ? "sentReply" : s.status] ?? null,
+      replyable: s.replyable,
       sentAlong: sentAlongLine(platform, feedbackVersion(typeof version === "function" ? version() : version)),
     };
   }
@@ -158,11 +175,18 @@ export function createFeedbackForm({ storage, platform, version, send, onChange 
     if (s.status === "sending") return s.status;
     const bad = validateFeedback(s);
     if (bad) { s.status = bad; changed(); return s.status; }
-    const payload = buildFeedbackPayload({ ...s, platform, version: typeof version === "function" ? version() : version });
+    const draft = { category: s.category, text: s.text, contact: s.contact };
     s.status = "sending";
     changed();
+    // the reply ticket is saved (begin) before the request; no crypto: sent without replies
+    const t = begin ? await Promise.resolve().then(() => begin({ category: draft.category, text: draft.text.trim() })).catch(() => null) : null;
+    const payload = buildFeedbackPayload({ ...draft, platform, version: typeof version === "function" ? version() : version, reply: t?.reply });
+    const meta = {};
     let result;
-    try { result = await send(payload); } catch { result = "error"; }
+    try { result = await send(payload, meta); } catch { result = "error"; meta.unknown = true; }
+    s.replyable = result === "sentReply" && !!t;
+    if (t) end(t, s.replyable ? "kept" : meta.unknown ? "unknown" : result === "sent" ? "unsupported" : "refused");
+    if (result === "sentReply") result = "sent";
     s.status = result === "sent" ? "sent" : (MESSAGES[result] ? result : "error");
     if (s.status === "sent") {
       storage.remove(DRAFT_KEY);

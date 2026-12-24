@@ -34,8 +34,9 @@ test("no innerHTML / outerHTML / insertAdjacentHTML / document.write / eval / ne
 
 test("external URLs only from the allow-list", () => {
   // relay.richzlulupet.com = 噜噜中转 (core/hosted.js RELAY_URL); app.richzlulupet.com/help = the help page, opened in the
-  // system browser by the Windows client (ui/help.js HELP_URL; nothing is fetched from it).
-  const allowed = /^https?:\/\/(api\.open-meteo\.com|geocoding-api\.open-meteo\.com|127\.0\.0\.1|localhost|<[^>]+>\.firebaseio\.com|<[^>]+>\.<[^>]+>\.firebasedatabase\.app|relay\.richzlulupet\.com|app\.richzlulupet\.com\/(help|download)|github\.com\/richardzhuang0412\/LuluConnect\/releases\/latest\/download\/)([/:?#]|$)/;
+  // system browser by the Windows client (ui/help.js HELP_URL; nothing is fetched from it). The bare app host is the only
+  // prefix a link in the author's feedback reply may have (core/feedback-threads.js LINK_HOST; nothing is fetched).
+  const allowed = /^https?:\/\/(api\.open-meteo\.com|geocoding-api\.open-meteo\.com|127\.0\.0\.1|localhost|<[^>]+>\.firebaseio\.com|<[^>]+>\.<[^>]+>\.firebasedatabase\.app|relay\.richzlulupet\.com|app\.richzlulupet\.com(\/(help|download))?|github\.com\/richardzhuang0412\/LuluConnect\/releases\/latest\/download\/)([/:?#]|$)/;
   const bad = [];
   for (const p of files(jsRoot)) {
     for (const m of readFileSync(p, "utf8").matchAll(/https?:\/\/[^\s"'`)\]（）]+/g)) {

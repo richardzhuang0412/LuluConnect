@@ -587,13 +587,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.onAddPair = { [weak self] in self?.openAddPair() }
         statusMenu.onWhatsNew = { [weak self] in self?.openWhatsNew(page: .updates) }   // v0.13
         statusMenu.onSetupTodos = { [weak self] in self?.openWhatsNew(page: .todos) }
-        statusMenu.onPingUpgrade = { [weak self] in self?.pingPartnerToUpgrade() }   // v0.15.5
+        statusMenu.onPingUpgrade = { [weak self] cutoff in self?.pingPartnerToUpgrade(stoppedButton: cutoff) }   // v0.15.5
+        statusMenu.onCopyReminder = { [weak self] in self?.copyReminder(self?.pairs.current) }
+        statusMenu.onCopyDownloadAddress = { [weak self] in self?.copyDownloadAddress() }
         statusMenu.onUpdateSelf = { [weak self] in self?.updater.updateTapped() }   // 停用旧版本
         statusMenu.onCheckUpdate = { [weak self] in self?.updater.check(manual: true) }   // v0.14
         statusMenu.onFeedback = { [weak self] in self?.openFeedback() }   // v0.29
         statusMenu.onWardrobe = { [weak self] in self?.openWardrobe() }   // v0.30 造型衣橱
         statusMenu.onUpdateTapped = { [weak self] in self?.updater.updateTapped() }
         statusMenu.onOpen = { [weak self] in
+            self?.evaluateUpgradeNudge()   // 停用旧版本: also for a TA who is offline (no presence read to trigger it)
             self?.syncSetupTodoMenu()   // v0.13: recomputed each time the menu opens
             self?.checkDNDExpiry(reason: "menu")
             self?.noteActivity("menu")
@@ -638,12 +641,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if replying {
                 self?.visits.holdVisitorForReply()
             } else {
+                self?.replyStickers?.dismiss()
                 self?.visits.bubbleDismissed()
             }
         }
-        bubble.onReply = { [weak self] item, text in
-            self?.sendBubbleReply(text, to: item)
+        bubble.onReply = { [weak self] item, text, sticker in
+            self?.sendBubbleReply(text, sticker: sticker, to: item)
         }
+        bubble.onPickSticker = { [weak self] item in self?.openReplyStickers(for: item) }
+        bubble.onSuspend = { [weak self] in self?.replyStickers?.dismiss() }
         visits.onSound = { [weak self] keys, who in
             self?.sound.playFirstAvailable(keys, visitor: who, allowIntimate: self?.visits.policy.allowsIntimateAutomatically ?? true)
         }
@@ -795,6 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // --- end v0.11 welcome
         planUpgradeCard(hadConfig: hadConfig)
         startCutoff()
+        checkFeedbackReplies(force: true)   // §51
         syncSetupTodoMenu()
         if let text = options.demoFeedback {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -1421,7 +1428,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The to-dos right now (pure rules in `SetupTodos`; recomputed from the live state every time).
     private func setupTodoList() -> [SetupTodo] {
         let paired = config.map { $0.effectiveMode != .solo } ?? false
-        var older = options.demoWhatsNewHelp
+        let warning = currentCutoffWarning()?.1
+        var older = options.demoWhatsNewHelp || warning?.phase == .over   // a refused TA is offline
         if paired, partnerOnline == true,
            case .partnerOlder = UpgradeNudge.evaluate(mine: AppVersionSource.current, partner: channel?.partnerPresence?.app, lastNudged: nil) {
             older = true
@@ -1429,7 +1437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ts = toolsStore.settings
         return SetupTodos.compute(hasCity: weatherStore.myPlace != nil,
                                   waterOn: ts.waterEnabled, standOn: ts.standEnabled,
-                                  paired: paired || options.demoWhatsNewHelp, partnerOlder: older, dismissed: store.setupTodoDismissed)
+                                  paired: paired || options.demoWhatsNewHelp, partnerOlder: older, partnerCutoff: warning, dismissed: store.setupTodoDismissed)
     }
 
     private func syncSetupTodoMenu() { statusMenu.setSetupTodoCount(setupTodoList().count) }
@@ -1451,7 +1459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The「升级到 vX 啦」card from my own pet, once the pet is on screen and nothing (hidden / 勿扰 / focus round)
     /// holds bubbles back; retried whenever one of those ends. Dismissing it or 「看看」 records the version.
     private func showUpgradeCardIfFree() {
-        defer { updater.showCardIfFree() }   // v0.14: a found update waits for the same moments
+        defer { updater.showCardIfFree(); noticeFeedbackReply() }   // v0.14: a found update (and §51 a reply) waits for the same moments
         guard let n = pendingUpgradeCard, let current = AppVersionSource.current, pet != nil,
               !windowsHidden, !dndOn, !holdingForFocus else { return }
         pendingUpgradeCard = nil
@@ -1466,15 +1474,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: v0.29 意见反馈
 
     private var feedbackWindow: FeedbackWindow?
+    /// §51: runs only while a sent feedback can still get a reply; the relay is asked every 6 h (and at launch).
+    private var feedbackTimer: Timer?
+    private var feedbackNoticeQueued = Set<String>()
+
+    /// At launch and on each tick. No request, and no timer, without an open ticket.
+    private func checkFeedbackReplies(force: Bool) {
+        syncFeedbackTimer()
+        let defaults = store.defaults
+        let base = HostedRelay.url(config: nil, defaults: defaults)
+        Task { [weak self] in
+            if await FeedbackThreads.poll(defaults: defaults, base: base, force: force) {
+                NSLog("[lulu] feedback: replies checked")
+                self?.feedbackWindow?.model.reload()
+            }
+            self?.noticeFeedbackReply()
+        }
+    }
+
+    private func syncFeedbackTimer() {
+        let open = !FeedbackThreads.load(from: store.defaults).open(now: Date().timeIntervalSince1970 * 1000).isEmpty
+        if !open { feedbackTimer?.invalidate(); feedbackTimer = nil; return }
+        guard feedbackTimer == nil else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkFeedbackReplies(force: false) }
+        }
+        t.tolerance = 300
+        feedbackTimer = t
+    }
+
+    /// 「作者回复了你的反馈 💬」 beside the pet, in the bubble queue: once per reply (remembered when it is really on
+    /// screen), and not while hidden / fullscreen / 勿扰 / a focus round (retried when those end).
+    private func noticeFeedbackReply() {
+        guard pet != nil, !windowsHidden, !hide.isHidden, !dndOn, !holdingForFocus else { return }
+        let defaults = store.defaults
+        guard let t = FeedbackThreads.load(from: defaults).list.first(where: {
+            $0.needsNotice && !feedbackNoticeQueued.contains("\($0.secret) \($0.lastAuthorTs)")
+        }) else { return }
+        feedbackNoticeQueued.insert("\(t.secret) \(t.lastAuthorTs)")
+        let secret = t.secret
+        bubble.enqueueAtHome(BubbleItem(
+            header: "💬 意见反馈", content: .text(FeedbackThreads.replyNotice), message: nil,
+            buttons: [BubbleButton(title: "看看", action: { [weak self] in self?.openFeedback(thread: secret) }),
+                      BubbleButton(title: "知道啦", action: {})],
+            onShown: { FeedbackThreads.change(in: defaults) { $0.markNoticed(secret) } }))
+    }
 
     /// 🍊 「意见反馈…」 / 设置 「💬 意见反馈…」. Goes to the author's relay (`HostedRelay.url` without the pair's config:
     /// also for pairs on their own Firebase; `--relay-url` / the `relayURL` defaults key point tests at a local stub).
-    func openFeedback() {
-        if let w = feedbackWindow, w.isVisible { w.show(); return }
+    func openFeedback(thread: String? = nil) {
+        if let w = feedbackWindow, w.isVisible { if let thread { w.model.page = .thread(thread) }; w.show(); return }
         let defaults = store.defaults
         let model = FeedbackModel(defaults: defaults, version: AppVersionSource.current,
                                   relay: { HostedRelay.url(config: nil, defaults: defaults) })
         let w = FeedbackWindow(model: model)
+        model.visible = { [weak w] in w.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
+        model.onThreadsChanged = { [weak self] in self?.syncFeedbackTimer() }
+        if let thread { model.page = .thread(thread) }
         feedbackWindow = w
         w.show()
         NSLog("[lulu] feedback: window opened")
@@ -1539,7 +1595,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             })
         model.showUpgradeHelp = options.demoWhatsNewHelp
         model.pingStatusProvider = { [weak self] in self?.upgradePingStatus() ?? .unavailable }   // v0.15.5
-        model.ping = { [weak self] in self?.pingPartnerToUpgrade() }
+        model.ping = { [weak self, weak model] in   // does what the button says (`pingStatus` is what it was drawn from)
+            guard let self else { return }
+            if model?.pingStatus == .copy { self.copyReminder(self.pairs.current) }
+            else { self.pingPartnerToUpgrade(stoppedButton: self.currentCutoffWarning() != nil) }
+        }
         model.pingStatus = model.pingStatusProvider()
         model.checkUpdate = { [weak self] report in self?.updater.check(manual: true, report: report) }   // v0.14
         model.onTodosChanged = { [weak self] todos in self?.statusMenu.setSetupTodoCount(todos.count) }
@@ -1656,9 +1716,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let json = options.fakeCutoffNotice { cutoff.fix(json) } else { cutoff.start(base: { [weak self] in self?.cutoffBase }) }
         cutoffOldTimer = Timer.scheduledTimer(withTimeInterval: CutoffNotice.oldPollInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pollCutoffOldSeen() }
+            MainActor.assumeIsolated { self?.cutoffTick() }
         }
         pollCutoffOldSeen()
+    }
+
+    /// Every 30 min: the marker, the notice again around the day while some TA is old (so the switch is seen), and the line /
+    /// notice again (a TA who is offline, a notice held back by 勿扰 or a hidden pet).
+    private func cutoffTick() {
+        if let n = cutoff.notice, n.shouldFreshen(now: cutoffNow), hostedPairs.contains(where: { partnerCutoffWarning($0, n, cutoffNow) != nil }) {
+            cutoff.refreshNow(base: cutoffBase)
+        }
+        pollCutoffOldSeen()
+        evaluateUpgradeNudge()
+        evaluateCutoffNotices()
     }
 
     /// The relay's marker for each hosted pair whose TA's version is unknown or low (only while a notice exists).
@@ -1701,11 +1772,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard config?.isHosted == true, config?.effectiveMode != .solo, let cur = pairs.current,
               let w = partnerCutoffWarning(cur, n, now) else { return false }
-        // TA's version may be unknown (only the relay's marker): one ping per my version still goes out
-        let pingable = partnerOnline == true && !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(currentScope)) && AppVersion(mine) != nil
-        statusMenu.setVersionLine(pingable ? w.line + " · 📣 叫 TA 升级" : w.line, pingable: pingable, urgent: true)
+        if isUnreachable(w) {   // 📣 can't help: the click copies the sentence instead
+            statusMenu.setVersionLine(w.line + " · 点这里复制提醒给 TA", urgent: true, partnerCutoff: true, copies: true)
+            return true
+        }
+        // TA's version may be unknown (only the relay's marker: maybe 0.26–0.32 by now): never refused, online or not
+        let pingable = (partnerOnline == true || w.version == nil) && !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(currentScope)) && AppVersion(mine) != nil
+        statusMenu.setVersionLine(pingable ? w.line + " · 📣 叫 TA 升级" : w.line, pingable: pingable, urgent: true, partnerCutoff: true)
         return true
     }
+
+    /// The relay refuses TA now: the switch is on and TA's version is known to be old.
+    private func isUnreachable(_ w: CutoffNotice.Warning) -> Bool { w.phase == .over && w.version != nil }
 
     /// 「TA」 with one pair, the pair's name with several.
     private func partnerWho(for rt: PairsController.PairRuntime?) -> String {
@@ -1727,17 +1805,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         action: { [weak self] in self?.updater.updateTapped() }, urgent: true, beside: pet.spriteScreenRect)
             return
         }
-        for rt in hostedPairs where rt.channel.partnerOnline == true {
-            guard let w = partnerCutoffWarning(rt, n, now) else { continue }
+        for rt in hostedPairs where rt.channel.partnerOnline != nil {
+            // a refused TA never comes online again, so the notice does not wait for that
+            guard let w = partnerCutoffWarning(rt, n, now), w.phase == .over || rt.channel.partnerOnline == true else { continue }
             let v = w.version ?? "old"
             let key = "\(rt.id) \(v) \(w.phase.rawValue)"
             guard !cutoffShown.contains(key) else { continue }
             rememberCutoffShown(key)
             let isCurrent = rt.id == pairs.current?.id
-            let pingable = isCurrent && !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(rt.scope)) && AppVersion(mine) != nil
+            let pingable = isCurrent && !isUnreachable(w) && !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(rt.scope)) && AppVersion(mine) != nil
             NSLog("[lulu] cutoff: a partner on v%@ is below the minimum v%@ (%@)", v, n.minVersion.description, w.phase.rawValue)
-            notice.show(title: "TA 的噜噜版本太旧", body: w.line, actionTitle: pingable ? "📣 叫 TA 升级" : "知道了",
-                        action: { [weak self] in if pingable { self?.pingPartnerToUpgrade() } }, urgent: true, beside: pet.spriteScreenRect)
+            let body = isUnreachable(w) ? "\(w.line)。把这句话用微信等发给 TA：\n\n\(n.oldPartnerText(w.phase))" : w.line
+            var links: [(title: String, run: () -> Void)] = []
+            if pingable { links.append(("复制提醒给 TA", { [weak self] in self?.copyReminder(rt) })) }
+            links.append(("复制下载地址", { [weak self] in self?.copyDownloadAddress() }))
+            notice.show(title: w.version == nil ? "TA 的噜噜版本可能太旧" : "TA 的噜噜版本太旧", body: body, actionTitle: pingable ? "📣 叫 TA 升级" : "复制提醒给 TA",
+                        action: { [weak self] in
+                            guard let self else { return }
+                            if !pingable { self.copyReminder(rt) }
+                            else if rt.id == self.pairs.current?.id { self.pingPartnerToUpgrade(stoppedButton: true) }
+                            else { self.pet?.showToast("先切回 TA 的配对，再叫 TA 升级") }
+                        },
+                        links: links, urgent: true, beside: pet.spriteScreenRect)
             return
         }
     }
@@ -1994,7 +2083,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: v0.15.5 叫 TA 升级
 
     private func upgradePingStatus() -> WhatsNewModel.PingStatus {
-        guard let config, config.effectiveMode != .solo, partnerOnline == true else { return .unavailable }
+        guard let config, config.effectiveMode != .solo else { return .unavailable }
+        if let w = currentCutoffWarning()?.1, w.phase == .over {   // also with TA offline: that is why they are
+            return isUnreachable(w) || UpgradePing.alreadySent(mine: AppVersionSource.current, sent: store.upgradePingSent(currentScope)) ? .copy : .ready
+        }
+        guard partnerOnline == true else { return .unavailable }
         let mine = AppVersionSource.current
         let partner = channel?.partnerPresence?.app
         let sent = store.upgradePingSent(currentScope)
@@ -2005,21 +2098,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Once per my version: a normal text message + `upgradeTo`, sent like any text (queues when TA is offline).
-    private func pingPartnerToUpgrade() {
-        guard let role, !isSolo, let mine = AppVersionSource.current,
-              UpgradePing.canPing(mine: mine, partner: channel?.partnerPresence?.app, sent: store.upgradePingSent(currentScope)) || cutoffPingAllowed(mine: mine),
-              let ping = UpgradePing.message(from: role, version: mine) else { return }
+    /// `stoppedButton` = a 📣 that was drawn under a stopped-version warning: it sends even if the relay's switch has been
+    /// turned on meanwhile (the message waits for TA's update), and says so if TA has updated instead.
+    private func pingPartnerToUpgrade(stoppedButton: Bool = false) {
+        guard let role, !isSolo, let mine = AppVersionSource.current else { return }
+        let stopped = currentCutoffWarning()
+        if stoppedButton {
+            guard stopped != nil else { sayNoNeed(pairs.current); return }
+            guard !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(currentScope)) else { pet?.showToast("已经叫 TA 升级啦"); return }
+        } else {
+            guard UpgradePing.canPing(mine: mine, partner: channel?.partnerPresence?.app, sent: store.upgradePingSent(currentScope)) || cutoffPingAllowed(mine: mine)
+            else { return }
+        }
+        let words = stopped.map { $0.0.oldPartnerText($0.1.phase, sure: $0.1.version != nil) }
+        guard let ping = UpgradePing.message(from: role, version: mine, words: words) else { return }
         store.setUpgradePingSent(mine, currentScope)
         NSLog("[lulu] upgrade ping: v%@ → partner on v%@", mine, channel?.partnerPresence?.app ?? "?")
         send(ping)
-        pet?.showToast("已经叫 TA 升级啦")
+        let sent = stopped.flatMap { $0.1.phase != .over ? nil : $0.1.version != nil ? "发出去了，TA 更新后才能收到" : "发出去了，TA 要是还是旧版，更新后才能收到" }
+        pet?.showToast(sent ?? "已经叫 TA 升级啦")
         evaluateUpgradeNudge()   // the menu line stops being clickable
     }
 
     /// 停用旧版本: TA's version is unknown but the relay saw a ≤ 0.25 client in this room: the ping still goes out, once per my version.
     private func cutoffPingAllowed(mine: String) -> Bool {
-        guard let n = cutoff.notice, let cur = pairs.current, cur.entry.config.isHosted, partnerCutoffWarning(cur, n, cutoffNow) != nil else { return false }
+        guard currentCutoffWarning() != nil else { return false }
         return !UpgradePing.alreadySent(mine: mine, sent: store.upgradePingSent(currentScope))
+    }
+
+    /// The current pair's TA is on a version being stopped (噜噜中转 only).
+    private func currentCutoffWarning() -> (CutoffNotice, CutoffNotice.Warning)? {
+        guard let n = cutoff.notice, let cur = pairs.current, cur.entry.config.isHosted, let w = partnerCutoffWarning(cur, n, cutoffNow) else { return nil }
+        return (n, w)
+    }
+
+    /// A button about a stopped partner was pressed after the warning went away.
+    private func sayNoNeed(_ rt: PairsController.PairRuntime?) {
+        let updated = AppVersion(rt?.channel.partnerPresence?.app).map { v in cutoff.notice.map { v >= $0.minVersion } ?? false } ?? false
+        pet?.showToast(updated ? "TA 已经更新啦，不用发了" : "现在不用发了")
+        evaluateUpgradeNudge()
+    }
+
+    private func copyReminder(_ rt: PairsController.PairRuntime?) {
+        guard let rt, let n = cutoff.notice, let w = partnerCutoffWarning(rt, n, cutoffNow) else { sayNoNeed(rt); return }
+        copyToPasteboard(n.oldPartnerText(w.phase, sure: w.version != nil), toast: "复制好了，用微信等发给 TA 吧")
+    }
+
+    private func copyDownloadAddress() {
+        copyToPasteboard(CutoffNotice.downloadAddress, toast: "下载地址复制好了")
+    }
+
+    private func copyToPasteboard(_ text: String, toast: String) {
+        let pb = PairingDraft.pasteboard   // `--test-pasteboard` keeps tests off the user's clipboard
+        pb.clearContents()
+        pet?.showToast(pb.setString(text, forType: .string) ? toast : "复制不了，请手动记下：\(CutoffNotice.downloadAddress)")
     }
 
     /// The current pair's key scope (the upgrade nudge / ping are remembered per pair).
@@ -2298,7 +2430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showNotConnectedNotice()
             }
         case .connected:
-            if !seatClashShown { notice.dismiss() }
+            if notice.aboutConnection { notice.dismiss() }   // not a stopped-version notice and the like
         default:
             break
         }
@@ -2312,14 +2444,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notice.show(title: "还没和TA连上哦",
                         body: "\(reason)\n请在设置里检查 配对码 和 数据库地址（两个人要填一样的）",
                         actionTitle: "去设置", action: { [weak self] in self?.openSettings() },
-                        beside: pet.spriteScreenRect)
+                        connection: true, beside: pet.spriteScreenRect)
         case .offline(let t)?:
             // v0.26: the real reason (never 「网络断开」 while the network is fine); nothing is kept to send later.
             notice.show(title: nil, body: t.statusLine(hosted: isHostedPair) + "，现在发的话可能发不出去",
-                        autoHide: 4, beside: pet.spriteScreenRect)
+                        autoHide: 4, connection: true, beside: pet.spriteScreenRect)
         case .connecting?:
             notice.show(title: nil, body: "还在连接，现在发的话可能发不出去",
-                        autoHide: 3, beside: pet.spriteScreenRect)
+                        autoHide: 3, connection: true, beside: pet.spriteScreenRect)
         case .connected?, nil:
             break
         }
@@ -3315,6 +3447,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let name = senderName(for: m, from: pair)
         let header = "\(name)说："
         let source = pair == nil ? nil : m
+        // 「TA 回复说：」 and the quoted line, for a reply in words or with a sticker.
+        var replyHeader = header
+        var quote: String?
+        if m.kind == .text || m.kind == .sticker, let replyId = m.replyTo {
+            replyHeader = "\(name)回复说："
+            quote = m.replyPreview
+            let sourceHistory = pair.flatMap { pairs.runtime($0)?.history } ?? history   // the pair the reply came from
+            if quote == nil, let orig = sourceHistory.page(limit: 200).messages.first(where: { $0.id == replyId }) {
+                quote = orig.text ?? orig.stickerId.flatMap { stickers.label(for: $0) }
+            }
+            NSLog("[lulu] reply bubble: %@ (quote: %@)", replyHeader, quote ?? "-")
+        }
         switch m.kind {
         case .poke:
             return (nil, nil)
@@ -3326,17 +3470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                    buttons: [BubbleButton(title: "一键更新", action: { [weak self] in self?.updater.updateTapped() }),
                                              BubbleButton(title: "知道啦", action: {})]), nil)
             }
-            if let replyId = m.replyTo {
-                let replyHeader = "\(name)回复说："
-                var quote = m.replyPreview
-                let sourceHistory = pair.flatMap { pairs.runtime($0)?.history } ?? history   // the pair the reply came from
-                if quote == nil, let orig = sourceHistory.page(limit: 200).messages.first(where: { $0.id == replyId }) {
-                    quote = orig.text ?? orig.stickerId.flatMap { stickers.label(for: $0) }
-                }
-                NSLog("[lulu] reply bubble: %@ (quote: %@)", replyHeader, quote ?? "-")
-                return (BubbleItem(header: replyHeader, content: .text(m.text ?? ""), message: source, pair: pair, replyQuote: quote), nil)
-            }
-            return (BubbleItem(header: header, content: .text(m.text ?? ""), message: source, pair: pair), nil)
+            return (BubbleItem(header: replyHeader, content: .text(m.text ?? ""), message: source, pair: pair, replyQuote: quote), nil)
         case .sticker:
             let label = m.stickerId.flatMap(stickers.label(for:))
             let content: BubbleItem.Content
@@ -3345,7 +3479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 content = .text("［表情：\(label ?? m.stickerFallbackLabel ?? m.stickerId ?? "?")］")
             }
-            return (BubbleItem(header: header, content: content, message: source, pair: pair), label)
+            return (BubbleItem(header: replyHeader, content: content, message: source, pair: pair, replyQuote: quote), label)
         case .visit:
             return (BubbleItem(header: header, content: .text(Visits.visitGreeting), message: source, pair: pair, autoHide: Visits.dwell(for: .visit)), nil)
         case .remind:
@@ -3433,7 +3567,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// already out, just stays longer (VisitController / LuluCore `PetLocation`).
     /// Multi-pair: to `pair` (nil = the current pair); a pair that is gone (removed meanwhile) gets nothing — the send
     /// is dropped, never redirected to the current pair.
-    private func send(_ message: Message, to pair: String? = nil) {
+    /// `then`: messages that follow `message` in this order (a reply's sticker after its words).
+    private func send(_ message: Message, to pair: String? = nil, then: [Message] = []) {
         guard pet != nil, !isSolo else { return }   // v0.11: solo has nobody to send to
         guard let target = pair.map({ pairs.runtime($0) }) ?? pairs.current else { return }
         noteActivity("send")
@@ -3443,17 +3578,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if hide.isHidden {
             // No pet on screen to run: just send it.
-            var m = message
-            m.trip = Message.tripLocal
-            transmit(m, to: target.id)
+            for var m in [message] + then {
+                m.trip = Message.tripLocal
+                transmit(m, to: target.id)
+            }
             return
         }
         // Multi-pair: a visitor from another pair sits on the desk, so our pet cannot run off to this one: just send it.
         if RecipientPicker.sendsDirect(target: target.id, current: pairs.current?.id,
                                        visitorHere: visits.visitorState != .absent, visitorPair: visits.visitorPair) {
-            var m = message
-            m.trip = Message.tripLocal
-            transmit(m, to: target.id)
+            for var m in [message] + then {
+                m.trip = Message.tripLocal
+                transmit(m, to: target.id)
+            }
             let connected = options.demoGoOnline != nil || connection == .connected
             if connected { pet?.showToast(message.replyTo != nil ? "已回复 ✓" : "已发送 ✓") } else { showNotConnectedNotice() }   // as .localMeeting
             NSLog("[lulu] send: direct to pair %d (a visitor from another pair is here)", pairs.all.firstIndex { $0.id == target.id } ?? -1)
@@ -3466,11 +3603,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in
                 let fresh = await ch.refreshPartnerPresence()
                 guard let self, self.pairs.runtime(target.id)?.channel === ch else { return }   // prelaunch-A: the channel was replaced meanwhile
-                self.dispatchSend(message, connected: connected, reachable: fresh ?? (self.partnerOnline(of: target) == true), target: target)
+                for m in [message] + then {
+                    self.dispatchSend(m, connected: connected, reachable: fresh ?? (self.partnerOnline(of: target) == true), target: target,
+                                      reply: message.replyTo != nil)
+                }
             }
             return
         }
-        dispatchSend(message, connected: connected, reachable: connected && partnerOnline(of: target) == true, target: target)
+        for m in [message] + then {
+            dispatchSend(m, connected: connected, reachable: connected && partnerOnline(of: target) == true, target: target,
+                         reply: message.replyTo != nil)
+        }
     }
 
     /// Whether `rt`'s partner is online (the current pair: as the app last heard, `partnerOnlineChanged`).
@@ -3478,7 +3621,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rt.id == pairs.current?.id ? partnerOnline : rt.channel.partnerOnline
     }
 
-    private func dispatchSend(_ message: Message, connected: Bool, reachable: Bool, target: PairsController.PairRuntime) {
+    private func dispatchSend(_ message: Message, connected: Bool, reachable: Bool, target: PairsController.PairRuntime, reply: Bool) {
         let isCurrent = target.id == pairs.current?.id
         // v0.8: a partner in 勿扰 still gets everything (stored for them); our pet runs out and comes back.
         var partnerDND: DNDStatus?
@@ -3518,7 +3661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         switch action {
         case .localMeeting:
-            if connected { pet?.showToast(message.replyTo != nil ? "已回复 ✓" : "已发送 ✓") } else { showNotConnectedNotice() }
+            if connected { pet?.showToast(reply ? "已回复 ✓" : "已发送 ✓") } else { showNotConnectedNotice() }
         case .deliver, .extendAway, .bounce, .coolingDown, .sendOnly:
             // The trip itself tells how it went ("送到啦 ❤️" / "TA 不在…" when the pet is back).
             if sent != nil, !connected, !usingDummyConfig { showNotConnectedNotice() }
@@ -3528,10 +3671,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The 记录 chat bar's last send, per pair (the 30 s rapid rule).
     private var lastChatSendAt: [String: Date] = [:]
 
-    /// Inline reply from a received bubble: builds a short quote preview and sends a backward-compatible `.text` reply,
-    /// to the pair the bubble came from (another pair than the current one: sent directly, no trip).
-    private func sendBubbleReply(_ text: String, to item: BubbleItem) {
-        guard let role = myRole(in: item.pair), !isSolo, let orig = item.message else { return }
+    /// Reply from a received bubble (words, a sticker, or both), to the pair the bubble came from: never a picker, never
+    /// a pair switch (another pair than the current one: sent directly, no trip).
+    private func sendBubbleReply(_ text: String, sticker: String? = nil, to item: BubbleItem) {
+        guard !isSolo, let orig = item.message else { return }
+        guard let role = myRole(in: item.pair) else { pet?.showToast(QuickReply.pairGone); return }
         let rawPreview: String?
         switch orig.kind {
         case .text:
@@ -3544,19 +3688,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         default:
             rawPreview = nil
         }
-        let preview = rawPreview.map { s -> String in
-            let oneLine = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            return oneLine.count > 24 ? String(oneLine.prefix(24)) + "…" : oneLine
-        }
-        NSLog("[lulu] bubble reply: to %@ (quote: %@)", orig.id, preview ?? "-")
-        let reply = Message.reply(text, to: orig.id, preview: preview, from: role)
+        let preview = QuickReply.preview(rawPreview)
+        let replies = QuickReply.messages(text: text, stickerId: sticker, stickerLabel: sticker.flatMap(stickers.label(for:)),
+                                          to: orig.id, preview: preview, from: role)
+        guard let first = replies.first else { return }
+        NSLog("[lulu] bubble reply: to %@ (quote: %@)%@", orig.id, preview ?? "-", sticker.map { ", sticker \($0)" } ?? "")
         if let pair = item.pair, pair != pairs.current?.id {
-            var m = reply
-            m.trip = Message.tripLocal
-            if transmit(m, to: pair) != nil { pet?.showToast("已回复 ✓") }
+            var sent = false
+            for var m in replies {
+                m.trip = Message.tripLocal
+                if transmit(m, to: pair) != nil { sent = true }
+            }
+            if sent { pet?.showToast("已回复 ✓") }
             return
         }
-        send(reply)
+        send(first, then: Array(replies.dropFirst()))
+    }
+
+    /// 「表情」 in the bubble's reply row: the compose panel's sticker grid alone, for the person being answered.
+    private var replyStickers: ComposeWindow?
+
+    private func openReplyStickers(for item: BubbleItem) {
+        guard let pet, let message = item.message, !isSolo else { return }
+        guard myRole(in: item.pair) != nil else { pet.showToast(QuickReply.pairGone); return }
+        noteActivity("reply stickers")
+        replyStickers?.dismiss()
+        let c = ComposeWindow(partnerName: senderName(for: message, from: item.pair), stickers: stickers,
+                              policy: sender(for: item.pair)?.policy ?? contentPolicy, stickerPrefs: stickerPrefs, replying: true)
+        c.onSendSticker = { [weak self] id in self?.bubble.sendStickerReply(id, to: item) }
+        c.onUserClose = { [weak self] in self?.bubble.refocusReply() }
+        replyStickers = c
+        var anchor = pet.spriteScreenRect.union(visits.bubbleAnchor ?? pet.spriteScreenRect)
+        if bubble.isVisible { anchor = anchor.union(NSRect(x: bubble.frame.minX, y: anchor.minY, width: bubble.frame.width, height: 1)) }
+        c.present(beside: anchor)
     }
 
     /// Sends from the live chat bar in the「记录」tab to `pair`, the pair being viewed (never a picker). A pair that is
@@ -4426,7 +4590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tripMessages = []
         // Single custom reply that arrived while our pet was returning: show it directly on the home pet
         // instead of wrapping it inside a generic summary card.
-        if batch.count == 1, batch[0].message.kind == .text, batch[0].message.replyTo != nil,
+        if batch.count == 1, batch[0].message.kind == .text || batch[0].message.kind == .sticker, batch[0].message.replyTo != nil,
            let item = bubbleItem(for: batch[0].message, from: batch[0].pair).0 {
             noteActivity("trip reply")
             bubble.enqueueAtHome(item)

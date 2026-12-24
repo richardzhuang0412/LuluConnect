@@ -4,7 +4,10 @@
 // is handed to onDismiss (→ marked read); `leaveAllForHost` (the visitor's time is up) keeps everything, unread.
 //
 // item = {header, text?, sticker?: {url, caption}, card?: {lines, preview, button}, buttons?: [{title, primary}],
-//         autoHide?: ms, atHome?, tag?, msg?, alsoRead?: [msg], onButton?(i), onClose?(), onShown?()}
+//         autoHide?: ms, atHome?, tag?, msg?, alsoRead?: [msg], onButton?(i), onClose?(), onShown?(),
+//         reply?: {send({text, sticker}), pick() → Promise<{id, label}|null>, unpick?(),
+//                  inSheet?() + sheet(draft, onDraft) → Promise<{text, sticker}|null>: no keyboard here, so 「回复」 asks in a sheet}}
+// `reply` (TA's words / stickers) adds 「回复」: a text box with 「表情」 and 「发送」 inside the bubble, like the Mac.
 
 import { h } from "./dom.js";
 import { VISITS } from "./rules.js";
@@ -68,6 +71,7 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
   let el = null;
   let autoTimer = 0;
   let clearTimer = 0;
+  let replyRow = null;   // {item, input}: the reply row on screen, kept across renders (typing, IME)
 
   function node() {
     if (!el) el = h(world.doc, "div.lw-bubble", { role: "status", "aria-live": "polite" });
@@ -83,6 +87,18 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
     const doc = world.doc;
     const b = node();
     b.inert = false;
+    if (item.replying && replyRow?.item === item && replyRow.input.isConnected && b.classList.contains("show")) {
+      // Another message arrived while I type: only the header and 「还有 N 条」 change (the box keeps the keys).
+      const head = b.querySelector(".lw-b-head");
+      if (head) head.textContent = item.header || "";
+      replyRow.more.textContent = q.waiting.length ? `（还有 ${q.waiting.length} 条）` : "";
+      b.onclick = null;
+      layout();
+      return;
+    }
+    // My typing is pushed aside (my own urgent reminder): the keys come back with the row.
+    if (replyRow && replyRow.input === doc.activeElement) replyRow.item.refocus = true;
+    replyRow = null;
     const kids = [];
     if (item.header) kids.push(h(doc, "div.lw-b-head", item.header));
     if (item.card) {
@@ -104,17 +120,83 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
     } else if (item.buttons?.length) {
       item.buttons.slice(0, 2).forEach((bt, i) =>
         row.push(h(doc, "button.lw-pill-btn" + (bt.primary || i === 0 ? ".primary" : ""), { type: "button", onclick: stop(() => pressButton(i)) }, bt.title)));
+    } else if (wantsAck(item) && item.replying) {
+      row.length = 0;
+      kids.push(replyBox(doc, item, pending));
     } else if (wantsAck(item)) {
+      if (item.reply) row.push(h(doc, "button.lw-pill-btn.small.secondary", { type: "button", onclick: stop(() => startReply(item)) }, "回复"));
       row.push(h(doc, "button.lw-pill-btn.small", { type: "button", onclick: stop(() => dismiss()) }, VISITS.ackTitle));
     }
     if (row.length) kids.push(h(doc, "div.lw-b-row", row));
     b.replaceChildren(...kids);
     b.classList.toggle("card", !!item.card);
     b.classList.toggle("sticker", !!item.sticker);
+    b.classList.toggle("replying", !!item.replying);
+    // A text box must not sit in a live region (read out on every key).
+    b.setAttribute("role", item.replying ? "group" : "status");
+    b.setAttribute("aria-live", item.replying ? "off" : "polite");
     b.classList.add("show");
-    b.onclick = () => dismiss();
+    b.onclick = item.replying ? null : () => dismiss();
     layout();
+    if (item.replying && item.refocus) { item.refocus = false; focusReply(); }
     if (item.autoHide != null) autoTimer = world.timers.after(item.autoHide, () => { if (q.current === item) dismiss(); });
+  }
+
+  // ---- 「回复」 -----------------------------------------------------------------------------------------------------
+  function replyBox(doc, item, pending) {
+    const input = h(doc, "input.lw-b-input", { type: "text", placeholder: "回复 TA…（回车发送，Esc 取消）", "aria-label": "回复 TA",
+      maxlength: "500", enterkeyhint: "send", autocomplete: "off" });
+    input.value = item.draft || "";
+    input.addEventListener("input", () => { item.draft = input.value; });
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") { e.preventDefault(); submitReply(item, null); }
+      if (e.key === "Escape") { e.preventDefault(); cancelReply(item); }
+    });
+    const btn = (cls, label, fn) => h(doc, "button.lw-pill-btn.small" + cls, { type: "button", onclick: (e) => { e.stopPropagation(); fn(); } }, label);
+    const more = h(doc, "span.lw-b-more", pending ? `（还有 ${pending} 条）` : "");
+    replyRow = { item, input, more };
+    const box = h(doc, "div.lw-b-reply", input,
+      h(doc, "div.lw-b-row", more, btn(".secondary", "表情", () => pickReplySticker(item)), btn("", "发送", () => submitReply(item, null))));
+    box.addEventListener("click", (e) => e.stopPropagation());
+    return box;
+  }
+  const focusReply = () => replyRow?.input.focus({ preventScroll: true });
+  function startReply(item) {
+    if (item.reply.inSheet?.()) { replyInSheet(item); return; }
+    item.replying = true;
+    render();
+    focusReply();
+  }
+  async function replyInSheet(item) {
+    const r = await item.reply.sheet(item.draft || "", (v) => { item.draft = v; });
+    if (!r) return;
+    item.draft = r.text;
+    submitReply(item, r.sticker);
+  }
+  function cancelReply(item) {
+    item.reply.unpick?.();
+    item.replying = false;
+    item.draft = "";
+    render();
+  }
+  async function pickReplySticker(item) {
+    const sticker = await item.reply.pick();
+    if (sticker) submitReply(item, sticker);
+    else if (q.current === item) focusReply();
+  }
+  /** The words typed, plus a picked sticker, go to the person who sent this bubble; the bubble is then read. */
+  function submitReply(item, sticker) {
+    const text = (item.draft || "").trim();
+    if (!text && !sticker) { cancelReply(item); return; }
+    try { item.reply.send({ text, sticker }); } catch (e) { console.error(e); return; }   // the words stay in the box
+    item.reply.unpick?.();
+    item.replying = false;
+    item.draft = "";
+    if (q.current === item) { dismiss(); return; }
+    const i = q.waiting.indexOf(item);   // pushed aside meanwhile (my own reminder): answered, so it goes too
+    if (i >= 0) { q.waiting.splice(i, 1); item.onClose?.(); onDismiss?.(item); render(); }
   }
 
   /** Fades the bubble out; it leaves the live region / focus order at once and the DOM once the fade is over. */
@@ -186,6 +268,7 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
       if (!where) return false;
       old?.onReplaced?.();
       render();
+      if (where === "current") item.onShown?.();   // it is on screen now (a waiting one gets it when its turn comes)
       return true;
     },
     /** Takes the bubble with `tag` away without a button (its onClose runs, it is not "read"). */

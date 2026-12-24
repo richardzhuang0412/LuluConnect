@@ -172,7 +172,8 @@ func runHostedCoreTests() {
               && env["from"] as? String == m.from.rawValue && (env["ts"] as? NSNumber)?.int64Value == m.ts,
               "sealed message outer fields (\(m.kind.rawValue))")
         let plain = String(decoding: body, as: UTF8.self)
-        check(!plain.contains("想你") && !plain.contains("hug") && !plain.contains("water") && !plain.contains("Reminder"),
+        // quoted, as a leaked JSON value would be: random base64url can spell "hug" by chance, but never a quote
+        check(!plain.contains("想你") && !plain.contains("\"hug\"") && !plain.contains("\"water\"") && !plain.contains("Reminder"),
               "sealed message hides content (\(m.kind.rawValue))")
         let inner = sealer.openMessage(key: m.id, value: env)
         let back = inner.flatMap { Message.decode(firebaseKey: m.id, value: $0) }

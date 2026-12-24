@@ -7,6 +7,7 @@ import { store } from "./store.js";
 import * as notify from "./notify.js";
 import * as activity from "./activity.js";
 import { getManifest } from "./assets.js";
+import { todoDetail } from "./upgrade-nudge.js";
 
 let open = null;
 let sheetDoc = null;
@@ -110,8 +111,8 @@ export async function allSetupItems({ macApp, partnerUpgrade = null }) {
   // Mac SetupTodos.partnerUpgrade + 📣 叫 TA 升级 (v0.15.5): the current pair's partner is online on an older Mac
   const up = partnerUpgrade?.();
   if (up) {
-    out.push({ id: "partnerUpgrade", icon: "📣", title: "TA 的版本比你旧", detail: `TA 还在用 v${up.version}。让 TA 也升级，就能一起用上新功能`,
-      button: up.state === "ready" ? "📣 叫 TA 升级" : null, go: () => up.ping(),
+    out.push({ id: "partnerUpgrade", icon: "📣", title: up.version == null ? "TA 的版本可能比你旧" : "TA 的版本比你旧", detail: todoDetail(up),
+      button: up.state === "copy" ? "复制提醒给 TA" : up.state === "ready" ? "📣 叫 TA 升级" : null, go: () => up.ping(),
       done: up.state === "sent", doneLine: `TA 还在用 v${up.version} · 已经叫 TA 升级啦` });
   }
   return out.map((t) => ({ ...t, state: t.done ? "done" : dismissed.has(t.id) ? "dismissed" : "todo" }));

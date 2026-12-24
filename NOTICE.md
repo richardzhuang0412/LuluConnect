@@ -20,6 +20,8 @@ App 里的动作、互动和表情，是从下面这些公开发布的二创作�
 - **表情包 / 图片网站**：搜狐（sohu.com / itc.cn）、百度（bdstatic.com）、Tenor（tenor.com）、
   求表情网（qiubiaoqing.com）、新浪（sinaimg.cn）、堆糖（duitang.com / dtstatic.com）、爱给网（aigei.com）、
   知乎（zhimg.com）等。
+- **噜妹的六套造型**：「白毛衣白花帽」取自 噜总日志 的视频；「白兔兜帽粉蓝裙」「粉毛领大衣」「粉色小恐龙」「纸牌女王裙」「婚纱」
+  取自 B 站 UP 主 小花有点白 的视频。
 
 **每个文件的具体出处**（视频 BV 号、截取的时间段、原图链接）见
 [`assets/gifs/SOURCES.txt`](assets/gifs/SOURCES.txt)（App 实际用到的 GIF）。
