@@ -4871,6 +4871,7 @@ runVisitorQueueTests()   // multi-pair phase 3: visitor queue rules (Phase3Tests
 await runPairsSyncTests()   // multi-pair phase 1: PairChannel scope + parallel sign-off (PairsTests.swift)
 await runQuickReplyTests()   // the reply bubble: words / sticker, offline, its own pair (QuickReplyTests.swift)
 await runFeedbackTests()   // v0.29 意见反馈: contract payload, validation, draft, stubbed answers (FeedbackTests.swift)
+runL10nTests()   // UI translations: shared vectors, launch rules, the feedback form in English (L10nTests.swift)
 runCutoffTests()   // 停用旧版本: notice, the day, my / TA's version below the minimum, the words (CutoffTests.swift; the same cases as web/tests/cutoff.test.mjs)
 await runRoomSocketTests()   // v0.27 room socket on 噜噜中转: frames vs relay/spec/ws-frames.json, Node relay round trip (RoomSocketTests.swift)
 // MARK: NoticePlacement (v0.27.1: the notice beside the pet never covers the pet window / its resize handle)

@@ -48,7 +48,7 @@ public struct FeedbackThreads: Equatable, Sendable {
     /// How a send went: the relay has the ticket / no usable answer / definitely not stored.
     public enum Fate: Sendable { case kept, unknown, refused, unsupported }
     public static let maxThreads = 20
-    public static let replyNotice = "作者回复了你的反馈 💬"
+    public static var replyNotice: String { L("作者回复了你的反馈 💬") }
     public static let linkHost = "app.richzlulupet.com"
 
     public var list: [FeedbackThread]
@@ -244,14 +244,14 @@ public struct FeedbackThreads: Equatable, Sendable {
 
         public var message: String {
             switch self {
-            case .sent: return "发出去啦"
-            case .offline: return "没连上网，稍后再试"
-            case .tooMany: return "发得有点多啦，过一会儿再试"
-            case .gone: return "这条反馈已经过期了，重新写一条吧"
-            case .full: return "这条已经聊得够长啦，重新写一条吧"
-            case .empty: return "先写点什么吧"
-            case .tooLong: return "最多 \(Feedback.maxText) 个字"
-            case .error: return "没发出去，稍后再试"
+            case .sent: return L("发出去啦")
+            case .offline: return L("没连上网，稍后再试")
+            case .tooMany: return L("发得有点多啦，过一会儿再试")
+            case .gone: return L("这条反馈已经过期了，重新写一条吧")
+            case .full: return L("这条已经聊得够长啦，重新写一条吧")
+            case .empty: return L("先写点什么吧")
+            case .tooLong: return L("最多 {n} 个字", ["n": Feedback.maxText])
+            case .error: return L("没发出去，稍后再试")
             }
         }
     }

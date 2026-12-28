@@ -4,45 +4,48 @@
 //
 // Contract (relay): POST <relay>/_relay/feedback, JSON
 //   {"v":1,"category":"bug"|"idea"|"praise"|"other","text":"1–2000 chars","contact":null|"≤100 chars",
-//    "app":{"platform":"mac"|"windows"|"linux"|"web"|"android"|"ios","version":"x.y.z"},"lang":"zh"}
+//    "app":{"platform":"mac"|"windows"|"linux"|"web"|"android"|"ios","version":"x.y.z"},"lang":"zh"|"en"}
 // → 201 {"ok":true}; 400 bad request; 413 too large; 429 {"error":"too many"} + Retry-After.
 // Always the author's relay (the same host as 噜噜中转), also for pairs on their own Firebase. Nothing else is sent:
 // no chat, no pair code, no device id, no logs. Nothing is sent unless the person presses 发送.
 // §51: plus "reply": the hash of a random secret made for this one feedback (js/core/feedback-threads.js), so the
 // author can answer. A relay that keeps it answers {"ok":true,"reply":true}; an older one ignores it.
 
+import { getLang, t, tk } from "./i18n.js";
+
 export const FEEDBACK_PATH = "/_relay/feedback";
 export const MAX_TEXT = 2000;
 export const MAX_CONTACT = 100;
 
 export const CATEGORIES = [
-  { value: "bug", label: "🐞 有 bug", placeholder: "哪里不对劲？在做什么的时候出现的？比如：点了「去找 TA」以后，噜噜卡在屏幕边上不动了。" },
-  { value: "idea", label: "💡 想要的功能", placeholder: "想让噜噜多会点什么？随便说说，越具体越好。" },
-  { value: "praise", label: "🥰 夸夸", placeholder: "哪里让你开心了？作者会很高兴看到的～" },
-  { value: "other", label: "💬 其他", placeholder: "想说什么都可以。" },
+  { value: "bug", get label() { return t("🐞 有 bug"); }, get placeholder() { return t("哪里不对劲？在做什么的时候出现的？比如：点了「去找 TA」以后，噜噜卡在屏幕边上不动了。"); } },
+  { value: "idea", get label() { return t("💡 想要的功能"); }, get placeholder() { return t("想让噜噜多会点什么？随便说说，越具体越好。"); } },
+  { value: "praise", get label() { return t("🥰 夸夸"); }, get placeholder() { return t("哪里让你开心了？作者会很高兴看到的～"); } },
+  { value: "other", get label() { return t("💬 其他"); }, get placeholder() { return t("想说什么都可以。"); } },
 ];
 const CATEGORY_SET = new Set(CATEGORIES.map((c) => c.value));
 export const PLATFORMS = ["mac", "windows", "linux", "web", "android", "ios"];
-const PLATFORM_NAMES = { mac: "Mac", windows: "Windows", linux: "Linux", web: "网页版", android: "Android", ios: "iOS" };
+const PLATFORM_NAMES = { mac: "Mac", windows: "Windows", linux: "Linux", web: tk("网页版"), android: "Android", ios: "iOS" };
 
 export const MESSAGES = {
-  sending: "正在发送…",
-  sent: "谢谢！已经收到啦",
-  sentReply: "收到啦！作者回复后会在这里告诉你",
-  offline: "没连上网，稍后再试",
-  tooMany: "发得有点多啦，过一会儿再试",
-  tooLarge: "写得太长啦，删掉一点再发",
-  error: "没发出去，稍后再试",
-  empty: "先写点什么吧",
-  tooLong: `最多 ${MAX_TEXT} 个字`,
-  contactTooLong: `联系方式最多 ${MAX_CONTACT} 个字`,
+  get sending() { return t("正在发送…"); },
+  get sent() { return t("谢谢！已经收到啦"); },
+  get sentReply() { return t("收到啦！作者回复后会在这里告诉你"); },
+  get offline() { return t("没连上网，稍后再试"); },
+  get tooMany() { return t("发得有点多啦，过一会儿再试"); },
+  get tooLarge() { return t("写得太长啦，删掉一点再发"); },
+  get error() { return t("没发出去，稍后再试"); },
+  get empty() { return t("先写点什么吧"); },
+  get tooLong() { return t("最多 {n} 个字", { n: MAX_TEXT }); },
+  get contactTooLong() { return t("联系方式最多 {n} 个字", { n: MAX_CONTACT }); },
 };
 
 /** The privacy line under the form: exactly what goes along with the text. */
 export const sentAlongLine = (platform, version) =>
-  `会一起发送：平台和版本（${platformName(platform)}${version ? ` ${version}` : ""}），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。`;
+  t("会一起发送：平台和版本（{app}），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。",
+    { app: platformName(platform) + (version ? ` ${version}` : "") });
 
-export const platformName = (p) => PLATFORM_NAMES[p] ?? "网页版";
+export const platformName = (p) => t(PLATFORM_NAMES[p] ?? PLATFORM_NAMES.web);
 
 /** The platform for `app.platform`: the app's bridge (window.luluDesktop) says windows / linux / android / ios; a
  * plain browser is "web". */
@@ -83,7 +86,7 @@ export function buildFeedbackPayload({ category, text, contact, platform, versio
     text: String(text).trim(),
     contact: c ? c : null,
     app: { platform: PLATFORMS.includes(platform) ? platform : "web", version: feedbackVersion(version) },
-    lang: "zh",
+    lang: getLang(),
     ...(reply ? { reply } : {}),
   };
 }
@@ -179,13 +182,13 @@ export function createFeedbackForm({ storage, platform, version, send, begin = n
     s.status = "sending";
     changed();
     // the reply ticket is saved (begin) before the request; no crypto: sent without replies
-    const t = begin ? await Promise.resolve().then(() => begin({ category: draft.category, text: draft.text.trim() })).catch(() => null) : null;
-    const payload = buildFeedbackPayload({ ...draft, platform, version: typeof version === "function" ? version() : version, reply: t?.reply });
+    const ticket = begin ? await Promise.resolve().then(() => begin({ category: draft.category, text: draft.text.trim() })).catch(() => null) : null;
+    const payload = buildFeedbackPayload({ ...draft, platform, version: typeof version === "function" ? version() : version, reply: ticket?.reply });
     const meta = {};
     let result;
     try { result = await send(payload, meta); } catch { result = "error"; meta.unknown = true; }
-    s.replyable = result === "sentReply" && !!t;
-    if (t) end(t, s.replyable ? "kept" : meta.unknown ? "unknown" : result === "sent" ? "unsupported" : "refused");
+    s.replyable = result === "sentReply" && !!ticket;
+    if (ticket) end(ticket, s.replyable ? "kept" : meta.unknown ? "unknown" : result === "sent" ? "unsupported" : "refused");
     if (result === "sentReply") result = "sent";
     s.status = result === "sent" ? "sent" : (MESSAGES[result] ? result : "error");
     if (s.status === "sent") {

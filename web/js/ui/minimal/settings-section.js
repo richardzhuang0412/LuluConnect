@@ -14,7 +14,7 @@ const check = (label, on, onChange, hint) => [
 export function modeSection({ minimal, onChange = () => {} }) {
   const p = minimalPrefs.get();
   const set = (patch) => { minimalPrefs.set(patch); onChange(); };
-  return h("section.set-section", h("h3.set-title", "极简模式"),
+  return h("section.set-section", { dataset: { sec: "mode" } }, h("h3.set-title", "极简模式"),
     check("极简模式（适合上班）", minimal, (v) => switchMode(v),
       minimal ? "关掉就回到完整的宠物（动画、串门、置顶小窗）。只影响这台电脑。"
         : "没有宠物和动画，只留一个安静的小面板：传话、TA 的提醒、喝水 / 站立 / 眼药水 / 番茄钟。TA 那边照常收到。只影响这台电脑。"),

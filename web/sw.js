@@ -255,6 +255,54 @@ self.addEventListener("push", (event) => {
 const PUSH_DB = "lulupet-push";
 const NAMES = { lulu: "噜噜", lumei: "噜妹" };
 
+// i18n:dict-begin (written by tools/i18n.mjs: the English of every swT() key in this file; do not edit)
+const SW_EN = {};
+// i18n:dict-end
+
+// i18n:code-begin
+/** t() for this worker (same rules as js/core/i18n.js; there is no pair here, so TA comes from params.ta).
+ * swT("…", {n}, await swLang()) */
+function swT(key, params, lang) {
+  const p = params ?? {};
+  let text = null;
+  if (lang === "en") {
+    const e = Object.hasOwn(SW_EN, key) ? SW_EN[key] : null;
+    if (typeof e === "string") text = e;
+    else if (typeof e?.other === "string") text = p[e.by ?? "n"] === 1 && typeof e.one === "string" ? e.one : e.other;
+  }
+  const at = key.lastIndexOf("@@");
+  return (text ?? (at > 0 ? key.slice(0, at) : key)).replace(/\{(Ta's|ta's|[A-Za-z_][A-Za-z0-9_]*)\}/g, (m, name) => {
+    if (text !== null && /^[Tt]a('s)?$/.test(name)) {
+      const who = typeof p.ta === "string" ? { name: p.ta } : p.ta;
+      let s = who?.name || (who?.friend ? "your friend" : "your partner");
+      if (!who?.name && name[0] === "T") s = "Y" + s.slice(1);
+      return name.endsWith("'s") ? `${s}'s` : s;
+    }
+    return Object.hasOwn(p, name) ? String(p[name] ?? "") : m;
+  });
+}
+// i18n:code-end
+
+/** The page's UI language (js/ui/lang.js keeps it in IndexedDB "lulupet-i18n"; docs/i18n.md) → "zh" | "en".
+ * For the push texts built here once they are translated; "zh" when there is none. */
+function swLang() {
+  return new Promise((resolve) => {
+    try {
+      const req = self.indexedDB.open("lulupet-i18n", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onerror = () => resolve("zh");
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const get = db.transaction("kv", "readonly").objectStore("kv").get("lang");
+          get.onsuccess = () => { db.close(); resolve(get.result === "en" ? "en" : "zh"); };
+          get.onerror = () => { db.close(); resolve("zh"); };
+        } catch { db.close(); resolve("zh"); }
+      };
+    } catch { resolve("zh"); }
+  });
+}
+
 /** Every stored pair key record ({routingId, key}), the primary's first when it is there; [] when none / no IndexedDB. */
 function pushKeyRecords() {
   return new Promise((resolve) => {

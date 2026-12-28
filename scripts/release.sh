@@ -78,6 +78,9 @@ preflight() {
   python3 tools/gen_changelog.py | sed 's/^/    /' || die "tools/gen_changelog.py 失败 / failed"
   ok "CHANGELOG.md / README「最近更新」已按 changelog 生成 / regenerated"
 
+  node tools/i18n.mjs --check || die "翻译检查没过（见 docs/i18n.md）/ i18n check failed"
+  ok "界面翻译 / 中文字面量守卫 / i18n"
+
   scripts/check_docs_sync.sh "$VER" || die "先同步文档再发版 / sync the docs first"
 
   # Signed updates: the build must carry a real public key and I must hold the matching private key.
@@ -136,13 +139,13 @@ preflight() {
 
 run_tests() {
   # Independent suites, run at the same time; each has its own log and any failure stops the release.
-  step "测试 / swift run LuluCoreTests + 中转 npm test + 网页客户端连中转 test:clients"
+  step "测试 / swift run LuluCoreTests + 中转 npm test + 推送函数 + 网页客户端连中转 test:clients"
   local swift_pid relay_pid clients_pid bad=0
   nice -n 10 swift run LuluCoreTests > "$TMP/tests.log" 2>&1 & swift_pid=$!
-  (cd relay && nice -n 10 npm test) > "$TMP/tests-relay.log" 2>&1 & relay_pid=$!
+  (cd relay && nice -n 10 npm test && cd .. && nice -n 10 node --test functions/test/*.test.mjs) > "$TMP/tests-relay.log" 2>&1 & relay_pid=$!
   (cd relay && nice -n 10 npm run test:clients) > "$TMP/tests-clients.log" 2>&1 & clients_pid=$!
   wait "$swift_pid" || { tail -30 "$TMP/tests.log" >&2; bad=1; }
-  wait "$relay_pid" || { echo "    ✗ npm test:" >&2; { grep -E "^(✖|not ok)" "$TMP/tests-relay.log" || tail -20 "$TMP/tests-relay.log"; } | head -20 >&2 || true; bad=1; }
+  wait "$relay_pid" || { echo "    ✗ relay / functions:" >&2; { grep -E "^(✖|not ok)" "$TMP/tests-relay.log" || tail -20 "$TMP/tests-relay.log"; } | head -20 >&2 || true; bad=1; }
   wait "$clients_pid" || { echo "    ✗ test:clients:" >&2; { grep -E "^(✖|not ok)" "$TMP/tests-clients.log" || tail -20 "$TMP/tests-clients.log"; } | head -20 >&2 || true; bad=1; }
   [[ $bad == 0 ]] || die "测试没通过 / tests failed"
   tail -3 "$TMP/tests.log" | sed 's/^/    /'

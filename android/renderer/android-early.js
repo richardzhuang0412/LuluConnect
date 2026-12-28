@@ -417,11 +417,11 @@
     const pane = document.getElementById("tab-settings");
     if (!pane) return;
     // 悬浮窗的面板里：「极简模式」（电脑上班用，没有宠物）和「小窗」（桌宠小窗的背景；悬浮窗永远透明）用不上
-    const HIDE_IN_PET = ["极简模式", "小窗"];
+    const HIDE_IN_PET = ["mode", "backdrop"];   // data-sec (web/js/ui/settings-tab.js): the titles get translated
     const tidy = () => {
       if (role !== "pet") return;
-      for (const t of pane.querySelectorAll(".set-section > .set-title")) {
-        if (HIDE_IN_PET.includes(t.textContent.trim())) t.parentElement.style.display = "none";
+      for (const sec of pane.querySelectorAll(".set-section")) {
+        if (HIDE_IN_PET.includes(sec.dataset.sec)) sec.style.display = "none";
       }
     };
     const put = () => {

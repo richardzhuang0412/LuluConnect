@@ -32,7 +32,7 @@ stage() {
   rm -rf "$PKG/build"
   mkdir -p "$STAGE/app" "$STAGE/extra/Resources"
   # App code (→ app.asar). The Electron app has no runtime npm dependencies.
-  cp windows/main.js windows/preload.js windows/update-check.js windows/update-key.js windows/fullscreen.js windows/notify.js windows/storage-flush.js windows/pet-bounds.js windows/instance-guard.js windows/linux.js windows/overrides.json "$STAGE/app/"
+  cp windows/main.js windows/preload.js windows/update-check.js windows/update-key.js windows/fullscreen.js windows/notify.js windows/storage-flush.js windows/pet-bounds.js windows/instance-guard.js windows/linux.js windows/i18n.js windows/overrides.json "$STAGE/app/"
   cp -R windows/renderer "$STAGE/app/renderer"
   "$PY" - "$STAGE/app/package.json" "$ver" <<'PY'
 import json, sys
@@ -44,6 +44,7 @@ PY
   copy_tree web "$STAGE/extra/web" ./tests .DS_Store ./js/ui/dev
   printf '{"version": "%s"}\n' "$ver" > "$STAGE/extra/web/version.json"
   copy_tree Resources/Sounds "$STAGE/extra/Resources/Sounds" .DS_Store
+  copy_tree Resources/i18n "$STAGE/extra/Resources/i18n" .DS_Store
   printf '%s\n' "$ver" > "$STAGE/extra/VERSION"
   "$PY" - web/icons/icon-512.png "$STAGE/icon.ico" <<'PY'
 import sys
@@ -101,7 +102,7 @@ build() {
   scan "${LULUPET_PRIVACY_NEEDLES:-}"
   {
     echo "version $ver"
-    echo "commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- windows web Resources/Sounds VERSION || echo '-dirty')"
+    echo "commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- windows web Resources/Sounds Resources/i18n VERSION || echo '-dirty')"
     for a in "${ARCHES[@]}"; do echo "sha256 $(sha "$OUT/LuluPet-Windows-Setup-$a.exe") LuluPet-Windows-Setup-$a.exe"; done
   } > "$MANIFEST"
   sed 's/^/    /' "$MANIFEST"

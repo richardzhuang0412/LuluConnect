@@ -24,6 +24,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const updateCheck = require("./update-check");
+const i18n = require("./i18n");
 const { createFullscreenProbe } = require("./fullscreen");
 const { createNotifier } = require("./notify");
 const { createStorageFlusher } = require("./storage-flush");
@@ -163,6 +164,9 @@ function saveDesktopPrefs(next) {
 }
 
 let desktopPrefs = loadDesktopPrefs();
+// UI language (docs/i18n.md): the page reports it (desktop:setPrefs {lang}); "zh" until it does
+i18n.init(path.join(ASSET_ROOT, "Resources", "i18n", "en.json"));
+i18n.setLang(desktopPrefs.lang, desktopPrefs.devI18n);
 let updater = null;       // 新版本检查 + 一键更新（update-check.js）；托盘 / 右键菜单 / 设置里显示
 let mainWin = null;
 let panelWin = null;
@@ -179,6 +183,11 @@ let serverPort = portForProfile(cli.profile);
 let currentMode = "pet";
 let isPetHiddenByTray = false;
 let lastTrayInfo = { tooltip: "噜噜桌宠", unread: 0, partnerLine: "" };
+// {ta} in a translated string: the current pair, as the page last reported it
+i18n.setTaProvider(() => {
+  const ta = lastTrayInfo.ta;
+  return ta ? { name: typeof ta.name === "string" ? ta.name.slice(0, 40) : null, friend: ta.friend === true } : null;
+});
 
 // ---- 主进程原生 DIP 坐标穿透检测（彻底绕开 Windows 高分屏 forward:true 坐标缩放 Bug） ----
 let hitState = {
@@ -1082,10 +1091,15 @@ ipcMain.handle("desktop:setPrefs", (event, patch = {}) => {
   const clean = {};
   if (patch && typeof patch === "object") {
     for (const k of PREF_KEYS) if (typeof patch[k] === "boolean") clean[k] = patch[k];
+    if (patch.lang === "zh" || patch.lang === "en") {
+      clean.devI18n = patch.devI18n === true;
+      clean.lang = i18n.setLang(patch.lang, clean.devI18n);   // hidden English is stored as "zh"
+    }
   }
   patch = clean;
   desktopPrefs = { ...desktopPrefs, ...patch };
   saveDesktopPrefs(desktopPrefs);
+  i18n.setLang(desktopPrefs.lang, desktopPrefs.devI18n);
   applyAlwaysOnTop();
   if ("autoLaunch" in patch) applyAutoLaunch(desktopPrefs.autoLaunch);
   rebuildTrayMenu();

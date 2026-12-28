@@ -15,6 +15,8 @@ import { KINDS, FIT_LABELS, DEFAULT_COLOR } from "./backdrop.js";
 import { initPush, pushSection } from "./push-section.js";
 import { helpButton, downloadButton } from "./help.js";
 import { feedbackButton } from "./feedback.js";
+import { t } from "../core/i18n.js";
+import { languageChoice, languageSettingVisible, setLanguageChoice } from "./lang.js";
 
 const MODE = { couple: "情侣", friend: "朋友", solo: "一个人" };
 
@@ -63,6 +65,8 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
   let visible = false;
   let showAllStickers = false;
   const section = (title, ...children) => h("section.set-section", h("h3.set-title", title), children);
+  /** A name for a section that code looks for (windows/renderer/desktop-early.js): the title gets translated. */
+  const named = (id, el) => { if (el?.dataset) el.dataset.sec = id; return el; };
   const row = (label, ...right) => h("div.set-row", h("span.set-label", label), h("span.set-right", right));
   const note = (text) => h("div.set-note", text);
   initPush(pushPairs, () => render());   // 噜噜中转: the relay's push key arrives a moment later; every pair on the same sender
@@ -122,6 +126,12 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
       note("角色、模式和城市跟着家里的 Mac 走（Mac 上 🍊 → 设置 → 通用）。"));
   }
 
+  /** 语言 (docs/i18n.md): hidden until English is complete (developer flag). Choosing reloads the page. */
+  const languageRow = () => (languageSettingVisible()
+    ? row(t("语言"), segmented(t("语言"), [{ value: "system", label: t("跟随系统") }, { value: "zh", label: "中文" },   // i18n-ignore: a language names itself
+      { value: "en", label: "English" }], languageChoice() ?? "zh", (v) => { if (v !== languageChoice()) setLanguageChoice(v); }))
+    : null);
+
   function display() {
     const p = prefs.get();
     return section("显示",
@@ -129,7 +139,8 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
       note(SIZES.some((x) => Math.abs(x.value - p.petScale) < 0.01)
         ? "也可以把鼠标放到宠物身上，拖它右下角的小角。"
         : `现在是拖出来的大小（×${p.petScale.toFixed(2)}），点上面的选项可以换回来。`),
-      canPlaceWindow() ? h("div.set-actions", h("button.pill-btn", { type: "button", onclick: () => { placeWindow(true); toast("放回右下角啦"); } }, "放回右下角")) : null);
+      canPlaceWindow() ? h("div.set-actions", h("button.pill-btn", { type: "button", onclick: () => { placeWindow(true); toast("放回右下角啦"); } }, "放回右下角")) : null,
+      languageRow());
   }
 
   /** 桌宠模式 / 展开面板 (installed app only) and what the pet stands on (桌宠小窗 / the pet window / 置顶小窗). */
@@ -268,8 +279,8 @@ export function createSettingsTab({ config, me, seatInfo, editConnection, leaveR
     pending = false;
     const y = el.scrollTop;
     // 极简模式: no pet, so no size / window / character sounds / sticker pictures / sprite downloads.
-    if (minimal) setChildren(el, modeSection(), perms(), pushSection(renderNow), connection(), pairsSection(renderNow), groupSection(renderNow), meSection(), more());
-    else setChildren(el, connection(), pairsSection(renderNow), groupSection(renderNow), meSection(), modeSection(), windowSection(), display(), sound(), stickers(), perms(), pushSection(renderNow), offline(), more());
+    if (minimal) setChildren(el, modeSection(), perms(), pushSection(renderNow), connection(), pairsSection(renderNow), groupSection(renderNow), named("me", meSection()), more());
+    else setChildren(el, connection(), pairsSection(renderNow), groupSection(renderNow), named("me", meSection()), modeSection(), named(canChooseLayout() ? "window" : "backdrop", windowSection()), display(), sound(), stickers(), perms(), pushSection(renderNow), offline(), more());
     el.scrollTop = y;
   }
 

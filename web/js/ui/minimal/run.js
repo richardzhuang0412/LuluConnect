@@ -38,6 +38,7 @@ import { openFeedback, startFeedbackReplies } from "../feedback.js";
 import { createMiniTools } from "./tools.js";
 import { createMiniCompose } from "./compose.js";
 import { modeSection } from "./settings-section.js";
+import { setTaProvider } from "../../core/i18n.js";
 import { icon } from "./icons.js";
 import { createMiniLounge } from "./lounge-row.js";
 import { createUpgradeNudge, PING_BUTTON } from "../upgrade-nudge.js";
@@ -97,6 +98,11 @@ export async function runMinimal(config, { version, pairs }) {
   const taName = () => nameFor(cur());
   const intimate = () => allowsIntimate(myMode(), state.partner?.mode === "friend" ? "friend" : "couple");
   const friendFirst = () => prefersFriendActions(myMode(), state.partner?.mode === "friend" ? "friend" : "couple");   // v0.26
+  // {ta} in English texts (docs/i18n.md): the current pair's own name, else 「your partner / friend」
+  setTaProvider(() => {
+    const p = cur();
+    return p ? { name: p.item.alias ?? null, friend: effectiveMode(myMode(), state.partner?.mode === "friend" ? "friend" : "couple") !== "couple" } : null;
+  });
   // A pair's state (pair.st): the current pair's by default, the one a send goes to when it is another.
   const everSeen = (st = cur().st) => !!(st.partner && (typeof st.partner.lastSeen === "number" || st.partner.dnd || st.online));
   const partnerDnd = (st = cur().st) => (st.online && dndActive(st.partner?.dnd, Date.now()) ? st.partner.dnd : null);

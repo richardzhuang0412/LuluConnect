@@ -4,7 +4,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const VENDORED = ["wire.js", "tz.js", "presence.js", "message.js", "remind.js", "eyedrops.js", "devices.js"];
+export const VENDORED = ["wire.js", "tz.js", "presence.js", "message.js", "remind.js", "eyedrops.js", "devices.js", "i18n.js"];
 
 const src = new URL("../../web/js/core/", import.meta.url);
 const dst = new URL("../vendor/", import.meta.url);

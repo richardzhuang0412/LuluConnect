@@ -3,6 +3,8 @@
 // Firebase：位置、消息、成员都从主窗口来，拖动 / 发言 / 集合回复也交给主窗口去发。主窗口没开群（或者还没连上）
 // 时，这里显示提示，等它发来状态。
 
+import "/js/ui/lang.js";   // first: the language (docs/i18n.md); translate with `import * as i18n from "/js/core/i18n.js"`
+import { setTaProvider } from "/js/core/i18n.js";
 import { createLoungeView } from "/js/ui/lounge/view.js";
 import { broadcastEndpoint } from "/js/ui/lounge/port.js";
 import { loadManifest, url, stickerList, stickerById, thumbEl } from "/js/ui/assets.js";
@@ -13,6 +15,10 @@ async function main() {
   const manifest = await loadManifest();
   const port = broadcastEndpoint("view");
   if (!port) { host.textContent = "这个窗口打不开客厅（缺少 BroadcastChannel）"; return; }
+  // {ta}: the main window's current pair, sent along with each state
+  let ta = null;
+  setTaProvider(() => ta);
+  port.onMessage((m) => { if (m.type === "state") ta = m.ta ?? null; });
   const stickers = {
     list: () => stickerList().filter((s) => !s.intimate),
     byId: (id) => { const s = stickerById(id); return s && !s.intimate ? s : null; },

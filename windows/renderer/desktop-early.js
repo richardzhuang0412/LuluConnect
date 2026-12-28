@@ -10,6 +10,15 @@
   const api = window.luluDesktop;
   if (!api || !api.isDesktop) return;
 
+  // UI text (docs/i18n.md): the page's t(), there once app.js has run (the Chinese until then). Call it as i18n.t("…");
+  // inside innerHTML use i18n.html("…"), which escapes names and everything else.
+  const i18n = {
+    t: (key, params) => window.luluI18n?.t(key, params)
+      ?? key.replace(/@@[^@]*$/, "").replace(/\{(\w+)\}/g, (m, n) => params?.[n] ?? m),
+    html: (key, params) => i18n.t(key, params)
+      .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]),
+  };
+
   const PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   // 生成官方规范的 24 位无歧义配对码（与 Sources/LuluCore/PairCode.swift 完全一致）
@@ -393,13 +402,13 @@
       if (!title) continue;
 
       // 隐藏浏览器壁纸伪装板块（Windows 已是原生逐像素透明）
-      if (title.textContent === "窗口" || title.textContent === "小窗") {
+      if (sec.dataset.sec === "window" || sec.dataset.sec === "backdrop") {
         sec.style.display = "none";
         continue;
       }
 
       // 增强「我」板块：允许在 Windows 上直接设置城市、模式（情侣/朋友）与角色
-      if (title.textContent === "我" && sec.dataset.winProfileAdded !== "1") {
+      if (sec.dataset.sec === "me" && sec.dataset.winProfileAdded !== "1") {
         sec.dataset.winProfileAdded = "1";
         // 一个人用：「我」由网页自己管（角色直接写进 config，没有 TA，也就没有关系模式 / 给 TA 看的城市）
         if (isSoloConfig()) continue;
@@ -551,15 +560,10 @@
     } catch {}
   }
 
-  function isPartnerCurrentlyOnline() {
-    const line = document.getElementById("ta-line")?.textContent || "";
-    return line.includes("在线") || line.includes("专注") || line.includes("勿扰");
-  }
-
-  function isPartnerNeverPaired() {
-    const line = document.getElementById("ta-line")?.textContent || "";
-    return line.includes("还没上线过") || line.includes("等 TA");
-  }
+  // app.js sets data-presence on TA's line: "online" | "offline" | "never"
+  const partnerPresence = () => document.getElementById("ta-line")?.dataset.presence || "";
+  const isPartnerCurrentlyOnline = () => partnerPresence() === "online";
+  const isPartnerNeverPaired = () => partnerPresence() === "never";
 
   // 发给谁？ (multi-pair): with 2+ pairs every send first asks which pair, and may be cancelled; TA's line is only the
   // current pair, so these early "sent" lines would claim too much: they stay quiet then (the page shows the send once it
@@ -612,7 +616,7 @@
         const actBtn = e.target?.closest?.(".compose button.mini-act");
         if (actBtn) {
           const text = actBtn.textContent?.trim() || "";
-          if (text.includes("偷看")) return;
+          if (actBtn.dataset?.act === "peek") return;
           const online = isPartnerCurrentlyOnline();
           if (!online) {
             showPanelToast(doc, "TA 当前离线（文字和表情可留言，爱心/提醒/串门需等 TA 在线）", 3200);
@@ -704,6 +708,7 @@
         unread: m ? Number(m[1]) : 0,
         solo: isSoloConfig(),   // 一个人用：托盘里不放传话 / 去找 TA / 偷看 TA
         pairs: window.__luluPairs?.() ?? null,   // 和谁玩：2 个以上配对时托盘才放（main.js 逐项校验）
+        ta: window.luluI18n?.currentTa() ?? null,   // {ta} in the main process's texts
       });
     }, 4000);
   }
@@ -749,9 +754,9 @@
     } else if (payload.type === "setPair") {
       Promise.resolve(window.__luluSetPair?.(payload.id)).catch(console.error);
     } else if (payload.type === "visit") {
-      if (!window.__luluDesktopMenuHooks?.triggerByLabel?.("去找TA")) window.__luluAct?.("visit");
+      if (!window.__luluDesktopMenuHooks?.triggerByAct?.("visit")) window.__luluAct?.("visit");
     } else if (payload.type === "peek") {
-      if (!window.__luluDesktopMenuHooks?.triggerByLabel?.("偷看 TA")) window.__luluAct?.("peek");   // no menu opened yet: the hook has no items
+      if (!window.__luluDesktopMenuHooks?.triggerByAct?.("peek")) window.__luluAct?.("peek");   // no menu opened yet: the hook has no items
     } else if (payload.type === "placeCorner") {
       const wa = api.getWorkAreaSync();
       const b = api.getBoundsSync();

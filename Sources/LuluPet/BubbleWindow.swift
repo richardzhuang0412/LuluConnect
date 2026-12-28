@@ -645,7 +645,9 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
             // (the rest ends in 「…」; the full text is in the history).
             let maxLines = Self.maxTextLines
             textLabel.maximumNumberOfLines = maxLines
-            textLabel.lineBreakMode = .byTruncatingTail
+            // Not .byTruncatingTail: on macOS 27 that ends the text after ONE line, whatever maximumNumberOfLines says.
+            textLabel.lineBreakMode = .byWordWrapping
+            textLabel.cell?.truncatesLastVisibleLine = true
             textLabel.stringValue = s
             textLabel.isHidden = false
             gifView.isHidden = true

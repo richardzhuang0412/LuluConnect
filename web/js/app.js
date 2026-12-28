@@ -3,6 +3,8 @@
 // js/ui/petmode.js) and 展开面板 (tabs / phones: world on top or left, panel tabs 传话 · 记录 · 小工具 · 设置); 🍊 menu;
 // 置顶小窗 (PiP) moves the world element; controllers for 勿扰 / 番茄钟 / 换装 / 喝水站立 / 眼药水 live in js/ui.
 
+import "./ui/lang.js";   // first: the language is set before any module below draws something
+import { setTaProvider } from "./core/i18n.js";
 import { DEV, loadNet, v2, TZ, build, msgKey, allowsIntimate, allowsIntimateAutomatically, prefersFriendActions, decodeReply, SEATS, dndActive, focusActive, createScheduler, createToolsSync,
   isSolo, tabsFor, tabFor, pairFeatures, SoloChannel, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, sendsDirect,
   switcherRows, viewedAfter, initialViewed, historyOnScreen, readOnView } from "./ui/deps.js";
@@ -20,7 +22,7 @@ import { createSetup, noteHostedPartner, watchBlindSeat, deleteRelayData } from 
 import { createSoloSetup } from "./ui/solo-setup.js";
 import { helpButton } from "./ui/help.js";
 import { createPip, pipSupported } from "./ui/pip.js";
-import { connectionLine, connChildren, partnerBadge, partnerNote, linkFor } from "./ui/status.js";
+import { connectionLine, connChildren, partnerBadge, partnerPresence, partnerNote, linkFor } from "./ui/status.js";
 import { watchInput, idlePermission, startIdle, onActiveChange, isActive, lastActiveAt } from "./ui/activity.js";
 import { createReminders } from "./ui/reminders.js";
 import { createEyedrops } from "./ui/eyedrops.js";
@@ -282,6 +284,11 @@ async function run(config, booted) {
   const intimate = () => allowsIntimate(myMode(), partnerLook().mode);
   // v0.26 「朋友动作优先」: friend mode lists intimate stickers last; only couple mode picks intimate clips by itself.
   const friendFirst = () => prefersFriendActions(myMode(), partnerLook().mode);
+  // {ta} in English texts: the current pair's own name, else 「your partner / friend」 (docs/i18n.md)
+  setTaProvider(() => {
+    const p = cur();
+    return p?.id != null ? { name: p.item.alias ?? null, friend: effectiveMode(modeOf(p), lookOf(p).mode) !== "couple" } : null;
+  });
   const autoIntimate = () => allowsIntimateAutomatically(myMode(), partnerLook().mode);
   // Like the Mac's PairChannel.partnerNeverSeen: a presence with any lastSeen (0 = signed off) or a dnd means TA has paired.
   // (st: a pair's state; the current pair's by default)
@@ -1063,6 +1070,8 @@ async function run(config, booted) {
     // Before the first presence read, "还没上线过" would be a false alarm.
     const b = state.partnerKnown ? partnerBadge(state.partner, state.online, now, state.link) : { dot: "⏳", text: "看看 TA 在不在…" };
     view.ta.textContent = `${taName()} · ${b.dot} ${b.text}`;
+    // for code that needs the state, not the words (windows/renderer/desktop-early.js)
+    view.ta.dataset.presence = state.partnerKnown ? partnerPresence(state.partner, state.online, state.link) : "";
     compose.setPartner(taName(), partnerNote(state.partner, state.online, now));
     compose.setPolicy(intimate(), friendFirst());
     weather.set(
@@ -1113,9 +1122,9 @@ async function run(config, booted) {
         can.partnerLine || dndOn || pomodoro.state().phase !== "idle" ? { separator: true } : null,
         can.compose ? { label: "传话…", onClick: () => showPanel("compose", { compact: true }) } : null,
         petMode ? { label: "打开面板…", onClick: () => showPanel(tab) } : null,
-        can.visit ? { label: "去找TA 🏃", onClick: () => act("visit"),
+        can.visit ? { label: "去找TA 🏃", act: "visit", onClick: () => act("visit"),
           disabled: rt.count() >= 2 ? !rt.list().some((p) => p.st.online) : !state.online } : null,
-        can.peek ? { label: "偷看 TA 👀", onClick: () => act("peek") } : null,
+        can.peek ? { label: "偷看 TA 👀", act: "peek", onClick: () => act("peek") } : null,
         can.compose || petMode ? { separator: true } : null,
         { label: dndOn ? "勿扰模式（开）" : "勿扰模式", submenu: [
           dndOn ? { label: dnd.offTitle(), onClick: () => dnd.turnOff() } : null,
@@ -1155,9 +1164,9 @@ async function run(config, booted) {
         ] },
         state.hiddenUntil ? { label: `显示${nameOf(myCharacter())}（${hhmm(state.hiddenUntil)} 自动出现）`, onClick: unhide }
           : { label: "隐藏", submenu: HIDE_FOR.map((x) => ({ label: x.label, onClick: () => hideFor(x.ms) })) },
-        pipAvailable ? { label: pip.isOpen() ? "收回置顶小窗" : "置顶小窗 📌", onClick: togglePip } : null,
-        canPopup ? { label: "打开桌宠小窗 🪟", onClick: () => $("#popup-btn").click() } : null,
-        isPetPopup() ? { label: "收回到网页", onClick: backToTab } : null,
+        pipAvailable ? { label: pip.isOpen() ? "收回置顶小窗" : "置顶小窗 📌", webOnly: true, onClick: togglePip } : null,
+        canPopup ? { label: "打开桌宠小窗 🪟", webOnly: true, onClick: () => $("#popup-btn").click() } : null,
+        isPetPopup() ? { label: "收回到网页", webOnly: true, onClick: backToTab } : null,
         { separator: true },
         { label: "设置…", onClick: () => showPanel("settings") },
         !isPhone() && can.minimal ? { label: "极简模式（适合上班）", onClick: () => switchMode(true) } : null,

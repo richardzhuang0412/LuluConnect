@@ -78,6 +78,13 @@ export function partnerBadge(p, online, now = Date.now(), link = null) {
   return { dot: "⚪️", text: "离线 · " + ago(p.lastSeen, now) };
 }
 
+/** TA's state for code: "online" | "offline" | "never" (never seen). Not shown. */
+export function partnerPresence(p, online, link = null) {
+  if (link?.trouble) return "offline";
+  if (online) return "online";
+  return p && (typeof p.lastSeen === "number" || p.dnd) ? "offline" : "never";
+}
+
 /** Compose hint while TA can't take it right now (messages are still sent). */
 export function partnerNote(p, online, now = Date.now()) {
   if (!p || !online) return null;

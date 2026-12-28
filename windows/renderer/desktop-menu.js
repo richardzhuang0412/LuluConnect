@@ -9,11 +9,11 @@ let lastItemFactory = null;
 
 // 暴露给系统托盘，支持从托盘一键触发「去找 TA」「偷看 TA」等动作
 window.__luluDesktopMenuHooks = {
-  triggerByLabel(prefix) {
+  triggerByAct(act) {
     if (!lastItemFactory) return false;
     const list = lastItemFactory().filter(Boolean);
     for (const it of list) {
-      if (typeof it.label === "string" && it.label.startsWith(prefix) && !it.disabled && it.onClick) {
+      if (it.act === act && !it.disabled && it.onClick) {
         it.onClick();
         return true;
       }
@@ -40,13 +40,8 @@ function serializeItems(items, callbacks, prefix = "m") {
   let idx = 0;
   for (const it of items || []) {
     if (!it) continue;
-    // 跳过仅适用于网页标签页弹窗的「收回到网页」「打开桌宠小窗」「置顶小窗 📌」项
-    if (
-      typeof it.label === "string" &&
-      (it.label.includes("收回到网页") || it.label.includes("打开桌宠小窗") || it.label.includes("置顶小窗"))
-    ) {
-      continue;
-    }
+    // 跳过仅适用于网页标签页弹窗的「收回到网页」「打开桌宠小窗」「置顶小窗 📌」项（app.js 标了 webOnly）
+    if (it.webOnly) continue;
     const id = `${prefix}_${idx++}`;
     if (it.separator) {
       out.push({ type: "separator" });

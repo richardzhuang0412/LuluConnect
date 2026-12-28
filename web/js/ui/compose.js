@@ -95,7 +95,7 @@ export function createCompose({ send, act, onExpand, onText }) {
   const text = h("textarea.compose-text", { rows: "2", placeholder: "想对TA说点什么…", "aria-label": "想对TA说点什么", maxlength: "2000" });
   const counter = h("span.counter", "0/500");
   const sendBtn = h("button.btn.primary.send", { type: "button", disabled: true, onclick: () => sendText() }, "发送");
-  const actBtn = (label, title, kind, cls = "") => h("button.mini-act" + cls, { type: "button", title, "aria-label": title, onclick: () => act(kind) }, label);
+  const actBtn = (label, title, kind, cls = "") => h("button.mini-act" + cls, { type: "button", title, "aria-label": title, dataset: { act: kind }, onclick: () => act(kind) }, label);
 
   // Like the Mac compose window: text first, the 8 favourites with their names, a row of small actions, the full grid on demand.
   // `.compact` (PiP / the small 传话 popup) hides the hints and the 去找TA / 偷看 extras.

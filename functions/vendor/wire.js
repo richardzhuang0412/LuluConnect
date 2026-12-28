@@ -25,7 +25,8 @@ export const SEND_TIMEOUT_S = 20;
 export const PRESENCE_TIMEOUT_S = 10;
 
 let segmenter = null;
-function graphemes(s) {
+/** `s` as whole characters (code points where Intl.Segmenter is missing). */
+export function graphemes(s) {
   if (typeof Intl !== "undefined" && Intl.Segmenter) {
     segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
     return Array.from(segmenter.segment(s), (x) => x.segment);

@@ -556,6 +556,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingHostScale: Double?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // UI language: before any window or menu is built (docs/i18n.md; Chinese until ENGLISH is released)
+        L10n.boot(defaults: store.defaults, arguments: CommandLine.arguments)
+        L10n.currentTA = { [weak self] in   // {ta} in English texts: the current pair's own name, else partner / friend
+            guard let self, let config = self.config, config.effectiveMode != .solo else { return nil }
+            return L10n.TA(name: self.pairs.current?.entry.alias,
+                           friend: config.effectiveMode == .friend || self.partnerIdentity?.mode == .friend)
+        }
         // Presence: sign off when the Mac sleeps, report back at once when it wakes.
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1514,7 +1521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         feedbackNoticeQueued.insert("\(t.secret) \(t.lastAuthorTs)")
         let secret = t.secret
         bubble.enqueueAtHome(BubbleItem(
-            header: "💬 意见反馈", content: .text(FeedbackThreads.replyNotice), message: nil,
+            header: L("💬 意见反馈"), content: .text(FeedbackThreads.replyNotice), message: nil,
             buttons: [BubbleButton(title: "看看", action: { [weak self] in self?.openFeedback(thread: secret) }),
                       BubbleButton(title: "知道啦", action: {})],
             onShown: { FeedbackThreads.change(in: defaults) { $0.markNoticed(secret) } }))

@@ -10,6 +10,7 @@
 // `active` = the last activity (sent / a message); `seen` / `noticed` = ts of the newest author reply read / announced.
 // Nobody who never sent feedback has any, so nothing is ever polled for them.
 
+import { tk } from "./i18n.js";
 import { feedbackURL, textLength, MAX_TEXT } from "./feedback.js";
 
 export const THREADS_KEY = "feedbackThreads";
@@ -18,7 +19,7 @@ export const POLL_MS = 6 * 3_600_000;
 export const OPEN_MS = 30 * 86_400_000;
 export const MAX_SECRETS = 10;   // per request (the relay's limit); more open threads go in further requests
 export const MAX_THREADS = 20;   // kept on the device
-export const REPLY_NOTICE = "作者回复了你的反馈 💬";
+export const REPLY_NOTICE = tk("作者回复了你的反馈 💬");
 const LINK_HOST = "https://app.richzlulupet.com";
 
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

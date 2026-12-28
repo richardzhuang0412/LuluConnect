@@ -15,19 +15,19 @@ public enum FeedbackCategory: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .bug: return "🐞 有 bug"
-        case .idea: return "💡 想要的功能"
-        case .praise: return "🥰 夸夸"
-        case .other: return "💬 其他"
+        case .bug: return L("🐞 有 bug")
+        case .idea: return L("💡 想要的功能")
+        case .praise: return L("🥰 夸夸")
+        case .other: return L("💬 其他")
         }
     }
 
     public var placeholder: String {
         switch self {
-        case .bug: return "哪里不对劲？在做什么的时候出现的？比如：点了「去找 TA」以后，噜噜卡在屏幕边上不动了。"
-        case .idea: return "想让噜噜多会点什么？随便说说，越具体越好。"
-        case .praise: return "哪里让你开心了？作者会很高兴看到的～"
-        case .other: return "想说什么都可以。"
+        case .bug: return L("哪里不对劲？在做什么的时候出现的？比如：点了「去找 TA」以后，噜噜卡在屏幕边上不动了。")
+        case .idea: return L("想让噜噜多会点什么？随便说说，越具体越好。")
+        case .praise: return L("哪里让你开心了？作者会很高兴看到的～")
+        case .other: return L("想说什么都可以。")
         }
     }
 }
@@ -42,7 +42,7 @@ public struct FeedbackPayload: Encodable, Equatable, Sendable {
     public var text: String
     public var contact: String?
     public var app: App
-    public var lang = "zh"
+    public var lang = L10n.language
     public var reply: String?
 
     private enum CodingKeys: String, CodingKey { case v, category, text, contact, app, lang, reply }
@@ -153,26 +153,27 @@ public enum Feedback {
 
     public static func message(_ o: Outcome) -> String {
         switch o {
-        case .sent: return "谢谢！已经收到啦"
-        case .sentReply: return "收到啦！作者回复后会在这里告诉你"
-        case .offline: return "没连上网，稍后再试"
-        case .tooMany: return "发得有点多啦，过一会儿再试"
-        case .tooLarge: return "写得太长啦，删掉一点再发"
-        case .error: return "没发出去，稍后再试"
+        case .sent: return L("谢谢！已经收到啦")
+        case .sentReply: return L("收到啦！作者回复后会在这里告诉你")
+        case .offline: return L("没连上网，稍后再试")
+        case .tooMany: return L("发得有点多啦，过一会儿再试")
+        case .tooLarge: return L("写得太长啦，删掉一点再发")
+        case .error: return L("没发出去，稍后再试")
         }
     }
 
     public static func message(_ p: Problem) -> String {
         switch p {
-        case .empty: return "先写点什么吧"
-        case .tooLong: return "最多 \(maxText) 个字"
-        case .contactTooLong: return "联系方式最多 \(maxContact) 个字"
+        case .empty: return L("先写点什么吧")
+        case .tooLong: return L("最多 {n} 个字", ["n": maxText])
+        case .contactTooLong: return L("联系方式最多 {n} 个字", ["n": maxContact])
         }
     }
 
     /// The line under the form: exactly what goes along with the text.
     public static func sentAlongLine(platform: String = "Mac", version raw: String?) -> String {
-        "会一起发送：平台和版本（\(platform) \(version(raw))），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。"
+        L("会一起发送：平台和版本（{app}），以及一个只对应这条反馈的随机回复码（收回复用，认不出你是谁）。服务器还会记下国家或地区（两个字母）。不会发送聊天记录、配对码或其他任何内容。",
+          ["app": "\(platform) \(version(raw))"])
     }
 
     /// POSTs one payload; never throws. Network failures (no connection, DNS, timeout) read as `.offline`.

@@ -71,7 +71,7 @@ final class FeedbackModel: ObservableObject {
     func followup() {
         guard case .thread(let secret) = page, !answering else { return }
         answering = true
-        answerStatus = "正在发送…"
+        answerStatus = L("正在发送…")
         answerFailed = false
         let text = answer, base = relay(), session = session, defaults = defaults
         Task { [weak self] in
@@ -156,7 +156,7 @@ final class FeedbackWindow: NSWindow {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 440),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // drawn light like Settings, also in Dark Mode
-        title = "噜噜桌宠 · 意见反馈"
+        title = L("噜噜桌宠 · 意见反馈")
         isReleasedWhenClosed = false
         setLuluLevel(.normal)
         // a reply counts as read only once the window can actually be seen (not covered, not on another space)
@@ -193,8 +193,8 @@ private struct FeedbackView: View {
             HStack(spacing: 8) {
                 Text("💬").font(.system(size: 26))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("意见反馈").font(.system(size: 17, weight: .bold, design: .rounded))
-                    Text("遇到问题、想要的功能、想夸夸，都可以告诉作者").font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+                    Text(L("意见反馈")).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(L("遇到问题、想要的功能、想夸夸，都可以告诉作者")).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 switcher
@@ -242,10 +242,10 @@ private struct FeedbackView: View {
             }
             .padding(.top, -6)
             VStack(alignment: .leading, spacing: 4) {
-                Text("联系方式（选填，比如小红书昵称 / 邮箱）").font(.system(size: 12, weight: .semibold, design: .rounded))
-                Text("作者的回复会出现在这里；想让作者在别的地方找你时再填。")
+                Text(L("联系方式（选填，比如小红书昵称 / 邮箱）")).font(.system(size: 12, weight: .semibold, design: .rounded))
+                Text(L("作者的回复会出现在这里；想让作者在别的地方找你时再填。"))
                     .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
-                TextField("比如小红书昵称 / 邮箱", text: $model.contact)
+                TextField(L("比如小红书昵称 / 邮箱"), text: $model.contact)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .rounded))
                     .disabled(model.status == .sending)
@@ -258,7 +258,7 @@ private struct FeedbackView: View {
             HStack(spacing: 10) {
                 statusLine
                 Spacer(minLength: 0)
-                Button(model.status == .sending ? "发送中…" : "发送") { model.send() }
+                Button(model.status == .sending ? L("发送中…") : L("发送")) { model.send() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!model.canSend)
@@ -269,7 +269,7 @@ private struct FeedbackView: View {
     @ViewBuilder private var statusLine: some View {
         switch model.status {
         case .sending:
-            Text("正在发送…").font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+            Text(L("正在发送…")).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
         case .failed(let msg):
             Text(msg).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Color(red: 0.8, green: 0.25, blue: 0.2))
         default:
@@ -283,8 +283,8 @@ private struct FeedbackView: View {
             Text("🥰").font(.system(size: 40))
             Text(Feedback.message(model.replyable ? .sentReply : .sent))
                 .font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Self.ok).multilineTextAlignment(.center)
-            if !model.replyable { Text("作者会看到的～").font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary) }
-            Button("再写一条") { model.again() }.controlSize(.small).padding(.top, 4)
+            if !model.replyable { Text(L("作者会看到的～")).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary) }
+            Button(L("再写一条")) { model.again() }.controlSize(.small).padding(.top, 4)
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -299,12 +299,12 @@ extension FeedbackView {
     /// Top right: to 「我的反馈」 and back. Nothing until something repliable was sent.
     @ViewBuilder var switcher: some View {
         if model.page != .write {
-            Button("写一条") { model.page = .write }.controlSize(.small)
+            Button(L("写一条")) { model.page = .write }.controlSize(.small)
         }
         if !model.threads.list.isEmpty, model.page != .list {
             Button { model.page = .list } label: {
                 HStack(spacing: 4) {
-                    Text(model.page == .write ? "我的反馈" : "‹ 我的反馈")
+                    Text(model.page == .write ? L("我的反馈") : L("‹ 我的反馈"))
                     if model.threads.list.contains(where: \.isUnread) { Circle().fill(red).frame(width: 7, height: 7) }
                 }
             }
@@ -314,7 +314,7 @@ extension FeedbackView {
 
     private static func day(_ ms: Double) -> String {
         let c = Calendar.current.dateComponents([.month, .day], from: Date(timeIntervalSince1970: ms / 1000))
-        return "\(c.month ?? 0) 月 \(c.day ?? 0) 日"
+        return L("{m} 月 {d} 日", ["m": c.month ?? 0, "d": c.day ?? 0])
     }
 
     var list: some View {
@@ -327,7 +327,7 @@ extension FeedbackView {
                             Text(verbatim: t.text.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
                             Spacer(minLength: 0)
                             Text(Self.day(t.ts)).font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
-                            if t.isUnread { Circle().fill(red).frame(width: 8, height: 8).accessibilityLabel("有新回复") }
+                            if t.isUnread { Circle().fill(red).frame(width: 8, height: 8).accessibilityLabel(L("有新回复")) }
                         }
                         .font(.system(size: 12.5, design: .rounded))
                         .padding(10)
@@ -357,7 +357,7 @@ extension FeedbackView {
         return HStack {
             if !author { Spacer(minLength: 40) }
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(author ? "作者" : "你") · \(Self.day(ts))").font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
+                Text(verbatim: "\(author ? L("作者") : L("你")) · \(Self.day(ts))").font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                 Text(author ? Self.rich(text) : AttributedString(text))
                     .font(.system(size: 13, design: .rounded))
                     .textSelection(.enabled)
@@ -377,22 +377,22 @@ extension FeedbackView {
                         message("user", t.ts, t.text)
                         ForEach(Array(t.messages.enumerated()), id: \.offset) { _, m in message(m.from, m.ts, m.text) }
                         if t.messages.isEmpty {
-                            Text(t.isUnconfirmed ? "还没确认发出去。同样的内容再发一次，不会重复。" : "还没有回复。作者回复后会显示在这里。").font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+                            Text(t.isUnconfirmed ? L("还没确认发出去。同样的内容再发一次，不会重复。") : L("还没有回复。作者回复后会显示在这里。")).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                         }
                     }
                 }
                 .defaultScrollAnchor(.bottom)
-                TextField("想再说点什么？", text: $model.answer, axis: .vertical)
+                TextField(L("想再说点什么？"), text: $model.answer, axis: .vertical)
                     .lineLimit(2...4)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .rounded))
                     .disabled(model.answering || t.isUnconfirmed)
                 if model.sureDelete {
-                    Text("只删这台设备上的（中转上的 180 天后自动删除），之后收不到回复了")
+                    Text(L("只删这台设备上的（中转上的 180 天后自动删除），之后收不到回复了"))
                         .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 10) {
-                    Button(model.sureDelete ? "再点一次删除" : "删除这台设备上的记录") {
+                    Button(model.sureDelete ? L("再点一次删除") : L("删除这台设备上的记录")) {
                         if model.sureDelete { model.deleteThread(secret) } else { model.sureDelete = true }
                     }
                     .buttonStyle(.link)
@@ -401,7 +401,7 @@ extension FeedbackView {
                     if let s = model.answerStatus {
                         Text(s).font(.system(size: 12, design: .rounded)).foregroundStyle(model.answerFailed ? red : Color.secondary)
                     }
-                    Button("发送") { model.followup() }
+                    Button(L("发送")) { model.followup() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.answering || t.isUnconfirmed || model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

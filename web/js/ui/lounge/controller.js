@@ -3,6 +3,7 @@
 // My own pet: dragging (≤ 2 Hz + final sample, RoomWriter), idle wandering while a view is open, walking to the
 // middle when I answer a 集合 with 来了. Everyone else's pets move only by their own samples.
 
+import { currentTa } from "../../core/i18n.js";
 import { RoomWriter, homeX, DOOR_X, gatherX, comingSlots, GATHER_MIDDLE, GATHER_ASIDE } from "../../core/room.js";
 import { groupOnline, groupAway, LOGGED_KINDS, GATHER_MS, isRoomPos, GROUP_SLOTS } from "../../core/group.js";
 import { dndActive, focusActive } from "../../core/presence.js";
@@ -106,7 +107,8 @@ export function createLoungeController({ channel, clock = () => Date.now(), sche
       now,
     };
   }
-  const pushState = () => broadcast({ type: "state", snap: snapshot() });
+  // `ta`: the current pair of this page, for {ta} in a view that has no pairs (the Windows 客厅 window)
+  const pushState = () => broadcast({ type: "state", snap: snapshot(), ta: currentTa() });
 
   // ---- online tracking: enter / leave walks ----
   function tick() {
@@ -291,7 +293,7 @@ export function createLoungeController({ channel, clock = () => Date.now(), sche
       // falls through
       case "hello": {
         views.set(msg.view, { collapsed: !!msg.collapsed, seen: clock(), port: port.local ? port : null });
-        port.post({ type: "state", snap: snapshot() });
+        port.post({ type: "state", snap: snapshot(), ta: currentTa() });
         for (const s of online) {
           port.post({ type: "enter", slot: s, instant: true });
           const pos = s === me() && writer.current ? null : channel.presence[s]?.room;

@@ -91,8 +91,8 @@
     taking = new Promise((resolve) => {
       const tick = () => {
         const act = window.__luluAct;
-        const ta = document.getElementById("ta-line")?.textContent || "";
-        const settled = ta && !ta.includes("⏳") && document.getElementById("conn")?.dataset.tone !== "wait";
+        // data-presence (web/js/app.js) is empty until TA's first presence read
+        const settled = !!document.getElementById("ta-line")?.dataset.presence && document.getElementById("conn")?.dataset.tone !== "wait";
         if (typeof act === "function" && (settled || Date.now() - started > 15_000)) {
           post("takeActions").then((kinds) => {
             (Array.isArray(kinds) ? kinds : []).forEach((k, i) => setTimeout(() => { try { act(k); } catch (e) { console.error("[ios-act]", e); } }, i * 1200));
