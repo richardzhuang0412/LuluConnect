@@ -74,7 +74,7 @@ object Updater {
         val ctx = c.applicationContext
         if (!UpdateLogic.canStart(phase)) return
         val ver = UpdateCheck.latest(ctx)
-        if (ver == null) { fail(ctx, "还没查到新版本，稍后再试。"); return }
+        if (ver == null) { fail(ctx, L10n.text(ctx, R.string.update_none)); return }
         version = ver
         set(ctx, "downloading", 0)
         showProgress(ctx, ver, 0)
@@ -82,15 +82,15 @@ object Updater {
             UpdateLogic.guarded({
                 run(ctx, ver)
                 // run 正常返回时一定已经是 ready / failed；万一还卡在下载，当失败处理
-                if (UpdateLogic.stuckAfterRun(phase)) fail(ctx, "更新没成功：中途停住了")
-            }, { t -> Log.w(TAG, "update", t); fail(ctx, "更新没成功：${t.message ?: "未知原因"}") })
+                if (UpdateLogic.stuckAfterRun(phase)) fail(ctx, L10n.text(ctx, R.string.update_stalled))
+            }, { t -> Log.w(TAG, "update", t); fail(ctx, L10n.text(ctx, R.string.update_error, t.message ?: L10n.text(ctx, R.string.unknown_reason))) })
         }
     }
 
     private fun fail(c: Context, msg: String) {
         Log.w(TAG, msg)
         set(c, "failed", -1, msg)
-        notifyDone(c, "更新没成功", "$msg 可以点这里重试，或者手动下载。", retry = true)
+        notifyDone(c, L10n.text(c, R.string.update_failed_title), L10n.text(c, R.string.update_failed_text, msg), retry = true)
     }
 
     private fun run(c: Context, ver: String) {
@@ -115,7 +115,7 @@ object Updater {
                     set(c, "verifying")
                     val bad = check(c, part, ver, expSha, expSize)
                     if (bad == null) {
-                        if (!part.renameTo(final)) throw IllegalStateException("保存安装包失败")
+                        if (!part.renameTo(final)) throw IllegalStateException("保存安装包失败")   // i18n-ignore: log / installed name
                         apk = final; ready(c, ver); return
                     }
                     part.delete()
@@ -124,18 +124,18 @@ object Updater {
                 } catch (e: Exception) {
                     Log.w(TAG, "download ${URL(url).host} try $attempt: ${e.message}")
                     if (e is java.io.FileNotFoundException) {   // 镜像里还没有这个版本：直接换 GitHub
-                        failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.NOT_FOUND, "下载不下来，请检查网络（${URL(url).host}）。"))
+                        failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.NOT_FOUND, L10n.text(c, R.string.update_unreachable, URL(url).host)))
                         break
                     }
-                    failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.NETWORK, "下载不下来，请检查网络（${URL(url).host}）。"))
+                    failure = UpdateLogic.worseFailure(failure, UpdateLogic.Failure(UpdateLogic.FailKind.NETWORK, L10n.text(c, R.string.update_unreachable, URL(url).host)))
                     val wait = if (attempt < UpdateLogic.ATTEMPTS_PER_SOURCE) UpdateLogic.retryDelayMs(attempt) else 0L
                     if (wait > 0) try { Thread.sleep(wait) } catch (ie: InterruptedException) { return }
                 }
             }
         }
         val kept = part.isFile && part.length() > 0
-        val base = failure?.message ?: "下载不下来，请检查网络。"
-        fail(c, if (kept && failure?.kind != UpdateLogic.FailKind.REJECTED) "$base 已下载的部分留着，点「重试」接着下。" else base)
+        val base = failure?.message ?: L10n.text(c, R.string.update_unreachable_plain)
+        fail(c, if (kept && failure?.kind != UpdateLogic.FailKind.REJECTED) L10n.text(c, R.string.update_kept, base) else base)
     }
 
     /** 下载到 part（有就从断点接着）。写满、大小对得上才算完。 */
@@ -150,11 +150,11 @@ object Updater {
             val asked = have > 0
             val mode = UpdateLogic.resumeMode(conn.responseCode, asked)
             if (conn.responseCode == 404) throw java.io.FileNotFoundException(url)
-            if (conn.responseCode == 416) { part.delete(); throw java.io.IOException("续传位置不对，重来") }
+            if (conn.responseCode == 416) { part.delete(); throw java.io.IOException("续传位置不对，重来") }   // i18n-ignore: log / installed name
             if (mode == UpdateLogic.Resume.FAIL) throw java.io.IOException("HTTP ${conn.responseCode}")
             val append = mode == UpdateLogic.Resume.APPEND
             if (append && UpdateLogic.contentRangeStart(conn.getHeaderField("Content-Range")) != have) {
-                part.delete(); throw java.io.IOException("续传位置对不上，从头来")
+                part.delete(); throw java.io.IOException("续传位置对不上，从头来")   // i18n-ignore: log / installed name
             }
             val base = if (append) have else 0L
             val total = (conn.contentLengthLong.takeIf { it > 0 }?.plus(base)) ?: expSize ?: -1L
@@ -166,7 +166,7 @@ object Updater {
                     while (true) {
                         val n = ins.read(buf); if (n < 0) break
                         out.write(buf, 0, n); done += n
-                        if (UpdateLogic.tooBig(done, total)) { part.delete(); throw java.io.IOException("文件大得不正常，停止下载") }
+                        if (UpdateLogic.tooBig(done, total)) { part.delete(); throw java.io.IOException("文件大得不正常，停止下载") }   // i18n-ignore: log / installed name
                         val pct = UpdateLogic.percent(done, total)
                         val now = System.currentTimeMillis()
                         if (pct != lastPct && now - lastAt > 700) {
@@ -176,7 +176,7 @@ object Updater {
                     }
                 }
             }
-            if (total > 0 && part.length() != total) throw java.io.IOException("下载中断（${part.length()}/$total）")
+            if (total > 0 && part.length() != total) throw java.io.IOException("下载中断（${part.length()}/$total）")   // i18n-ignore: log / installed name
         } finally { conn.disconnect() }
     }
 
@@ -184,25 +184,25 @@ object Updater {
     private fun check(c: Context, f: File, ver: String, expSha: String?, expSize: Long?): String? {
         val sha = UpdateLogic.sha256(f)
         when (UpdateLogic.integrity(f.length(), sha, expSize, expSha)) {
-            UpdateLogic.Integrity.BAD_SIZE, UpdateLogic.Integrity.BAD_HASH -> return "下载的安装包和发布的对不上（可能没下完整），没有安装。"
+            UpdateLogic.Integrity.BAD_SIZE, UpdateLogic.Integrity.BAD_HASH -> return L10n.text(c, R.string.update_mismatch)
             UpdateLogic.Integrity.OK -> {}
         }
         val pm = c.packageManager
-        val info = archiveInfo(pm, f) ?: return "这个安装包打不开，没有安装。"
+        val info = archiveInfo(pm, f) ?: return L10n.text(c, R.string.update_unreadable)
         val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         when (UpdateLogic.identity(info.packageName, info.versionName, code, ver, installedCode(c))) {
-            UpdateLogic.Identity.WRONG_PACKAGE -> return "这个安装包不是噜噜桌宠的，没有安装。"
-            UpdateLogic.Identity.WRONG_VERSION -> return "安装包的版本和预期的不一样，没有安装。"
-            UpdateLogic.Identity.NOT_NEWER -> return "安装包不比现在的新，没有安装。"
+            UpdateLogic.Identity.WRONG_PACKAGE -> return L10n.text(c, R.string.update_wrong_package)
+            UpdateLogic.Identity.WRONG_VERSION -> return L10n.text(c, R.string.update_wrong_version)
+            UpdateLogic.Identity.NOT_NEWER -> return L10n.text(c, R.string.update_not_newer)
             UpdateLogic.Identity.OK -> {}
         }
         val legacy = UpdateLogic.useLegacySignatures(Build.VERSION.SDK_INT)
         val flags = if (legacy) legacyFlag() else PackageManager.GET_SIGNING_CERTIFICATES
-        val installed = try { pm.getPackageInfo(c.packageName, flags) } catch (e: Exception) { return "读不到现在这个 App 的签名，没有安装。" }
+        val installed = try { pm.getPackageInfo(c.packageName, flags) } catch (e: Exception) { return L10n.text(c, R.string.update_no_own_signature) }
         val mine = signers(installed, legacy)
         val theirs = signers(info, legacy)
         val history = if (legacy) emptySet() else history(info)
-        if (!UpdateLogic.signaturesMatch(mine, theirs, history)) return "安装包的签名和现在这个 App 不一样（可能不是官方的），没有安装。"
+        if (!UpdateLogic.signaturesMatch(mine, theirs, history)) return L10n.text(c, R.string.update_bad_signature)
         return null
     }
 
@@ -224,20 +224,20 @@ object Updater {
         set(c, "ready")
         val a = LuluApp.resumed
         if (a != null) { Engine.main.post { install(a) } }
-        else notifyDone(c, "新版本 v$ver 下载好了", "点这里安装（装上后配对和记录都在）。", retry = false, install = true)
+        else notifyDone(c, L10n.text(c, R.string.update_ready_title, ver), L10n.text(c, R.string.update_ready_text), retry = false, install = true)
     }
 
     /** 「安装」：先再查一遍文件（下载到现在没被换过），没有「允许安装未知应用」就先去开，开了回来（MainActivity.onResume → resumeAfterSettings）接着装。 */
     fun install(a: Context) {
         val ctx = a.applicationContext
-        val f = apk?.takeIf { it.isFile } ?: run { fail(ctx, "安装包不见了，请重新更新。"); return }
-        val ver = version ?: UpdateCheck.latest(ctx) ?: run { fail(ctx, "还没查到新版本，稍后再试。"); return }
+        val f = apk?.takeIf { it.isFile } ?: run { fail(ctx, L10n.text(ctx, R.string.update_gone)); return }
+        val ver = version ?: UpdateCheck.latest(ctx) ?: run { fail(ctx, L10n.text(ctx, R.string.update_none)); return }
         if (!a.packageManager.canRequestPackageInstalls()) {
             set(ctx, "needPermission")
             try {
                 a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Exception) { fail(ctx, "打不开设置，请在系统设置里允许噜噜桌宠安装应用，或手动下载。") }
+            } catch (e: Exception) { fail(ctx, L10n.text(ctx, R.string.update_no_settings)) }
             return
         }
         set(ctx, "verifying")
@@ -246,7 +246,7 @@ object Updater {
                 val bad = check(ctx, f, ver, UpdateCheck.expectedSha(ctx, ver), UpdateCheck.expectedSize(ctx, ver))
                 if (bad != null) { f.delete(); fail(ctx, bad); return@guarded }
                 Engine.main.post { launchInstaller(a, ctx, f) }
-            }, { t -> Log.w(TAG, "install check", t); fail(ctx, "更新没成功：${t.message ?: "未知原因"}") })
+            }, { t -> Log.w(TAG, "install check", t); fail(ctx, L10n.text(ctx, R.string.update_error, t.message ?: L10n.text(ctx, R.string.unknown_reason))) })
         }
     }
 
@@ -258,7 +258,7 @@ object Updater {
             set(ctx, "ready")
         } catch (e: Throwable) {
             Log.w(TAG, "install", e)
-            fail(ctx, "打不开系统的安装界面，请手动下载安装。")
+            fail(ctx, L10n.text(ctx, R.string.update_no_installer))
         }
     }
 
@@ -271,7 +271,7 @@ object Updater {
         if (!Notifier.allowed(c)) return
         val b = NotificationCompat.Builder(c, LuluApp.CH_UPDATES)
             .setSmallIcon(R.drawable.ic_stat_lulu).setColor(0xFFF08A24.toInt())
-            .setContentTitle("正在下载噜噜桌宠 v$ver")
+            .setContentTitle(L10n.text(c, R.string.update_downloading, ver))
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setProgress(100, pct.coerceAtLeast(0), pct < 0)
         try { NotificationManagerCompat.from(c).notify(NOTIF_ID, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
@@ -285,7 +285,7 @@ object Updater {
             .setSmallIcon(R.drawable.ic_stat_lulu).setColor(0xFFF08A24.toInt())
             .setContentTitle(title).setContentText(text).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(c, 80, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        if (retry) b.addAction(0, "手动下载", PendingIntent.getActivity(c, 81,
+        if (retry) b.addAction(0, L10n.text(c, R.string.manual_download), PendingIntent.getActivity(c, 81,
             Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCheck.DOWNLOAD_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
         try { NotificationManagerCompat.from(c).notify(NOTIF_ID, b.build()) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }
     }

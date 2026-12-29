@@ -566,16 +566,16 @@ public final class PairChannel {
     public nonisolated static func misconfigurationReason(_ error: Error) -> String? {
         switch error as? FirebaseError {
         case .http(let code) where code == 401 || code == 403:
-            return "数据库规则拒绝访问 (HTTP \(code))"
+            return L("数据库规则拒绝访问 (HTTP {code})", ["code": code])
         case .http(404):
-            return "数据库地址有误 (HTTP 404)"
+            return L("数据库地址有误 (HTTP 404)")
         case .http(400):
             // Most likely `.indexOn: ["ts"]` is missing from the rules.
-            return "数据库规则缺少 ts 索引 (HTTP 400)"
+            return L("数据库规则缺少 ts 索引 (HTTP 400)")
         case .cancelled:
-            return "数据库规则拒绝访问"
+            return L("数据库规则拒绝访问")
         case .badURL:
-            return "数据库地址格式有误"
+            return L("数据库地址格式有误")
         default:
             return nil
         }

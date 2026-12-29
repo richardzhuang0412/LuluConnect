@@ -29,13 +29,26 @@ web_run_tests() {
   fi
 }
 
+# web_english_gate DEST: take the English download page and the link to it out of a copy of web/ until ENGLISH_RELEASED
+# (the app's own flag; unreadable = not yet). Fails when either is still there. Also used by the app bundles.
+web_english_gate() {
+  local dest="$1"
+  if grep -q '^export const ENGLISH_RELEASED = true;' "$dest/js/core/i18n.js"; then return 0; fi
+  rm -rf "$dest/en"
+  sed -i.bak '/href="en\//d' "$dest/download.html" && rm -f "$dest/download.html.bak"
+  if [[ -e "$dest/en" ]] || grep -Eq "href=[\"']/?en/" "$dest/download.html"; then
+    echo "✗ the English download page is in $dest, but English is not released" >&2; return 1
+  fi
+}
+
 # web_stage DEST VERSION: copy what is served into DEST — web/ minus tests, dev harnesses and notes — and write
-# version.json. Nothing else (no source maps, no build step: the web app is plain static files).
+# version.json; the English download page is left out until ENGLISH_RELEASED. Nothing else (no source maps, no build step: the web app is plain static files).
 web_stage() {
   local dest="$1" ver="$2"
   mkdir -p "$dest"
   rsync -a --exclude tests/ --exclude 'js/ui/dev/' --exclude '.DS_Store' --exclude '*.md' web/ "$dest/"
   printf '{"version": "%s"}\n' "$ver" > "$dest/version.json"
+  web_english_gate "$dest" || return 1
   [[ ! -e "$dest/tests" && ! -e "$dest/js/ui/dev" ]] || { echo "✗ dev files in the staged site" >&2; return 1; }
 }
 

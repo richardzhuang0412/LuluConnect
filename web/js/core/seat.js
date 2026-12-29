@@ -2,6 +2,7 @@
 // to an online Mac and copies the Mac's published identity.
 
 import { isOnline } from "./presence.js";
+import { t } from "./i18n.js";
 
 export const WEB_DEVICE_PREFIX = "web-";
 /** How often the web reads its own seat (s); a heartbeat needs ≥ 20 s since its last PUT. */
@@ -37,12 +38,12 @@ export function adoptIdentity(presence, seat, defaultOutfits = {}, defaults = {}
 
 /** The weather card's hint when my seat has no city yet: on the web my city always comes from the seat's Mac. */
 export function cityHint() {
-  return "我的城市跟着家里 Mac 的设置走（🍊 → 设置 → 通用）";
+  return t("我的城市跟着家里 Mac 的设置走（🍊 → 设置 → 通用）");
 }
 
 /** Settings → 连接 → 座位 (self-hosted Firebase): on the web my seat is always my Mac's. */
 export function seatRowText(name) {
-  return `${name}座（我的 Mac 坐的那边）`;
+  return t("{name}座（我的 Mac 坐的那边）", { name });
 }
 
 /** The web's sign-off is only written when the last writer read on the seat was this browser itself. */

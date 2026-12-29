@@ -8,6 +8,7 @@ import * as notify from "./notify.js";
 import * as activity from "./activity.js";
 import { getManifest } from "./assets.js";
 import { todoDetail } from "./upgrade-nudge.js";
+import * as i18n from "../core/i18n.js";
 
 let open = null;
 let sheetDoc = null;
@@ -33,7 +34,7 @@ export function openSheet({ icon, title, subtitle, body, onClose }) {
     h("div.sheet-head",
       h("span.sheet-icon", { "aria-hidden": "true" }, icon),
       h("div.sheet-titles", h("div.sheet-title", title), subtitle ? h("div.sheet-sub", subtitle) : null),
-      h("button.icon-btn.sheet-close", { type: "button", "aria-label": "关闭", onclick: closeSheet }, "✕")),
+      h("button.icon-btn.sheet-close", { type: "button", "aria-label": i18n.t("关闭"), onclick: closeSheet }, "✕")),
     h("div.sheet-body", body));
   const el = h("div.sheet", card);
   el.addEventListener("pointerdown", (e) => { if (e.target === el) closeSheet(); });
@@ -69,8 +70,8 @@ export async function promptInstall() {
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 /** How to install here, in words (Safari has no install dialog to show). */
 export const installHow = () => (isIOS()
-  ? "Safari 底部的分享按钮 →「添加到主屏幕」，以后从主屏幕的噜噜图标打开，就像一个 App。"
-  : "Chrome 地址栏右边的「安装」小图标（或 ⋮ → 投放、保存和分享 → 安装页面），装好后从程序坞打开。");
+  ? i18n.t("Safari 底部的分享按钮 →「添加到主屏幕」，以后从主屏幕的噜噜图标打开，就像一个 App。")
+  : i18n.t("Chrome 地址栏右边的「安装」小图标（或 ⋮ → 投放、保存和分享 → 安装页面），装好后从程序坞打开。"));
 export const isStandalone = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: window-controls-overlay)").matches;
 
 const verLess = (a, b) => {
@@ -87,33 +88,33 @@ export async function allSetupItems({ macApp, partnerUpgrade = null }) {
   const dismissed = new Set(store.get("setupTodoDismissed", []) || []);
   const out = [];
   const perm = notify.permission();
-  out.push({ id: "notify", icon: "🔔", title: "允许通知", detail: "页面在后台时，TA 来消息、该喝水 / 滴眼药水了也能弹出来。",
-    button: perm === "default" ? "允许" : null, go: () => notify.requestPermission(),
-    done: perm === "granted", doneLine: "已允许。要关掉：Chrome 地址栏左边的图标 → 网站设置 → 通知。" });
+  out.push({ id: "notify", icon: "🔔", title: i18n.t("允许通知"), detail: i18n.t("页面在后台时，TA 来消息、该喝水 / 滴眼药水了也能弹出来。"),
+    button: perm === "default" ? i18n.t("允许") : null, go: () => notify.requestPermission(),
+    done: perm === "granted", doneLine: i18n.t("已允许。要关掉：Chrome 地址栏左边的图标 → 网站设置 → 通知。") });
   const idle = await activity.idlePermission();
-  out.push({ id: "idle", icon: "🪑", title: "允许检测我在不在电脑前", detail: "提醒只在你真的在用电脑时出现；你离开了就等你回来。",
-    button: idle === "prompt" ? "允许" : null, go: () => activity.requestIdle(),
-    done: idle === "granted", doneLine: "已允许。要改：Chrome 地址栏左边的图标 → 网站设置 → 设备使用情况检测。" });
-  out.push({ id: "install", icon: "🍊", title: isIOS() ? "添加到主屏幕（推荐）" : "装成桌宠 App（推荐）", detail: installPrompt
-    ? "噜噜会有自己的小窗口，没有地址栏，就只有宠物站在桌面上。不装也行：用「打开桌宠小窗」。"
-    : isIOS() ? installHow() : `${installHow()}不装也行：用「打开桌宠小窗」。`,
-    button: installPrompt ? "安装" : null, go: () => promptInstall(),
-    done: isStandalone(), doneLine: isIOS() ? "已经从主屏幕打开了。" : "已经装成 App 了。" });
+  out.push({ id: "idle", icon: "🪑", title: i18n.t("允许检测我在不在电脑前"), detail: i18n.t("提醒只在你真的在用电脑时出现；你离开了就等你回来。"),
+    button: idle === "prompt" ? i18n.t("允许") : null, go: () => activity.requestIdle(),
+    done: idle === "granted", doneLine: i18n.t("已允许。要改：Chrome 地址栏左边的图标 → 网站设置 → 设备使用情况检测。") });
+  out.push({ id: "install", icon: "🍊", title: isIOS() ? i18n.t("添加到主屏幕（推荐）") : i18n.t("装成桌宠 App（推荐）"), detail: installPrompt
+    ? i18n.t("噜噜会有自己的小窗口，没有地址栏，就只有宠物站在桌面上。不装也行：用「打开桌宠小窗」。")
+    : isIOS() ? installHow() : i18n.t("{how}不装也行：用「打开桌宠小窗」。", { how: installHow() }),
+    button: installPrompt ? i18n.t("安装") : null, go: () => promptInstall(),
+    done: isStandalone(), doneLine: isIOS() ? i18n.t("已经从主屏幕打开了。") : i18n.t("已经装成 App 了。") });
   // the Windows client is its own app: no Chrome to keep awake (VM test v0.26)
-  if (!globalThis.window?.luluDesktop?.isDesktop) out.push({ id: "keepAlive", icon: "⚡️", title: "让 Chrome 别把它睡掉",
-    detail: "Chrome 设置 → 性能（地址栏输入 chrome://settings/performance）→「始终保持这些网站处于活动状态」→ 添加 → 填这个网站的网址，后台也一直在线。",
-    button: "设置好了", go: () => dismiss("keepAlive"), done: dismissed.has("keepAlive"), keepDetail: true });
+  if (!globalThis.window?.luluDesktop?.isDesktop) out.push({ id: "keepAlive", icon: "⚡️", title: i18n.t("让 Chrome 别把它睡掉"),
+    detail: i18n.t("Chrome 设置 → 性能（地址栏输入 chrome://settings/performance）→「始终保持这些网站处于活动状态」→ 添加 → 填这个网站的网址，后台也一直在线。"),
+    button: i18n.t("设置好了"), go: () => dismiss("keepAlive"), done: dismissed.has("keepAlive"), keepDetail: true });
   const app = macApp();
   if (app) {
-    out.push({ id: "mac018", icon: "🍊", title: "家里的 Mac 升级到 0.18", detail: `家里的 Mac 还是 v${app}。升级后眼药水的设置和打卡会和网页同步。`, button: null,
-      done: !verLess(app, "0.18.0"), doneLine: `家里的 Mac 是 v${app} ✓` });
+    out.push({ id: "mac018", icon: "🍊", title: i18n.t("家里的 Mac 升级到 0.18"), detail: i18n.t("家里的 Mac 还是 v{version}。升级后眼药水的设置和打卡会和网页同步。", { version: app }), button: null,
+      done: !verLess(app, "0.18.0"), doneLine: i18n.t("家里的 Mac 是 v{version} ✓", { version: app }) });
   }
   // Mac SetupTodos.partnerUpgrade + 📣 叫 TA 升级 (v0.15.5): the current pair's partner is online on an older Mac
   const up = partnerUpgrade?.();
   if (up) {
-    out.push({ id: "partnerUpgrade", icon: "📣", title: up.version == null ? "TA 的版本可能比你旧" : "TA 的版本比你旧", detail: todoDetail(up),
-      button: up.state === "copy" ? "复制提醒给 TA" : up.state === "ready" ? "📣 叫 TA 升级" : null, go: () => up.ping(),
-      done: up.state === "sent", doneLine: `TA 还在用 v${up.version} · 已经叫 TA 升级啦` });
+    out.push({ id: "partnerUpgrade", icon: "📣", title: up.version == null ? i18n.t("TA 的版本可能比你旧") : i18n.t("TA 的版本比你旧"), detail: todoDetail(up),
+      button: up.state === "copy" ? i18n.t("复制提醒给 TA") : up.state === "ready" ? i18n.t("📣 叫 TA 升级") : null, go: () => up.ping(),
+      done: up.state === "sent", doneLine: i18n.t("TA 还在用 v{version} · 已经叫 TA 升级啦", { version: up.version }) });
   }
   return out.map((t) => ({ ...t, state: t.done ? "done" : dismissed.has(t.id) ? "dismissed" : "todo" }));
 }
@@ -134,7 +135,7 @@ function undismiss(id) {
 }
 
 export async function openTodos(ctx, onChange, startPage = "todo") {
-  const sheet = openSheet({ icon: "🧰", title: "待设置", subtitle: "几件还没设置的小事，不急着做", body: [] });
+  const sheet = openSheet({ icon: "🧰", title: i18n.t("待设置"), subtitle: i18n.t("几件还没设置的小事，不急着做"), body: [] });
   let page = startPage;
   async function render() {
     const items = await allSetupItems(ctx);
@@ -143,20 +144,20 @@ export async function openTodos(ctx, onChange, startPage = "todo") {
     onChange?.(todos.length);
     const tab = (id, label) => h("button.pill-btn" + (page === id ? ".filled" : ""), { type: "button", "aria-pressed": String(page === id),
       onclick: () => { page = id; render(); } }, label);
-    const tabs = h("div.todo-tabs", { role: "group", "aria-label": "待设置 / 已设置" }, tab("todo", `待设置 ${todos.length || ""}`.trim()), tab("set", `已设置 ${settled.length || ""}`.trim()));
+    const tabs = h("div.todo-tabs", { role: "group", "aria-label": i18n.t("待设置 / 已设置") }, tab("todo", `${i18n.t("待设置")} ${todos.length || ""}`.trim()), tab("set", `${i18n.t("已设置")} ${settled.length || ""}`.trim()));
     const row = (t, actions, detail) => h("div.todo",
       h("span.todo-icon", { "aria-hidden": "true" }, t.icon),
       h("div.todo-text", h("div.todo-title", t.title), h("div.todo-detail", detail)),
       h("div.todo-actions", ...actions));
     const list = page === "todo"
-      ? (!todos.length ? [h("div.todo-done", "都设置好啦 ✓")] : todos.map((t) => row(t, [
+      ? (!todos.length ? [h("div.todo-done", i18n.t("都设置好啦 ✓"))] : todos.map((t) => row(t, [
           t.button ? h("button.pill-btn.filled", { type: "button", onclick: async () => { await t.go(); render(); } }, t.button) : null,
-          h("button.pill-btn", { type: "button", onclick: () => { dismiss(t.id); render(); } }, "不用了")], t.detail)))
-      : (!settled.length ? [h("div.todo-done", "还没有设置好的")] : settled.map((t) => row(t,
+          h("button.pill-btn", { type: "button", onclick: () => { dismiss(t.id); render(); } }, i18n.t("不用了@@dismiss"))], t.detail)))
+      : (!settled.length ? [h("div.todo-done", i18n.t("还没有设置好的"))] : settled.map((t) => row(t,
           t.state === "dismissed" || t.id === "keepAlive"
-            ? [h("button.pill-btn", { type: "button", onclick: () => { undismiss(t.id); page = "todo"; render(); } }, "放回待设置")]
-            : [h("span.todo-state", "✓ 已设置")],
-          t.state === "dismissed" ? `（之前点了「不用了」）${t.detail}` : t.keepDetail ? t.detail : (t.doneLine || t.detail))));
+            ? [h("button.pill-btn", { type: "button", onclick: () => { undismiss(t.id); page = "todo"; render(); } }, i18n.t("放回待设置"))]
+            : [h("span.todo-state", i18n.t("✓ 已设置"))],
+          t.state === "dismissed" ? i18n.t("（之前点了「不用了」）{detail}", { detail: t.detail }) : t.keepDetail ? t.detail : (t.doneLine || t.detail))));
     sheet.set([tabs, ...list]);
   }
   render();
@@ -168,10 +169,10 @@ const changelog = () => (Array.isArray(getManifest()?.changelog) ? getManifest()
 
 export function openChangelog(current, seenBefore = null) {
   const list = changelog();
-  openSheet({ icon: "🍊", title: "更新日志", subtitle: current ? `当前版本 v${current}` : "噜噜的新变化",
-    body: !list.length ? h("div.muted", "暂时没有更新记录")
+  openSheet({ icon: "🍊", title: i18n.t("更新日志"), subtitle: current ? i18n.t("当前版本 v{version}", { version: current }) : i18n.t("噜噜的新变化"),
+    body: !list.length ? h("div.muted", i18n.t("暂时没有更新记录"))
       : list.slice(0, 12).map((e) => h("div.log-entry",
-        h("div.log-head", h("span.log-ver", `v${e.version}`), h("span.log-date", e.date ?? ""), seenBefore && verLess(seenBefore, e.version) ? h("span.log-new", "新") : null),
+        h("div.log-head", h("span.log-ver", `v${e.version}`), h("span.log-date", e.date ?? ""), seenBefore && verLess(seenBefore, e.version) ? h("span.log-new", i18n.t("新@@log")) : null),
         h("ul.log-items", (e.items || []).map((t) => h("li", t))))) });
 }
 

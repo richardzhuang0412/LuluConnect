@@ -3,8 +3,9 @@
 import { ago } from "./dom.js";
 import { dndActive, focusActive, focusMinutesLeft } from "./deps.js";
 import { linkLine, linkBadge, linkShort } from "../core/link.js";
+import { t, tk } from "../core/i18n.js";
 
-const MOODS = { angry: ["😤", "生气中"], busy: ["💼", "忙碌中"], resting: ["😴", "休息中"] };
+const MOODS = { angry: ["😤", tk("生气中")], busy: ["💼", tk("忙碌中")], resting: ["😴", tk("休息中@@mood")] };
 
 /**
  * The `connection` event → one line. `reason` may be a sentence, an HTTP status or a short code. v0.26: `trouble`
@@ -13,13 +14,13 @@ const MOODS = { angry: ["😤", "生气中"], busy: ["💼", "忙碌中"], resti
  */
 export function connectionLine(state, reason, { trouble = null, hosted = false } = {}) {
   switch (state) {
-    case "connecting": return { text: "连接中…", short: "连接中…", tone: "wait" };
-    case "connected": return { text: "已连接", short: "已连接", tone: "ok" };
-    case "polling": return { text: "已连接（轮询模式）", short: "轮询模式", tone: "ok" };
+    case "connecting": return { text: t("连接中…"), short: t("连接中…"), tone: "wait" };
+    case "connected": return { text: t("已连接"), short: t("已连接"), tone: "ok" };
+    case "polling": return { text: t("已连接（轮询模式）"), short: t("轮询模式"), tone: "ok" };
     case "offline": return trouble
       ? { text: linkLine(trouble, hosted), short: linkShort(trouble, hosted), tone: "bad" }
-      : { text: "未连接：网络断开，正在重试", short: linkShort("offline", hosted), tone: "bad" };
-    default: return { text: "未连接：" + reasonText(reason), short: "⚠️ 未连接", tone: "bad" };
+      : { text: t("未连接：网络断开，正在重试"), short: linkShort("offline", hosted), tone: "bad" };
+    default: return { text: t("未连接：{reason}", { reason: reasonText(reason) }), short: t("⚠️ 未连接"), tone: "bad" };
   }
 }
 
@@ -46,15 +47,15 @@ export function linkFor(state, trouble, hosted, was = null) {
 }
 
 function reasonText(reason) {
-  if (typeof reason === "string" && /[一-鿿]/.test(reason)) return reason;
+  if (typeof reason === "string" && /[一-鿿]| /.test(reason)) return reason;   // a sentence already, not a code
   const code = typeof reason === "number" ? reason : Number(reason?.status ?? reason?.code ?? NaN);
-  if (code === 404) return "数据库地址有误 (HTTP 404)";
-  if (code === 401 || code === 403) return `数据库规则拒绝访问 (HTTP ${code})`;
-  if (code === 400) return "数据库规则缺少 ts 索引 (HTTP 400)";
-  if (reason === "badURL" || reason === "url") return "数据库地址格式有误";
-  if (reason === "cancel" || reason === "auth_revoked") return "数据库规则拒绝访问";
+  if (code === 404) return t("数据库地址有误 (HTTP 404)");
+  if (code === 401 || code === 403) return t("数据库规则拒绝访问 (HTTP {code})", { code });
+  if (code === 400) return t("数据库规则缺少 ts 索引 (HTTP 400)");
+  if (reason === "badURL" || reason === "url") return t("数据库地址格式有误");
+  if (reason === "cancel" || reason === "auth_revoked") return t("数据库规则拒绝访问");
   if (Number.isFinite(code)) return `HTTP ${code}`;
-  return "连不上服务器，正在重试";
+  return t("连不上服务器，正在重试");
 }
 
 /**
@@ -63,19 +64,19 @@ function reasonText(reason) {
  */
 export function partnerBadge(p, online, now = Date.now(), link = null) {
   if (link?.trouble) return linkBadge(link.trouble, !!link.hosted);
-  if (!p || !(typeof p.lastSeen === "number" || p.dnd || online)) return { dot: "⚪️", text: "还没上线过" };
+  if (!p || !(typeof p.lastSeen === "number" || p.dnd || online)) return { dot: "⚪️", text: t("还没上线过") };
   if (online) {
     if (dndActive(p.dnd, now)) {
       const m = MOODS[p.dnd.mood];
-      return m ? { dot: m[0], text: m[1] } : { dot: "🔕", text: "勿扰中" };
+      return m ? { dot: m[0], text: t(m[1]) } : { dot: "🔕", text: t("勿扰中") };
     }
     if (focusActive(p.focus, now)) {
-      return { dot: "🍅", text: `专注中 · 还剩 ${focusMinutesLeft(p.focus, now)} 分钟` };
+      return { dot: "🍅", text: t("专注中 · 还剩 {n} 分钟", { n: focusMinutesLeft(p.focus, now) }) };
     }
-    return { dot: "🟢", text: "在线" };
+    return { dot: "🟢", text: t("在线") };
   }
-  if (!(p.lastSeen > 0) || p.lastSeen > now) return { dot: "⚪️", text: "离线" };
-  return { dot: "⚪️", text: "离线 · " + ago(p.lastSeen, now) };
+  if (!(p.lastSeen > 0) || p.lastSeen > now) return { dot: "⚪️", text: t("离线") };
+  return { dot: "⚪️", text: t("离线 · {time}", { time: ago(p.lastSeen, now) }) };
 }
 
 /** TA's state for code: "online" | "offline" | "never" (never seen). Not shown. */
@@ -88,14 +89,14 @@ export function partnerPresence(p, online, link = null) {
 /** Compose hint while TA can't take it right now (messages are still sent). */
 export function partnerNote(p, online, now = Date.now()) {
   if (!p || !online) return null;
-  if (dndActive(p.dnd, now)) return "TA 开了勿扰，消息会先放在 TA 那儿";
-  if (focusActive(p.focus, now)) return "TA 在专注，消息会先放在 TA 那儿";
+  if (dndActive(p.dnd, now)) return t("TA 开了勿扰，消息会先放在 TA 那儿");
+  if (focusActive(p.focus, now)) return t("TA 在专注，消息会先放在 TA 那儿");
   return null;
 }
 
 /** The headline about TA in the main page header. */
 export function partnerHeadline(p, online, link = null) {
   if (link?.trouble) return linkBadge(link.trouble, !!link.hosted).text;
-  if (!p || !(typeof p.lastSeen === "number" || p.dnd || online)) return "等 TA 配对中…";
-  return online ? "对方在线" : "对方离线";
+  if (!p || !(typeof p.lastSeen === "number" || p.dnd || online)) return t("等 TA 配对中…");
+  return online ? t("对方在线") : t("对方离线");
 }

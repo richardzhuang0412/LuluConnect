@@ -2,9 +2,10 @@
 // the Mac), `lulupet.petScale` (0.6…1.6, two decimals; 小 0.75 / 标准 1.0 / 大 1.3). Bad data = defaults.
 
 import { store } from "./store.js";
+import { tk } from "../core/i18n.js";
 
-export const SIZES = [{ label: "小", value: 0.75 }, { label: "标准", value: 1 }, { label: "大", value: 1.3 }];
-export const VOLUMES = [{ label: "小", value: 0.25 }, { label: "中", value: 0.5 }, { label: "大", value: 0.8 }];
+export const SIZES = [{ label: tk("小"), value: 0.75 }, { label: tk("标准"), value: 1 }, { label: tk("大"), value: 1.3 }];
+export const VOLUMES = [{ key: tk("小@@volume"), value: 0.25 }, { key: tk("中@@volume"), value: 0.5 }, { key: tk("大@@volume"), value: 0.8 }];
 
 const clampScale = (v) => (Number.isFinite(v) ? Math.round(Math.min(1.6, Math.max(0.6, v)) * 100) / 100 : 1);
 

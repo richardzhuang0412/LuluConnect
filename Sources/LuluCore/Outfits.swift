@@ -159,7 +159,7 @@ public struct OutfitChoice: Equatable, Sendable {
     }
 
     /// Submenu title for the trial outfits.
-    public static let trialMenuTitle = "试玩造型"
+    public static var trialMenuTitle: String { L("试玩造型") }
 
     /// Seasonal outfits are marked 节日限定 and can only be chosen in season (or when it is the pinned one).
     /// v0.28: `trials` are flagged `trial` and listed after the regular ones (each group in preference order);
@@ -172,7 +172,7 @@ public struct OutfitChoice: Equatable, Sendable {
             let seasonal = seasons[o] != nil && !trial
             let label = labels[o] ?? o
             let ok = !seasonal || o == pinned || OutfitRules.isInSeason(o, seasons: seasons, on: date, calendar: calendar)
-            return OutfitChoice(name: o, title: seasonal ? label + "（节日限定）" : label, current: o == current, enabled: ok, trial: trial)
+            return OutfitChoice(name: o, title: seasonal ? L("{label}（节日限定）", ["label": L(label)]) : L(label), current: o == current, enabled: ok, trial: trial)
         }
         return rows.filter { !$0.trial } + rows.filter(\.trial)
     }

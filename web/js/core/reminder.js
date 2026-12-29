@@ -8,6 +8,7 @@
 //
 // "Active" on the web = IdleDetector userState "active" && screenState "unlocked" (detector threshold 300 s), or
 // without it: the tab is visible or there was input in the last 5 minutes. Inactive is treated as idle ≥ 300 s.
+import { t } from "./i18n.js";
 
 export const AWAY_THRESHOLD = 300;
 export const SNOOZE_DELAY = 600;
@@ -109,6 +110,6 @@ export function status(state, now, active, blocked = false) {
 /** Notification copy for my own reminder (PersonalToolsController / ToolsCopy). */
 export function reminderCopy(kind) {
   return kind === "water"
-    ? { title: "该喝水啦 💧", comply: "喝了", snooze: "等会儿" }
-    : { title: "站起来动一动～", comply: "好的", snooze: "等会儿" };
+    ? { title: t("该喝水啦 💧"), comply: t("喝了"), snooze: t("等会儿") }
+    : { title: t("站起来动一动～"), comply: t("好的"), snooze: t("等会儿") };
 }

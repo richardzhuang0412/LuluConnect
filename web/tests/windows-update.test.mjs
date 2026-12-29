@@ -4,6 +4,7 @@
 // confirm → download → verify → run the installer silently in the current folder and quit — or refuse and offer 去下载.
 // The real installer run is tested in the Windows VM (design/v029-win-update/).
 import { test } from "node:test";
+import "./zh.mjs";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, statSync, existsSync, readdirSync } from "node:fs";

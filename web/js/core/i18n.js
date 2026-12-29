@@ -5,7 +5,7 @@
 
 /** Stays false until every screen of phase 1 is translated: until then the language is always Chinese unless the
  * developer flag is set (localStorage `lulupet.devI18n`). Swift: L10n.englishReleased. */
-export const ENGLISH_RELEASED = false;
+export const ENGLISH_RELEASED = true;
 export const LANGS = ["zh", "en"];
 export const CHOICES = ["system", "zh", "en"];
 
@@ -19,6 +19,9 @@ export const setDictionary = (d) => { dict = d ?? {}; };
 /** Who "TA" is when a call does not say: → {name, friend} of the current pair, or null (no pair). */
 export const setTaProvider = (f) => { taProvider = f; };
 export const currentTa = () => taProvider?.() ?? null;
+
+/** The locale for dates, times and numbers in the current language. */
+export const locale = () => (lang === "en" ? "en-US" : "zh-CN");
 
 /** "更新@@button" → "更新" (the part after @@ only tells two uses of one Chinese string apart). */
 const source = (key) => {

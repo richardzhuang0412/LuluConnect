@@ -37,6 +37,8 @@ button.link { appearance: none; border: 0; background: none; padding: 0; font: i
 .top-nav { margin-left: auto; display: flex; gap: 6px; }
 .top-nav a { text-decoration: none; color: var(--ink); font-size: 13px; font-weight: 600; border: 1px solid var(--line-2); background: var(--card); border-radius: 999px; padding: 3px 11px; white-space: nowrap; }
 
+@media (max-width: 479px) { .top:has(a[hreflang]) .top-title { display: none; } }   /* with the 中文 / English link, three links fill a phone's bar */
+
 .page { max-width: 760px; margin: 0 auto; padding: 16px 14px 48px; }
 .card, .plat { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-card); padding: 18px; margin-bottom: 16px; }
 h1 { font-size: 24px; margin: 4px 0 2px; }

@@ -6,6 +6,7 @@
 //     place?: {name, admin?, country?, latitude, longitude, timezone}, outfit?, pose?, client? }
 
 import { clipUTF16, clipped, MAX_FIELD } from "./wire.js";
+import { t, tk } from "./i18n.js";
 
 export const HEARTBEAT_INTERVAL_S = 55;   // v0.25.1 keep-alive (was 20 s); ONLINE_THRESHOLD_MS unchanged (upgrade-compat §27)
 export const ONLINE_THRESHOLD_MS = 75_000;
@@ -114,12 +115,12 @@ export function focusMinutesLeft(focus, now) {
   return Math.max(1, Math.floor((ms + 59_999) / 60_000));
 }
 
-const DND_REASONS = { angry: "😤 生气中", busy: "💼 忙碌中", resting: "😴 休息中" };
+const DND_REASONS = { angry: tk("😤 生气中"), busy: tk("💼 忙碌中"), resting: tk("😴 休息中") };
 
 /** Partner status line: 「TA 勿扰中（😤 生气中）」 / 「TA 勿扰中」. */
 export function partnerDNDLine(dnd) {
   const r = DND_REASONS[dnd?.mood];
-  return r ? `TA 勿扰中（${r}）` : "TA 勿扰中";
+  return r ? t("TA 勿扰中（{reason}）", { reason: t(r) }) : t("TA 勿扰中");
 }
 
 function identityFields(identity) {

@@ -14,12 +14,12 @@ enum UpdateError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .network(let s): return "网络出了点问题（\(s)）"
-        case .badFeed: return "发布信息读不懂"
-        case .badDownload(let s): return "下载没成功（\(s)）"
+        case .network(let s): return L("网络出了点问题（{s}）", ["s": s])
+        case .badFeed: return L("发布信息读不懂")
+        case .badDownload(let s): return L("下载没成功（{s}）", ["s": s])
         case .verification(let s): return s
-        case .cancelled: return "已取消"
-        case .install(let s): return "安装没成功（\(s)）"
+        case .cancelled: return L("已取消")
+        case .install(let s): return L("安装没成功（{s}）", ["s": s])
         }
     }
 }
@@ -220,22 +220,22 @@ enum AppUpdater {
         }
         let out = workDir.appendingPathComponent("unzipped")
         let unzip = await runTool("/usr/bin/ditto", ["-x", "-k", zip.path, out.path])
-        guard unzip.status == 0 else { throw UpdateError.verification("安装包解压失败") }
+        guard unzip.status == 0 else { throw UpdateError.verification(L("安装包解压失败")) }
         let items = (try? FileManager.default.contentsOfDirectory(at: out, includingPropertiesForKeys: nil)) ?? []
         guard let app = items.first(where: { $0.pathExtension == "app" }), let bundle = Bundle(url: app) else {
-            throw UpdateError.verification("安装包里没有 App")
+            throw UpdateError.verification(L("安装包里没有 App"))
         }
         let info = bundle.infoDictionary
         switch UpdateRules.verify(bundleID: bundle.bundleIdentifier, version: info?["CFBundleShortVersionString"] as? String, current: current) {
         case .ok: break
-        case .wrongBundleID: throw UpdateError.verification("安装包不是噜噜桌宠")
-        case .notNewer: throw UpdateError.verification("安装包的版本不比现在新")
-        case .unreadable: throw UpdateError.verification("安装包读不出版本")
+        case .wrongBundleID: throw UpdateError.verification(L("安装包不是噜噜桌宠"))
+        case .notNewer: throw UpdateError.verification(L("安装包的版本不比现在新"))
+        case .unreadable: throw UpdateError.verification(L("安装包读不出版本"))
         }
         let sign = await runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         guard sign.status == 0 else {
             NSLog("[lulu] update: codesign verify failed: %@", sign.output)
-            throw UpdateError.verification("安装包签名检查没通过")
+            throw UpdateError.verification(L("安装包签名检查没通过"))
         }
         return app
     }

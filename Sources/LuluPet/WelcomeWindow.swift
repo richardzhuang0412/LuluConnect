@@ -116,17 +116,17 @@ final class PairingDraft: ObservableObject {
 
     static func modeTitle(_ m: PairMode) -> String {
         switch m {
-        case .solo: return "一个人"
-        case .couple: return "情侣"
-        case .friend: return "朋友"
+        case .solo: return L("一个人")
+        case .couple: return L("情侣")
+        case .friend: return L("朋友")
         }
     }
 
     static func modeBlurb(_ m: PairMode) -> String {
         switch m {
-        case .solo: return "桌面上有一只自己的宠物，不用配对"
-        case .couple: return "和对象配对，会串门、亲亲、抱抱"
-        case .friend: return "和朋友配对，可以选同一个角色；朋友动作优先，亲密动作也能用"
+        case .solo: return L("桌面上有一只自己的宠物，不用配对")
+        case .couple: return L("和对象配对，会串门、亲亲、抱抱")
+        case .friend: return L("和朋友配对，可以选同一个角色；朋友动作优先，亲密动作也能用")
         }
     }
 
@@ -149,15 +149,15 @@ struct PairingFields: View {
     static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
 
     /// 噜噜中转: what the relay can and cannot see (design/hosted/DESIGN.md §6), in one short paragraph.
-    static let hostedPrivacy = "消息在离开电脑之前就加密了，钥匙只在你们俩的设备上：文字、表情、提醒的内容，你的城市、造型、心情，作者和服务器都看不到。服务器能看到的是：你们的 IP 地址、什么时候在线、什么时候发了一条消息（大概多大、是消息还是提醒）、勿扰到几点。消息在中转上最多存一年，设置里随时可以全部删掉；聊天记录一直留在你自己的电脑上。不想经过别人的服务器？选「自己的 Firebase」。"
+    static var hostedPrivacy: String { L("消息在离开电脑之前就加密了，钥匙只在你们俩的设备上：文字、表情、提醒的内容，你的城市、造型、心情，作者和服务器都看不到。服务器能看到的是：你们的 IP 地址、什么时候在线、什么时候发了一条消息（大概多大、是消息还是提醒）、勿扰到几点。消息在中转上最多存一年，设置里随时可以全部删掉；聊天记录一直留在你自己的电脑上。不想经过别人的服务器？选「自己的 Firebase」。") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                title("服务器")
+                title(L("服务器"))
                 Picker("", selection: $draft.server) {
-                    Text("噜噜中转（推荐，什么都不用设置）").tag(ServerKind.hosted)
-                    Text("高级：自己的 Firebase").tag(ServerKind.firebase)
+                    Text(L("噜噜中转（推荐，什么都不用设置）")).tag(ServerKind.hosted)
+                    Text(L("高级：自己的 Firebase")).tag(ServerKind.firebase)
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
@@ -174,7 +174,7 @@ struct PairingFields: View {
     /// 噜噜中转: one person 生成配对码 and sends it, the other 粘贴; no database address.
     private var hostedCode: some View {
         VStack(alignment: .leading, spacing: 6) {
-            title("配对码")
+            title(L("配对码"))
             if showMasked { maskedCode } else { hostedCodeEditor }
         }
     }
@@ -193,16 +193,16 @@ struct PairingFields: View {
                 .font(.system(size: 12, design: .monospaced))
                 .padding(.vertical, 2)
             HStack(spacing: 6) {
-                Button(draft.copied ? "已复制" : "复制配对码") { draft.copyCode() }
-                Button("改配对码…") { draft.editingCode = true }
+                Button(draft.copied ? L("已复制") : L("复制配对码")) { draft.copyCode() }
+                Button(L("改配对码…")) { draft.editingCode = true }
             }
-            hint("配对码只显示头尾，要发给 TA 就点「复制配对码」；改了以后两个人要用同一个", ok: false)
+            hint(L("配对码只显示头尾，要发给 TA 就点「复制配对码」；改了以后两个人要用同一个"), ok: false)
         }
     }
 
     /// 「收起」 back to the masked code (Settings, once the code is complete).
     @ViewBuilder private var collapseButton: some View {
-        if masked && codeIsValid { Button("收起") { draft.editingCode = false } }
+        if masked && codeIsValid { Button(L("收起")) { draft.editingCode = false } }
     }
 
     private var hostedCodeEditor: some View {
@@ -213,9 +213,9 @@ struct PairingFields: View {
                 .font(.system(size: 12, design: .monospaced))
                 .onChange(of: draft.hostedCode) { _, _ in draft.codeEditedByHand() }
             HStack(spacing: 6) {
-                Button("生成配对码") { draft.generate() }
-                Button("粘贴") { draft.pasteFromClipboard() }
-                Button(draft.copied ? "已复制" : "复制") { draft.copyCode() }
+                Button(L("生成配对码")) { draft.generate() }
+                Button(L("粘贴")) { draft.pasteFromClipboard() }
+                Button(draft.copied ? L("已复制") : L("复制")) { draft.copyCode() }
                     .disabled(draft.normalizedCode.isEmpty)
                 collapseButton
             }
@@ -225,25 +225,25 @@ struct PairingFields: View {
 
     private var hostedHint: String {
         let raw = draft.hostedCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty { return "一个人点「生成配对码」，再把它发给 TA；TA 点「粘贴」。不用填数据库地址" }
-        if HostedCode.isValid(raw) { return "配对码没问题 ✓" }
-        if PairCode.isValid(PairCode.normalize(raw)) { return "这是「自己的 Firebase」用的配对码；噜噜中转的配对码以 R1- 开头，点「生成配对码」重新生成一个" }
-        return "噜噜中转的配对码是 R1- 加 24 位字母或数字（不含 0、O、1、I）"
+        if raw.isEmpty { return L("一个人点「生成配对码」，再把它发给 TA；TA 点「粘贴」。不用填数据库地址") }
+        if HostedCode.isValid(raw) { return L("配对码没问题 ✓") }
+        if PairCode.isValid(PairCode.normalize(raw)) { return L("这是「自己的 Firebase」用的配对码；噜噜中转的配对码以 R1- 开头，点「生成配对码」重新生成一个") }
+        return L("噜噜中转的配对码是 R1- 加 24 位字母或数字（不含 0、O、1、I）")
     }
 
     private var firebaseFields: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                title("配对码")
+                title(L("配对码"))
                 if showMasked { maskedCode } else { firebaseCodeEditor }
             }
             VStack(alignment: .leading, spacing: 6) {
-                title("Firebase 数据库地址")
+                title(L("Firebase 数据库地址"))
                 TextField("https://xxx-default-rtdb.firebaseio.com", text: $draft.databaseURL)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12))
                 if !draft.databaseURL.isEmpty && !draft.config.normalizedDatabaseURL.hasPrefix("https://") {
-                    hint("地址需要以 https:// 开头", ok: false)
+                    hint(L("地址需要以 https:// 开头"), ok: false)
                 }
             }
             FirebaseGuideNote()
@@ -253,13 +253,13 @@ struct PairingFields: View {
     private var firebaseCodeEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                TextField(draft.mode == .friend ? "一个人生成，另一个人粘贴" : "两个人填同一个配对码", text: $draft.pairCode)
+                TextField(draft.mode == .friend ? L("一个人生成，另一个人粘贴") : L("两个人填同一个配对码"), text: $draft.pairCode)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
                     .onChange(of: draft.pairCode) { _, _ in draft.codeEditedByHand() }
-                Button("生成") { draft.generate() }
-                if draft.mode == .friend { Button("粘贴") { draft.pasteFromClipboard() } }
-                Button(draft.copied ? "已复制" : "复制") { draft.copyCode() }
+                Button(L("生成")) { draft.generate() }
+                if draft.mode == .friend { Button(L("粘贴")) { draft.pasteFromClipboard() } }
+                Button(draft.copied ? L("已复制") : L("复制")) { draft.copyCode() }
                     .disabled(draft.normalizedCode.isEmpty)
                 collapseButton
             }
@@ -270,11 +270,11 @@ struct PairingFields: View {
     private var codeHint: String {
         let code = draft.normalizedCode
         if code.isEmpty {
-            return draft.mode == .friend ? "两个人里，一个点「生成」再把配对码发给对方；另一个点「粘贴」"
-                                         : "一个人点「生成」，再把配对码发给另一个人填进来"
+            return draft.mode == .friend ? L("两个人里，一个点「生成」再把配对码发给对方；另一个点「粘贴」")
+                                         : L("一个人点「生成」，再把配对码发给另一个人填进来")
         }
-        if PairCode.isValid(code) { return "配对码没问题 ✓" }
-        return "配对码应为 24 位字母或数字（不含 0、O、1、I），现在是 \(code.count) 位"
+        if PairCode.isValid(code) { return L("配对码没问题 ✓") }
+        return L("配对码应为 24 位字母或数字（不含 0、O、1、I），现在是 {codeCount} 位", ["codeCount": code.count])
     }
 
     private func title(_ s: String) -> some View {
@@ -294,7 +294,7 @@ struct FirebaseGuideNote: View {
     static let guideURL = "https://github.com/richardzhuang0412/LuluConnect/blob/main/docs/firebase-setup.md"
 
     var body: some View {
-        Text("还没有数据库？按照[图文步骤](https://github.com/richardzhuang0412/LuluConnect/blob/main/docs/firebase-setup.md)创建一个，大约 10 分钟。")
+        Text(LocalizedStringKey(L("还没有数据库？按照[图文步骤](https://github.com/richardzhuang0412/LuluConnect/blob/main/docs/firebase-setup.md)创建一个，大约 10 分钟。")))
             .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -335,7 +335,7 @@ final class WelcomeWindow: NSWindow {
             addingPair = true
             draft.character = character   // the profile's; a couple seat follows it
         }
-        title = addingPair ? "添加配对" : "欢迎来到噜噜桌宠"
+        title = addingPair ? L("添加配对") : L("欢迎来到噜噜桌宠")
         let portraits = Dictionary(uniqueKeysWithValues: PetCharacter.allCases.map { c in
             (c, Self.portrait(sprites, c))
         })
@@ -432,7 +432,7 @@ private struct WelcomeView: View {
             HStack(spacing: 8) {
                 Text("🍊").font(.system(size: 26))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(addingPair ? "添加配对" : "欢迎来到噜噜桌宠").font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(addingPair ? L("添加配对") : L("欢迎来到噜噜桌宠")).font(.system(size: 17, weight: .bold, design: .rounded))
                     Text(subtitle).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -453,12 +453,12 @@ private struct WelcomeView: View {
 
     private var subtitle: String {
         switch step {
-        case 1: return addingPair ? "和谁配对？对象选情侣，朋友选朋友" : "你想怎么用？之后可以在设置里随时改"
-        case 2: return draft.mode == .solo ? "选一只陪着你的宠物" : "选你桌面上住的角色"
-        case 3: return "用来显示天气，宠物也会跟着天气换样子；可以跳过"
+        case 1: return addingPair ? L("和谁配对？对象选情侣，朋友选朋友") : L("你想怎么用？之后可以在设置里随时改")
+        case 2: return draft.mode == .solo ? L("选一只陪着你的宠物") : L("选你桌面上住的角色")
+        case 3: return L("用来显示天气，宠物也会跟着天气换样子；可以跳过")
         default:
-            if draft.isHosted { return draft.mode == .friend ? "和朋友连上：一个人生成配对码，另一个人粘贴" : "和对象连上：一个人生成配对码，另一个人粘贴" }
-            return draft.mode == .friend ? "和朋友连上：一个人生成配对码，另一个人粘贴" : "和对象连上：填上一样的配对码和数据库地址"
+            if draft.isHosted { return draft.mode == .friend ? L("和朋友连上：一个人生成配对码，另一个人粘贴") : L("和对象连上：一个人生成配对码，另一个人粘贴") }
+            return draft.mode == .friend ? L("和朋友连上：一个人生成配对码，另一个人粘贴") : L("和对象连上：填上一样的配对码和数据库地址")
         }
     }
 
@@ -520,14 +520,14 @@ private struct WelcomeView: View {
                 }
             }
             if draft.mode == .couple {
-                Text("情侣模式里，你们两个要选不同的角色（你是\(draft.character.displayName)，TA 就是\(draft.character.other.displayName)）")
+                Text(L("情侣模式里，你们两个要选不同的角色（你是{character}，TA 就是{other}）", ["character": draft.character.displayName, "other": draft.character.other.displayName]))
                     .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("返回") { step = 1 }
+                Button(L("返回")) { step = 1 }
                 Spacer()
-                Button("下一步") { step = 3 }.keyboardShortcut(.defaultAction)
+                Button(L("下一步")) { step = 3 }.keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -536,18 +536,18 @@ private struct WelcomeView: View {
 
     private var cityStep: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("你在哪个城市？").font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Color(white: 0.2))
+            Text(L("你在哪个城市？")).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Color(white: 0.2))
             CityPicker(place: place, search: citySearch, onChange: { place = $0 })
-            Text(draft.mode.isPaired ? "TA 能看到你那边的天气和当地时间，只分享城市，不分享精确位置。之后可以在设置里改。"
-                                     : "之后可以在设置里改。")
+            Text(draft.mode.isPaired ? L("TA 能看到你那边的天气和当地时间，只分享城市，不分享精确位置。之后可以在设置里改。", ["ta": L10n.TA(friend: draft.mode == .friend)])
+                                     : L("之后可以在设置里改。"))
                 .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !draft.mode.isPaired { launchToggle }
             HStack {
-                Button("返回") { step = 2 }
+                Button(L("返回")) { step = 2 }
                 Spacer()
                 // Solo: this is the last step, so it is always 开始 (not 跳过, which reads as "skip the whole setup").
-                Button(draft.mode.isPaired ? (place == nil ? "跳过" : "下一步") : "开始") {
+                Button(draft.mode.isPaired ? (place == nil ? L("跳过") : L("下一步")) : L("开始")) {
                     if draft.mode.isPaired { step = 4 } else { onFinish(draft.config, nil, place, launchAtLogin) }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -558,7 +558,7 @@ private struct WelcomeView: View {
     /// v0.16: the final step offers 开机自动打开 (checked); `LoginItem.set` runs when 开始 is pressed.
     private var launchToggle: some View {
         Toggle(isOn: $launchAtLogin) {
-            Text("开机自动打开（推荐）").font(.system(size: 12, design: .rounded))
+            Text(L("开机自动打开（推荐）")).font(.system(size: 12, design: .rounded))
         }
         .toggleStyle(.checkbox)
     }
@@ -570,8 +570,8 @@ private struct WelcomeView: View {
             PairingFields(draft: draft)   // the Firebase guide link is inside, under 自己的 Firebase
             if addingPair {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("备注（可以不填）").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Self.accent)
-                    TextField("比如 小C、室友；空着就用 TA 的角色名", text: $alias)
+                    Text(L("备注（可以不填）")).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Self.accent)
+                    TextField(L("比如 小C、室友；空着就用 TA 的角色名"), text: $alias)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12))
                 }
@@ -579,9 +579,9 @@ private struct WelcomeView: View {
                 launchToggle
             }
             HStack {
-                Button("返回") { step = addingPair ? 1 : 3 }
+                Button(L("返回")) { step = addingPair ? 1 : 3 }
                 Spacer()
-                Button(addingPair ? "添加" : "开始") {
+                Button(addingPair ? L("添加") : L("开始")) {
                     if addingPair { onFinish(draft.config, alias, nil, false) } else { onFinish(draft.config, nil, place, launchAtLogin) }
                 }
                 .keyboardShortcut(.defaultAction)

@@ -3,6 +3,7 @@
 // Pomodoro durations live here too (the web has no separate 小工具 settings page; spec §2.7).
 
 import { h, setChildren, toast } from "./dom.js";
+import * as i18n from "../core/i18n.js";
 import { toolsCopy } from "./reminders.js";
 import { resizeTimes, commitTimes } from "./eyedrop-times.js";
 import { createCustomRemindersCard } from "./custom-reminders-card.js";
@@ -20,9 +21,9 @@ export function toggle(checked, label, onChange) {
 /** − value + stepper. */
 export function stepper(value, { min, max, step = 1, label, format = (v) => String(v), disabled = false }, onChange) {
   const out = h("span.step-value", format(value));
-  const btn = (d, sign) => h("button.step-btn", { type: "button", "aria-label": `${label}${sign}`, disabled: disabled || (d < 0 ? value <= min : value >= max),
+  const btn = (d, name) => h("button.step-btn", { type: "button", "aria-label": name, disabled: disabled || (d < 0 ? value <= min : value >= max),
     onclick: () => onChange(Math.min(max, Math.max(min, value + d))) }, d < 0 ? "−" : "+");
-  return h("span.stepper", { role: "group", "aria-label": label }, btn(-step, "减少"), out, btn(step, "增加"));
+  return h("span.stepper", { role: "group", "aria-label": label }, btn(-step, i18n.t("{label}减少", { label })), out, btn(step, i18n.t("{label}增加", { label })));
 }
 
 /** ⓘ with the long explanation (hover / tap). */

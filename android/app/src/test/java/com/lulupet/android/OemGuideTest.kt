@@ -39,7 +39,7 @@ class OemGuideTest {
             } else {
                 assertTrue("$b has its own pages", plan.size >= 3)
                 assertNotNull(OemGuide.steps(b))
-                assertTrue("$b label", b.label.isNotEmpty())
+                assertNotNull("$b label", b.labelRes)
                 for (t in OemGuide.targets(b)) {
                     assertNotNull(t.pkg); assertNotNull(t.cls)
                     assertTrue("$t: class is fully qualified", t.cls!!.contains('.'))
@@ -48,15 +48,31 @@ class OemGuideTest {
         }
     }
 
+    /** res/<dir>/strings.xml → name → value (the unit tests run in android/app). */
+    private fun strings(dir: String): Map<String, String> =
+        Regex("<string name=\"(\\w+)\">(.*?)</string>").findAll(java.io.File("src/main/res/$dir/strings.xml").readText())
+            .associate { it.groupValues[1] to it.groupValues[2] }
+
     @Test fun stepsNameTheRightSettings() {
-        val xiaomi = OemGuide.steps(Brand.XIAOMI)!!
+        val zh = strings("values")
+        fun steps(name: String) = zh.getValue("oem_steps_$name")
+        val xiaomi = steps("xiaomi")
         assertTrue(xiaomi.contains("自启动") && xiaomi.contains("省电策略") && xiaomi.contains("无限制"))
-        assertTrue(OemGuide.steps(Brand.HUAWEI)!!.contains("应用启动管理"))
-        assertTrue(OemGuide.steps(Brand.HUAWEI)!!.contains("手动管理") || OemGuide.steps(Brand.HUAWEI)!!.contains("关掉「自动管理」"))
-        assertTrue(OemGuide.steps(Brand.HONOR)!!.contains("应用启动管理"))
-        assertTrue(OemGuide.steps(Brand.OPPO)!!.contains("自启动") && OemGuide.steps(Brand.OPPO)!!.contains("后台"))
-        assertTrue(OemGuide.steps(Brand.VIVO)!!.contains("后台高耗电"))
-        assertTrue(OemGuide.steps(Brand.SAMSUNG)!!.contains("休眠应用"))
+        assertTrue(steps("huawei").contains("应用启动管理"))
+        assertTrue(steps("huawei").contains("手动管理") || steps("huawei").contains("关掉「自动管理」"))
+        assertTrue(steps("honor").contains("应用启动管理"))
+        assertTrue(steps("oppo").contains("自启动") && steps("oppo").contains("后台"))
+        assertTrue(steps("vivo").contains("后台高耗电"))
+        assertTrue(steps("samsung").contains("休眠应用"))
+        assertEquals(zh.keys - "app_name", strings("values-en").keys, "every string has its English")
+    }
+
+    @Test fun englishOnlyWhenReleasedOrDeveloper() {
+        assertEquals("zh", L10n.effective("en", dev = false, released = false), "locked")
+        assertEquals("en", L10n.effective("en", dev = true, released = false), "developer flag")
+        assertEquals("en", L10n.effective("en", dev = false, released = true), "released")
+        assertEquals("zh", L10n.effective("zh", dev = true, released = true), "the setting decides")
+        assertEquals("zh", L10n.effective(null, dev = false, released = true), "nothing reported yet")
     }
 
     @Test fun opensTheFirstPageThatWorks() {

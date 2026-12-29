@@ -60,13 +60,13 @@ public enum ThinkRules {
 
     /// A peek holds longer than the other bubbles.
     public static let peekDuration: TimeInterval = 9
-    public static let peekNeverSeenToast = "还看不到 TA，等 TA 上线吧"
-    public static let peekVisitToast = "TA 正在你这儿呢"
+    public static var peekNeverSeenToast: String { L("还看不到 TA，等 TA 上线吧") }
+    public static var peekVisitToast: String { L("TA 正在你这儿呢") }
     /// Feedback for the paths that used to end in nothing: the press is acknowledged at once, a bubble in the way is
     /// named, and giving up after `peekWaitLimit` says so.
-    public static let peekCheckingToast = "去看看 TA…"
-    public static let peekWaitToast = "先点掉对话气泡，就能偷看啦"
-    public static let peekGaveUpToast = "气泡一直在，先点掉它再偷看哦"
+    public static var peekCheckingToast: String { L("去看看 TA…") }
+    public static var peekWaitToast: String { L("先点掉对话气泡，就能偷看啦") }
+    public static var peekGaveUpToast: String { L("气泡一直在，先点掉它再偷看哦") }
     /// How long a peek waits for a speech bubble to go (an unread bubble never goes by itself).
     public static let peekWaitLimit: TimeInterval = 30
     public static func peekWaitExpired(since: TimeInterval, now: TimeInterval) -> Bool { now - since >= peekWaitLimit }
@@ -97,8 +97,8 @@ public enum ThinkRules {
     public static func peekBarText(online: Bool, place: WeatherPlace?, snapshot: WeatherSnapshot?, now: Date) -> String? {
         let normal = barText(reason: .peek, place: place, snapshot: snapshot, now: now)
         guard !online else { return normal }
-        guard let normal, let place else { return "TA 不在线" }
-        return "TA 不在线" + normal.dropFirst(place.name.count)
+        guard let normal, let place else { return L("TA 不在线") }
+        return L("TA 不在线") + normal.dropFirst(place.name.count)
     }
 
     /// TA's look changed: the look to announce (rain / snow / hot only). `hadData` = a look was known before (the
@@ -113,9 +113,9 @@ public enum ThinkRules {
 
     public static func hint(for look: WeatherLook) -> String? {
         switch look {
-        case .rain: return "TA 那边下雨啦"
-        case .snow: return "TA 那边下雪啦"
-        case .hot: return "TA 那边好热呀"
+        case .rain: return L("TA 那边下雨啦")
+        case .snow: return L("TA 那边下雪啦")
+        case .hot: return L("TA 那边好热呀")
         default: return nil
         }
     }

@@ -9,11 +9,11 @@ public struct AwaySummary: Equatable, Sendable {
         public var count: Int
     }
 
-    public static let title = "你不在的时候，TA来过～"
+    public static var title: String { L("你不在的时候，TA来过～") }
     /// The card title when some of what came was from another pair: names those pairs' partners. The caller
     /// passes `[]` when every queued message is from the current pair.
     public static func title(senders: [String]) -> String {
-        senders.isEmpty ? title : "你不在的时候，\(senders.joined(separator: "、"))来过～"
+        senders.isEmpty ? title : L("你不在的时候，{separator}来过～", ["separator": senders.joined(separator: "、")])
     }
     /// At most this many sticker lines; the rest collapse into one "还有 N 个表情" line.
     public static let maxStickerLines = 3
@@ -60,7 +60,7 @@ public struct AwaySummary: Equatable, Sendable {
                 if let i = s.stickers.firstIndex(where: { $0.id == id }) {
                     s.stickers[i].count += 1
                 } else {
-                    s.stickers.append(StickerCount(id: id, label: stickerLabel(id) ?? "表情", count: 1))
+                    s.stickers.append(StickerCount(id: id, label: stickerLabel(id) ?? L("表情@@one"), count: 1))
                 }
             }
         }
@@ -71,26 +71,26 @@ public struct AwaySummary: Equatable, Sendable {
     /// e.g. ["❤️ 爱心 ×2", "🤗 抱抱", "💬 2 条消息", "🏃 来找过你 1 次"].
     public var lines: [String] {
         var out: [String] = []
-        if pokes > 0 { out.append("❤️ 爱心" + Self.times(pokes)) }
+        if pokes > 0 { out.append(L("❤️ 爱心") + Self.times(pokes)) }
         for s in stickers.prefix(Self.maxStickerLines) {
-            out.append("\(Self.emoji(forSticker: s.id)) \(s.label)" + Self.times(s.count))
+            out.append("\(Self.emoji(forSticker: s.id)) \(L(s.label))" + Self.times(s.count))
         }
         let rest = stickers.dropFirst(Self.maxStickerLines).reduce(0) { $0 + $1.count }
-        if rest > 0 { out.append("🧸 还有 \(rest) 个表情") }
-        if texts > 0 { out.append("💬 \(texts) 条消息") }
-        if visits > 0 { out.append("🏃 来找过你 \(visits) 次") }
+        if rest > 0 { out.append(L("🧸 还有 {rest} 个表情", ["rest": rest])) }
+        if texts > 0 { out.append(L("💬 {texts} 条消息", ["texts": texts])) }
+        if visits > 0 { out.append(L("🏃 来找过你 {visits} 次", ["visits": visits])) }
         out += remindLines
-        if unknown > 0 { out.append("✨ \(unknown) 条新版本消息") }
+        if unknown > 0 { out.append(L("✨ {unknown} 条新版本消息", ["unknown": unknown])) }
         return out
     }
 
     /// v0.10 lines for the reminders: "💧 叫你喝水 ×2", "🧍 叫你起来动动", "✅ TA 回应了提醒".
     private var remindLines: [String] {
         var out: [String] = []
-        if waterCalls > 0 { out.append("💧 叫你喝水" + Self.times(waterCalls)) }
-        if standCalls > 0 { out.append("🧍 叫你起来动动" + Self.times(standCalls)) }
-        if acks > 0 { out.append("✅ TA 回应了提醒" + Self.times(acks)) }
-        if laterReplies > 0 { out.append("⏰ TA 说等会儿" + Self.times(laterReplies)) }
+        if waterCalls > 0 { out.append(L("💧 叫你喝水") + Self.times(waterCalls)) }
+        if standCalls > 0 { out.append(L("🧍 叫你起来动动") + Self.times(standCalls)) }
+        if acks > 0 { out.append(L("✅ TA 回应了提醒") + Self.times(acks)) }
+        if laterReplies > 0 { out.append(L("⏰ TA 说等会儿") + Self.times(laterReplies)) }
         return out
     }
 
@@ -98,14 +98,14 @@ public struct AwaySummary: Equatable, Sendable {
     /// as 诚意 too. e.g. ["❤️ 爱心 ×3", "🏃 来找你 ×2", "💬 4 条消息", "🤗 抱抱 ×1"].
     public var sincerityLines: [String] {
         var out: [String] = []
-        if pokes > 0 { out.append("❤️ 爱心 ×\(pokes)") }
-        if visits > 0 { out.append("🏃 来找你 ×\(visits)") }
-        if texts > 0 { out.append("💬 \(texts) 条消息") }
-        for s in stickers.prefix(Self.maxStickerLines) { out.append("\(Self.emoji(forSticker: s.id)) \(s.label) ×\(s.count)") }
+        if pokes > 0 { out.append(L("❤️ 爱心 ×{pokes}", ["pokes": pokes])) }
+        if visits > 0 { out.append(L("🏃 来找你 ×{visits}", ["visits": visits])) }
+        if texts > 0 { out.append(L("💬 {texts} 条消息", ["texts": texts])) }
+        for s in stickers.prefix(Self.maxStickerLines) { out.append("\(Self.emoji(forSticker: s.id)) \(L(s.label)) ×\(s.count)") }
         let rest = stickers.dropFirst(Self.maxStickerLines).reduce(0) { $0 + $1.count }
-        if rest > 0 { out.append("🧸 还有 \(rest) 个表情") }
+        if rest > 0 { out.append(L("🧸 还有 {rest} 个表情", ["rest": rest])) }
         out += remindLines
-        if unknown > 0 { out.append("✨ \(unknown) 条新版本消息") }
+        if unknown > 0 { out.append(L("✨ {unknown} 条新版本消息", ["unknown": unknown])) }
         return out
     }
 
@@ -206,11 +206,11 @@ public enum HistoryTimeline {
 
     /// 今天 / 昨天 / 9月26日 / 2025年9月26日.
     public static func dayLabel(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return "今天" }
-        if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return "昨天" }
+        if calendar.isDate(date, inSameDayAs: now) { return L("今天") }
+        if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return L("昨天@@title") }
         let c = calendar.dateComponents([.year, .month, .day], from: date)
-        let md = "\(c.month ?? 0)月\(c.day ?? 0)日"
-        return c.year == calendar.component(.year, from: now) ? md : "\(c.year ?? 0)年\(md)"
+        let md = L("{month}月{day}日", ["month": c.month ?? 0, "day": c.day ?? 0])
+        return c.year == calendar.component(.year, from: now) ? md : L("{year}年{md}", ["year": c.year ?? 0, "md": md])
     }
 
     /// "14:05".

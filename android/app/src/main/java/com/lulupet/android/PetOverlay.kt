@@ -56,16 +56,14 @@ object PetOverlay {
         if (canDraw(c)) { setWanted(c, true); MainActivity.current?.overlayStarted(); return }
         val a = MainActivity.current ?: return
         AlertDialog.Builder(a)
-            .setTitle("让噜噜浮在其他应用上")
-            .setMessage("噜噜会在屏幕边上站一只小小的宠物，用别的 App 时也看得到 TA 的消息、串门和提醒。\n\n" +
-                "需要在系统设置里给「噜噜桌宠」打开「显示在其他应用上层」。噜噜只画自己，不会读屏幕上的内容。\n\n" +
-                "不想要了：长按噜噜 →「收回到 App 里」，或者在 设置 → Android 里关掉。")
-            .setPositiveButton("去打开") { _, _ ->
+            .setTitle(L10n.text(c, R.string.overlay_perm_title))
+            .setMessage(listOf(R.string.overlay_perm_what, R.string.overlay_perm_how, R.string.overlay_perm_off).joinToString("\n\n") { L10n.text(c, it) })
+            .setPositiveButton(L10n.text(c, R.string.open_settings)) { _, _ ->
                 prefs(c).edit().putBoolean("overlayWanted", true).apply()
                 KeepAlive.overlayEnabled(c)
                 a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}")))
             }
-            .setNegativeButton("先不用", null)
+            .setNegativeButton(L10n.text(c, R.string.not_now), null)
             .show()
     }
 
@@ -95,7 +93,7 @@ object PetOverlay {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = px(bounds[0]); y = px(bounds[1])
-            title = "噜噜"
+            title = L10n.text(app, R.string.pet_name)
             if (Build.VERSION.SDK_INT >= 31) alpha = 1f
         }
         params = p
@@ -145,7 +143,7 @@ object PetOverlay {
         params?.let { it.flags = it.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; wm?.updateViewLayout(h, it) }
         Engine.setPetHidden(true)
         LuluService.send(c, ServiceActions.REFRESH)
-        Toast.makeText(c.applicationContext, "噜噜收起来了 · 通知栏里点「放出来」", Toast.LENGTH_SHORT).show()
+        Toast.makeText(c.applicationContext, L10n.text(c, R.string.overlay_collapsed_toast), Toast.LENGTH_SHORT).show()
     }
 
     fun expand(c: Context) {
@@ -206,7 +204,7 @@ object PetOverlay {
         }
         val ctx = c?.applicationContext ?: return
         val z = zone ?: TextView(ctx).also { t ->
-            t.text = "收起"
+            t.text = L10n.text(ctx, R.string.drag_hide)
             t.textSize = 15f
             t.gravity = Gravity.CENTER
             t.setTextColor(0xFFFFFFFF.toInt())

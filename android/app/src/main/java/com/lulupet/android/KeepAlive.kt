@@ -73,6 +73,9 @@ object KeepAlive {
 
     val brand: OemGuide.Brand get() = DevConfig.oem(LuluApp.instance) ?: OemGuide.detect(Build.MANUFACTURER, Build.BRAND)
 
+    /** 这台手机的牌子，给人看的（OTHER 是空的）。 */
+    fun brandName(c: Context): String = brand.labelRes?.let { L10n.text(c, it) } ?: ""
+
     /** 打开这台手机的「自启动 / 后台」设置页；那家的页面都打不开就打开 App 详情页。返回打开的是哪个（日志用）。 */
     fun openOemSettings(c: Context): OemGuide.Target? =
         OemGuide.openFirst(brand) { t -> start(c, intentFor(c, t)) }.also { Log.i(TAG, "OEM settings (${brand}): $it") }
@@ -80,7 +83,7 @@ object KeepAlive {
     private fun intentFor(c: Context, t: OemGuide.Target): Intent {
         val i = if (t.action != null) Intent(t.action) else Intent().setComponent(ComponentName(t.pkg!!, t.cls!!))
         if (t.withPackageUri) i.data = Uri.parse("package:${c.packageName}")
-        if (t.miuiExtras) i.putExtra("package_name", c.packageName).putExtra("package_label", "噜噜桌宠")
+        if (t.miuiExtras) i.putExtra("package_name", c.packageName).putExtra("package_label", "噜噜桌宠")   // i18n-ignore: log / installed name
         return i
     }
 
@@ -107,19 +110,17 @@ object KeepAlive {
         val steps = OemGuide.steps(brand)
         if (exempt && steps == null) { p.edit().putBoolean("askedBattery", true).apply(); done(); return }
         p.edit().putBoolean("askedBattery", true).apply()
-        val oemNote = if (steps != null) "\n\n你的手机是${brand.label}，系统还有自己的「自启动 / 后台」管理，下一步会告诉你怎么设。" else ""
+        val oemNote = if (steps != null) "\n\n" + L10n.text(a, R.string.keep_oem_note, brandName(a)) else ""
         AlertDialog.Builder(a)
-            .setTitle("让噜噜一直在线？")
-            .setMessage("手机为了省电，会在后台悄悄掐断噜噜的连接，TA 的消息就收不到了，重启手机后也起不来。\n\n" +
-                (if (exempt) "" else "接下来系统会问「允许噜噜桌宠在后台运行 / 忽略电池优化？」，选「允许」就好。") +
-                "噜噜很省电：没消息的时候，每 55 秒只有一个很小的心跳。" + oemNote +
-                "\n\n以后也可以在 设置 → 📱 Android 里设置。")
-            .setPositiveButton("去设置") { _, _ ->
+            .setTitle(L10n.text(a, R.string.keep_title))
+            .setMessage(L10n.text(a, R.string.keep_why) + "\n\n" + L10n.text(a, if (exempt) R.string.keep_body else R.string.keep_body_ask) +
+                oemNote + "\n\n" + L10n.text(a, R.string.keep_later))
+            .setPositiveButton(L10n.text(a, R.string.keep_go)) { _, _ ->
                 if (exempt) { showOemSteps(a, done); return@setPositiveButton }
                 returningFromBattery = { if (steps != null) showOemSteps(a, done) else done() }
                 requestBatteryExemption(a)
             }
-            .setNegativeButton("以后再说") { _, _ -> done() }
+            .setNegativeButton(L10n.text(a, R.string.keep_skip)) { _, _ -> done() }
             .setOnCancelListener { done() }
             .show()
     }
@@ -137,11 +138,11 @@ object KeepAlive {
         Log.i(TAG, "OEM steps for $brand (finishing=${a.isFinishing}, destroyed=${a.isDestroyed})")
         if (a.isFinishing || a.isDestroyed) { done(); return }
         AlertDialog.Builder(a)
-            .setTitle("${brand.label}手机还要设一下")
-            .setMessage(steps + "\n\n点「去打开」会打开系统里对应的设置页（打不开的话会打开噜噜桌宠的应用信息，从那里找「耗电 / 电池」）。")
+            .setTitle(L10n.text(a, R.string.oem_title, brandName(a)))
+            .setMessage(L10n.text(a, steps) + "\n\n" + L10n.text(a, R.string.oem_hint))
             // 打开了系统页面就不再调 done（done 可能会把 App 退到后台，连同刚打开的设置页一起）
-            .setPositiveButton("去打开") { _, _ -> if (openOemSettings(a) == null) done() }
-            .setNegativeButton("好了") { _, _ -> done() }
+            .setPositiveButton(L10n.text(a, R.string.open_settings)) { _, _ -> if (openOemSettings(a) == null) done() }
+            .setNegativeButton(L10n.text(a, R.string.oem_done)) { _, _ -> done() }
             .setOnCancelListener { done() }
             .show()
     }

@@ -9,13 +9,14 @@ import { createSetup } from "./setup.js";
 import { MAX_PAIRS, ALIAS_MAX, pairIdFor } from "../core/pairs.js";
 import { storedConfig } from "../core/config.js";
 import { SEAT_UNVERIFIED_KEY } from "../core/seat-pick.js";
+import { t, tk } from "../core/i18n.js";
 
-const MODE = { couple: "情侣", friend: "朋友" };
+const MODE = { couple: tk("情侣"), friend: tk("朋友") };
 const otherSeat = (seat) => (seat === "lulu" ? "lumei" : "lulu");
 
 function serverName(config) {
-  if (config.server === "hosted") return "噜噜中转";
-  try { return new URL(config.databaseURL).host; } catch { return "自己的 Firebase"; }
+  if (config.server === "hosted") return t("噜噜中转");
+  try { return new URL(config.databaseURL).host; } catch { return t("自己的 Firebase"); }
 }
 
 /** The pairing form's hooks for a new pair: `exists` (this code is a pair here already, either seat) and `persist`. */
@@ -47,7 +48,7 @@ export async function deleteOurRelayData({ rt, config, deleteRelayData, leaveRel
   }
   const primary = rt.primary();
   const name = primary.name();
-  if (!confirm(`会删掉噜噜中转上你们这对的所有消息和状态，这台设备也解除和${name}的配对（这一对的聊天记录仍留在这台设备上），下一个配对接着用。TA 那边如果还开着，会重新出现在线状态。\n\n确定删除？`)) return;
+  if (!confirm(t("会删掉噜噜中转上你们这对的所有消息和状态，这台设备也解除和{name}的配对（这一对的聊天记录仍留在这台设备上），下一个配对接着用。TA 那边如果还开着，会重新出现在线状态。\n\n确定删除？", { name }))) return;
   onRemoving(primary);
   let r;
   try {
@@ -55,10 +56,10 @@ export async function deleteOurRelayData({ rt, config, deleteRelayData, leaveRel
   } catch (e) {
     if (e?.message === "reload") { reload(); return; }
     onRemoveFailed(primary);
-    say(`没删成（${e?.status ? "HTTP " + e.status : "连不上"}），这台设备上什么都没动，稍后再试`);
+    say(t("没删成（{reason}），这台设备上什么都没动，稍后再试", { reason: e?.status ? "HTTP " + e.status : t("连不上") }));
     return;
   }
-  say(`中转上的数据删掉了，和${name}的配对也解除了`);
+  say(t("中转上的数据删掉了，和{name}的配对也解除了", { name }));
   if (r?.reload) reload();
 }
 
@@ -77,20 +78,20 @@ export function pairsSection({ rt, openSheet, rerender, closeSheet = () => {}, m
   const pairs = rt.list();
   if (pairs.length === 0) return null;
   const full = pairs.length >= MAX_PAIRS;
-  const addBtn = h("button.pill-btn", { type: "button", disabled: full, onclick: () => addPair() }, "添加配对…");
+  const addBtn = h("button.pill-btn", { type: "button", disabled: full, onclick: () => addPair() }, t("添加配对…"));
   const actions = h("div.set-actions", addBtn);
-  const fullNote = full ? h("div.set-note", `最多 ${MAX_PAIRS} 个配对`) : null;
+  const fullNote = full ? h("div.set-note", t("最多 {n} 个配对", { n: MAX_PAIRS })) : null;
 
   function addPair() {
     const { exists, persist } = addPairHooks(rt);
-    const onSave = () => { closeSheet(); toast("添加好啦：🍊 →「和谁玩」里可以换"); rerender(); };
-    openSheet({ icon: "➕", title: "添加配对",
-      body: createSetup({ current: null, heading: "添加配对", askMode: true, persist, exists, onSave }).el });
+    const onSave = () => { closeSheet(); toast(t("添加好啦：🍊 →「和谁玩」里可以换")); rerender(); };
+    openSheet({ icon: "➕", title: t("添加配对"),
+      body: createSetup({ current: null, heading: t("添加配对"), askMode: true, persist, exists, onSave }).el });
   }
 
   if (pairs.length === 1) {
     return h("section.set-section.pairs-one",
-      h("div.set-row", h("span.set-label", `配对 · 只和${pairs[0].name()}`)),
+      h("div.set-row", h("span.set-label", t("配对 · 只和{name}", { name: pairs[0].name() }))),
       actions, fullNote);
   }
 
@@ -98,19 +99,19 @@ export function pairsSection({ rt, openSheet, rerender, closeSheet = () => {}, m
   const rowOf = (pair) => {
     const ch = pair.st.partner?.character === "lulu" || pair.st.partner?.character === "lumei" ? pair.st.partner.character : otherSeat(pair.config.seat);
     const alias = pair.item.alias;
-    const meta = [alias ? nameOf(ch) : null, MODE[modeOf(pair)], serverName(pair.config), pair === current ? "当前" : null].filter(Boolean).join(" · ");
+    const meta = [alias ? nameOf(ch) : null, t(MODE[modeOf(pair)]), serverName(pair.config), pair === current ? t("当前") : null].filter(Boolean).join(" · ");
     return h("div.pair-row",
       h("div.set-row", h("span.set-label", h("b", pair.name())), h("span.set-right.muted.small", meta)),
       h("div.set-actions",
         pair === current ? null : h("button.pill-btn", { type: "button", onclick: () => {
           rt.setCurrent(pair.id).then(() => rerender()).catch((e) => console.error(e));
-        } }, "设为当前"),
-        h("button.pill-btn", { type: "button", onclick: () => rename(pair) }, "改备注"),
-        h("button.pill-btn", { type: "button", onclick: () => confirmRemove(pair) }, "解除这个配对")));
+        } }, t("设为当前")),
+        h("button.pill-btn", { type: "button", onclick: () => rename(pair) }, t("改备注")),
+        h("button.pill-btn", { type: "button", onclick: () => confirmRemove(pair) }, t("解除这个配对"))));
   };
 
   function rename(pair) {
-    const v = globalThis.prompt?.(`给${pair.name()}起个备注（最多 ${ALIAS_MAX} 个字，留空就不用备注）`, pair.item.alias ?? "");
+    const v = globalThis.prompt?.(t("给{name}起个备注（最多 {n} 个字，留空就不用备注）", { name: pair.name(), n: ALIAS_MAX }), pair.item.alias ?? "");
     if (v == null) return;
     rt.setAlias(pair.id, v).then(() => rerender()).catch((e) => console.error(e));
   }
@@ -131,23 +132,23 @@ export function pairsSection({ rt, openSheet, rerender, closeSheet = () => {}, m
         onRemoveFailed(pair);
         // rt.remove rejects before any local change when the relay delete fails (the only expected failure)
         msg.textContent = relayBox?.checked
-          ? `没解除：中转上的数据没删成（${e?.status ? "HTTP " + e.status : "连不上"}），这台设备上什么都没动，稍后再试`
-          : "没解除成功，稍后再试";
+          ? t("没解除：中转上的数据没删成（{reason}），这台设备上什么都没动，稍后再试", { reason: e?.status ? "HTTP " + e.status : t("连不上") })
+          : t("没解除成功，稍后再试");
         msg.hidden = false;
         go.disabled = false;
         return;
       }
       closeSheet();
       if (r?.reload) { reload(); return; }
-      toast(`和${name}的配对解除了`);
+      toast(t("和{name}的配对解除了", { name }));
       rerender();
-    } }, "解除");
-    openSheet({ icon: "✂️", title: "解除配对", body: h("div.pair-remove",
-      h("p", `解除和${name}的配对？这台设备不再收发这一对的消息，聊天记录仍留在这台设备上。`),
-      relayBox ? h("label.set-row.check-row", relayBox, h("span.set-label", "同时删掉中转上的数据")) : null,
+    } }, t("解除"));
+    openSheet({ icon: "✂️", title: t("解除配对"), body: h("div.pair-remove",
+      h("p", t("解除和{name}的配对？这台设备不再收发这一对的消息，聊天记录仍留在这台设备上。", { name })),
+      relayBox ? h("label.set-row.check-row", relayBox, h("span.set-label", t("同时删掉中转上的数据"))) : null,
       msg,
-      h("div.row-end", h("button.btn", { type: "button", onclick: () => closeSheet() }, "取消"), go)) });
+      h("div.row-end", h("button.btn", { type: "button", onclick: () => closeSheet() }, t("取消")), go)) });
   }
 
-  return h("section.set-section", h("h3.set-title", "配对"), pairs.map(rowOf), actions, fullNote);
+  return h("section.set-section", h("h3.set-title", t("配对")), pairs.map(rowOf), actions, fullNote);
 }

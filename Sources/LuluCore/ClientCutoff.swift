@@ -59,7 +59,7 @@ public struct CutoffNotice: Equatable, Sendable {
     /// From a day before the announced day until the switch is seen on, a client with an old partner re-reads the notice.
     public func shouldFreshen(now: Date) -> Bool { !enforced && now >= cutoffAt.addingTimeInterval(-86_400) }
 
-    private var dayText: String { "\(month) 月 \(day) 日" }
+    private var dayText: String { L("{month} 月 {day} 日", ["month": month, "day": day]) }
 
     /// The China-reachable download page, without a scheme so it stays one short line in an old app's bubble.
     public static let downloadAddress = "app.richzlulupet.com/download"
@@ -69,21 +69,25 @@ public struct CutoffNotice: Equatable, Sendable {
     public func oldPartnerText(_ phase: Phase, sure: Bool = true) -> String {
         let first: String
         switch phase {
-        case .soon: first = "你的噜噜太旧啦，\(dayText)起连不上～"
-        case .due: first = "你的噜噜太旧啦，随时会连不上～"
-        case .over: first = sure ? "你的噜噜太旧啦，现在连不上了～" : "你的噜噜要是还是旧版，记得更新哦～"
+        case .soon: first = "你的噜噜太旧啦，\(month) 月 \(day) 日起连不上～"  // i18n-ignore: sent to a partner on an old (Chinese) version
+        case .due: first = "你的噜噜太旧啦，随时会连不上～"  // i18n-ignore: sent to a partner on an old (Chinese) version
+        case .over: first = sure ? "你的噜噜太旧啦，现在连不上了～" : "你的噜噜要是还是旧版，记得更新哦～"  // i18n-ignore: sent to a partner on an old (Chinese) version
         }
-        return "\(first)\n\(Self.downloadAddress)\n浏览器打开更新，配对记录都在"
+        return "\(first)\n\(Self.downloadAddress)\n浏览器打开更新，配对记录都在"  // i18n-ignore: sent to a partner on an old (Chinese) version
     }
 
-    /// The red line about a partner (`w` = "TA " or the pair's name). A message to a stopped partner is kept and arrives
+    /// The red line about a partner (`who` = "TA" or the pair's name; web `partnerLine`). A message to a stopped partner is kept and arrives
     /// once they update, so it never says that nothing reaches them.
-    private func partnerLine(_ w: String, _ p: Phase, sure: Bool) -> String {
-        let old = sure ? "版本太旧" : "版本可能太旧"   // only the relay's marker: TA may have updated to one that reports none
-        switch p {
-        case .soon: return "\(w)的噜噜\(old)，\(dayText)起将无法连接，叫 TA 更新吧"
-        case .due: return "\(w)的噜噜\(old)，随时会连不上，叫 TA 更新吧"
-        case .over: return sure ? "\(w)的噜噜版本太旧，已被停用，TA 更新后才能收到消息" : "\(w)可能还在用已停用的旧版噜噜，那样的话更新后才能收到消息"
+    private func partnerLine(_ who: String, _ p: Phase, sure: Bool) -> String {
+        let ta = who == "TA", params = ["name": who, "date": dayText]
+        // `sure` false = only the relay's marker: TA may have updated to a version that reports none
+        switch (p, sure) {
+        case (.soon, true): return ta ? L("TA 的噜噜版本太旧，{date}起将无法连接，叫 TA 更新吧", params) : L("{name}的噜噜版本太旧，{date}起将无法连接，叫 TA 更新吧", params)
+        case (.soon, false): return ta ? L("TA 的噜噜版本可能太旧，{date}起将无法连接，叫 TA 更新吧", params) : L("{name}的噜噜版本可能太旧，{date}起将无法连接，叫 TA 更新吧", params)
+        case (.due, true): return ta ? L("TA 的噜噜版本太旧，随时会连不上，叫 TA 更新吧") : L("{name}的噜噜版本太旧，随时会连不上，叫 TA 更新吧", params)
+        case (.due, false): return ta ? L("TA 的噜噜版本可能太旧，随时会连不上，叫 TA 更新吧") : L("{name}的噜噜版本可能太旧，随时会连不上，叫 TA 更新吧", params)
+        case (.over, true): return ta ? L("TA 的噜噜版本太旧，已被停用，TA 更新后才能收到消息") : L("{name}的噜噜版本太旧，已被停用，TA 更新后才能收到消息", params)
+        case (.over, false): return ta ? L("TA 可能还在用已停用的旧版噜噜，那样的话更新后才能收到消息") : L("{name}可能还在用已停用的旧版噜噜，那样的话更新后才能收到消息", params)
         }
     }
 
@@ -91,8 +95,8 @@ public struct CutoffNotice: Equatable, Sendable {
     public func selfWarning(mine: String?, now: Date) -> Warning? {
         guard let v = AppVersion(mine), v != AppVersion(0, 0, 0), v < minVersion else { return nil }
         let p = phase(now: now)
-        let when = p == .due ? "随时会无法连接" : "\(dayText)起将无法连接"
-        return Warning(phase: p, version: nil, line: p == .over ? "此版本已停用，请更新" : "当前版本即将停用：\(when)，请尽快更新")
+        let when = p == .due ? L("随时会无法连接") : L("{dayText}起将无法连接", ["dayText": dayText])
+        return Warning(phase: p, version: nil, line: p == .over ? L("此版本已停用，请更新") : L("当前版本即将停用：{when}，请尽快更新", ["when": when]))
     }
 
     /// TA's presence `app` is below the announced minimum → the warning; else nil. Only a version that parses counts: no `app`
@@ -101,8 +105,7 @@ public struct CutoffNotice: Equatable, Sendable {
     public func partnerWarning(app: String?, now: Date, who: String = "TA") -> Warning? {
         guard let v = AppVersion(app), v != AppVersion(0, 0, 0), v < minVersion else { return nil }
         let p = phase(now: now)
-        let w = who == "TA" ? "TA " : who   // 「TA 的」: a space after the Latin letters
-        return Warning(phase: p, version: v.description, line: partnerLine(w, p, sure: true))
+        return Warning(phase: p, version: v.description, line: partnerLine(who, p, sure: true))
     }
 
     /// A ≤ 0.25 client seen on TA's seat within this long counts as "TA's version is too old" (the relay's marker).
@@ -120,8 +123,7 @@ public struct CutoffNotice: Equatable, Sendable {
         let seen = Date(timeIntervalSince1970: TimeInterval(seenAt) / 1000)
         guard now.timeIntervalSince(seen) <= Self.oldSeenWindow, seen.timeIntervalSince(now) <= 3600 else { return nil }
         let p = phase(now: now)
-        let w = who == "TA" ? "TA " : who
-        return Warning(phase: p, version: nil, line: partnerLine(w, p, sure: false))
+        return Warning(phase: p, version: nil, line: partnerLine(who, p, sure: false))
     }
 
     /// TA's `app` is a real version (not "0.0.0", not unparsable).

@@ -13,39 +13,40 @@
 // relay said "wait" (429 / 5xx / throttled) or keeps failing while the network is fine.
 
 import { classifyLink } from "./link.js";
+import { t, tk } from "./i18n.js";
 
 /** lulupet.<key>: {seat, character} after a seat was picked without reading the seats (js/ui/seat-check.js). */
 export const SEAT_UNVERIFIED_KEY = "seatUnverified";
 
-export const SEAT_NAME = Object.freeze({ lulu: "噜噜座", lumei: "噜妹座" });
-export const CHAR_NAME = { lulu: "噜噜", lumei: "噜妹" };
+export const SEAT_NAME = Object.freeze({ lulu: tk("噜噜座"), lumei: tk("噜妹座") });
+export const CHAR_NAME = { lulu: tk("噜噜"), lumei: tk("噜妹") };
 
 /** Why the seats could not be read, as the setup page says it. `failures` = reads that failed in a row (≥ 1). */
 export function seatReadFailure(e, { hosted = false, online = true, failures = 1 } = {}) {
   const s = Number(e?.status) || null;
   if (!hosted && (s === 400 || s === 401 || s === 403 || s === 404)) {
-    if (s === 404) return { blocking: true, text: "数据库地址有误 (HTTP 404)" };
-    if (s === 400) return { blocking: true, text: "数据库规则缺少 ts 索引 (HTTP 400)" };
-    return { blocking: true, text: `数据库规则拒绝访问 (HTTP ${s})` };
+    if (s === 404) return { blocking: true, text: t("数据库地址有误 (HTTP 404)") };
+    if (s === 400) return { blocking: true, text: t("数据库规则缺少 ts 索引 (HTTP 400)") };
+    return { blocking: true, text: t("数据库规则拒绝访问 (HTTP {code})", { code: s }) };
   }
   const kind = e?.kind ?? null;
   const trouble = classifyLink({ kind, status: s, online, failures, hosted });
-  if (trouble === "offline") return { blocking: false, text: "这台电脑现在网络断开了" };
-  if (trouble === "busy") return { blocking: false, text: s ? `噜噜中转现在太挤了 (HTTP ${s})` : "噜噜中转现在太挤了" };
-  if (hosted) return { blocking: false, text: s ? `噜噜中转暂时出错了 (HTTP ${s})` : "暂时连不上噜噜中转" };
-  return { blocking: false, text: s ? `数据库暂时出错了 (HTTP ${s})` : "连不上数据库（公司网络或代理可能拦了 firebaseio.com）" };
+  if (trouble === "offline") return { blocking: false, text: t("这台电脑现在网络断开了") };
+  if (trouble === "busy") return { blocking: false, text: s ? t("噜噜中转现在太挤了 (HTTP {code})", { code: s }) : t("噜噜中转现在太挤了") };
+  if (hosted) return { blocking: false, text: s ? t("噜噜中转暂时出错了 (HTTP {code})", { code: s }) : t("暂时连不上噜噜中转") };
+  return { blocking: false, text: s ? t("数据库暂时出错了 (HTTP {code})", { code: s }) : t("连不上数据库（公司网络或代理可能拦了 firebaseio.com）") };
 }
 
 /** The note under the two seats when their state is unknown. */
 export function blindSeatNote(reason, { hosted = true } = {}) {
   return hosted
-    ? `暂时看不到两边的状态（${reason}），可以先按你的角色选那一边，之后会自动对上`
-    : `暂时看不到两边的状态（${reason}），可以先选你那台 Mac 坐的那一边（一般就是你的角色），之后会自动对上`;
+    ? t("暂时看不到两边的状态（{reason}），可以先按你的角色选那一边，之后会自动对上", { reason })
+    : t("暂时看不到两边的状态（{reason}），可以先选你那台 Mac 坐的那一边（一般就是你的角色），之后会自动对上", { reason });
 }
 
 /** The option label when the seat's state is unknown. */
 export function blindSeatLine(seat) {
-  return `${SEAT_NAME[seat]}：现在看不到状态`;
+  return t("{seat}：现在看不到状态", { seat: t(SEAT_NAME[seat]) });
 }
 
 /**
@@ -71,11 +72,11 @@ export function blindSeatHint({ mine, partner, myDevice, myCharacter = null, sea
   const theirs = mine.character === "lulu" || mine.character === "lumei" ? mine.character : null;
   if (myCharacter && theirs === myCharacter) return null;
   const other = seat === "lulu" ? "lumei" : "lulu";
-  const what = [theirs ? CHAR_NAME[theirs] : null, d.startsWith("web-") ? "网页版 / Windows" : "Mac"].filter(Boolean).join(" · ");
+  const what = [theirs ? t(CHAR_NAME[theirs]) : null, d.startsWith("web-") ? t("网页版 / Windows") : "Mac"].filter(Boolean).join(" · ");
   return {
     seat,
-    text: `你选的${SEAT_NAME[seat]}上已经有另一台设备（${what}），${SEAT_NAME[other]}还没人坐过。` +
-      `如果那是 TA，去 设置 → 连接 → 改连接设置 换到${SEAT_NAME[other]}；是你自己的设备就不用管。`,
+    text: t("你选的{mine}上已经有另一台设备（{what}），{other}还没人坐过。如果那是 TA，去 设置 → 连接 → 改连接设置 换到{other}；是你自己的设备就不用管。",
+      { mine: t(SEAT_NAME[seat]), what, other: t(SEAT_NAME[other]) }),
   };
 }
 

@@ -53,12 +53,12 @@ struct WeatherCardView: View {
                     ForEach(d.rows) { WeatherRowView(row: $0, now: ctx.date) }
                     if !d.hasMyCity {
                         Button(action: onOpenSettings) {
-                            Text("设置我的城市 ›")
+                            Text(L("设置我的城市 ›"))
                                 .font(.system(size: 11, weight: .medium, design: .rounded))
                                 .foregroundStyle(Color(red: 0.93, green: 0.52, blue: 0.16))
                         }
                         .buttonStyle(.plain)
-                        .help("在 设置 → 通用 里选一个城市")
+                        .help(L("在 设置 → 通用 里选一个城市"))
                     }
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -84,7 +84,7 @@ private struct WeatherRowView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     Text(row.label).font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(Color(white: 0.5))
-                    Text(row.place?.name ?? "还没设置城市").font(.system(size: 12, weight: row.place == nil ? .regular : .semibold, design: .rounded))
+                    Text(row.place?.name ?? L("还没设置城市")).font(.system(size: 12, weight: row.place == nil ? .regular : .semibold, design: .rounded))
                         .foregroundStyle(Color(white: row.place == nil ? 0.5 : 0.2)).lineLimit(1)
                 }
                 HStack(spacing: 4) {
@@ -102,11 +102,12 @@ private struct WeatherRowView: View {
                     }
                 }
             }
-            Spacer(minLength: 4)
+            .layoutPriority(1)   // else the spacer takes half the free width and the longer English lines get cut
+            Spacer(minLength: 0)
             if row.place == nil {
                 EmptyView()
             } else if let s = fresh {
-                Text(s.condition.emoji(isDay: s.isDay)).font(.system(size: 20))
+                Text(s.condition.emoji(isDay: s.isDay)).font(.system(size: 20)).fixedSize()
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("\(Int(s.temperature.rounded()))°").font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
                         .foregroundStyle(Color(white: 0.2))
@@ -114,8 +115,9 @@ private struct WeatherRowView: View {
                         Text("\(Int(h.rounded()))° / \(Int(l.rounded()))°").font(.system(size: 9)).foregroundStyle(Color(white: 0.5)).monospacedDigit()
                     }
                 }
+                .fixedSize()
             } else {
-                Text(WeatherText.unavailable).font(.system(size: 10, design: .rounded)).foregroundStyle(Color(white: 0.55))
+                Text(WeatherText.unavailable).font(.system(size: 10, design: .rounded)).foregroundStyle(Color(white: 0.55)).lineLimit(1).fixedSize()
             }
         }
         .frame(height: 30)

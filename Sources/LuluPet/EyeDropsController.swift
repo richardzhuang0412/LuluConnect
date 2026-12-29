@@ -591,7 +591,7 @@ final class EyeDropsController: NSObject {
         case .unknown: line = "正在和网页版同步…"
         }
         panel.update(settings: settings, progress: p, syncLine: line, syncOK: syncState == .ok && pending.isEmpty)
-        env.menu()?.setEyedrops(settings.enabled ? "👁️ 眼药水 \(p.done)/\(p.total)" : nil)
+        env.menu()?.setEyedrops(settings.enabled ? L("👁️ 眼药水") + " \(p.done)/\(p.total)" : nil)
     }
 
     // MARK: System notifications (packaged app only)

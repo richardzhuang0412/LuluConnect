@@ -3,10 +3,11 @@
 // replaces the old one. add() resolves with the index of the button pressed, or null when the card was closed.
 
 import { h } from "../dom.js";
+import * as i18n from "../../core/i18n.js";
 
 /** onAdd() after a card appears (the narrow panel folds 小工具 away to make room). */
 export function createNotices({ onAdd = () => {} } = {}) {
-  const el = h("div.mi-notices", { role: "region", "aria-label": "提醒", "aria-live": "polite" });
+  const el = h("div.mi-notices", { role: "region", "aria-label": i18n.t("提醒"), "aria-live": "polite" });
   const cards = new Map();   // tag → {node, resolve}
 
   function close(tag, value = null) {
@@ -27,7 +28,7 @@ export function createNotices({ onAdd = () => {} } = {}) {
       h("div.mi-card-text", h("div.mi-card-title", title), line ? h("div.mi-card-line", line) : null),
       h("div.mi-card-actions",
         buttons.map((b, i) => h(b.primary ? "button.mi-btn.primary" : "button.mi-btn", { type: "button", onclick: () => close(tag, i) }, b.title)),
-        closable || !buttons.length ? h("button.mi-btn.ghost", { type: "button", "aria-label": "关掉", onclick: () => close(tag) }, "知道了") : null));
+        closable || !buttons.length ? h("button.mi-btn.ghost", { type: "button", "aria-label": i18n.t("关掉"), onclick: () => close(tag) }, i18n.t("知道了")) : null));
     cards.set(tag, { node, resolve });
     el.append(node);
     el.hidden = false;

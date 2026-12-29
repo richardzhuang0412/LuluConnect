@@ -3,6 +3,7 @@
 // android/overrides.json only swaps modules for files with the same exports (like windows-overrides.test.mjs).
 
 import { test } from "node:test";
+import "./zh.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -94,11 +95,11 @@ test("keep-alive: settings section ↔ Bridge.kt methods, help FAQ and README na
   const help = readFileSync(resolve(REPO, "web/help.html"), "utf8");
   const faq = /<details id="android-online">([\s\S]*?)<\/details>/.exec(help)?.[1] ?? "";
   const readme = readFileSync(resolve(REPO, "android/README.md"), "utf8");
-  const oem = readFileSync(resolve(REPO, "android/app/src/main/java/com/lulupet/android/OemGuide.kt"), "utf8");
+  const oem = readFileSync(resolve(REPO, "android/app/src/main/res/values/strings.xml"), "utf8");   // OemGuide.steps names these
   for (const word of ["自启动", "省电策略", "无限制", "应用启动管理", "手动管理", "后台行为", "后台高耗电", "休眠应用", "不受限制"]) {
     assert.ok(faq.includes(word), `help FAQ mentions ${word}`);
     assert.ok(readme.includes(word), `README mentions ${word}`);
-    assert.ok(oem.includes(word), `OemGuide.kt mentions ${word}`);
+    assert.ok(oem.includes(word), `strings.xml (OEM steps) mentions ${word}`);
   }
   // the manifest has the receiver and both permissions
   const manifest = readFileSync(resolve(REPO, "android/app/src/main/AndroidManifest.xml"), "utf8");
@@ -124,6 +125,6 @@ test("update notice + release asset: one stable APK name in the app, the build s
   assert.match(bridge, /@JavascriptInterface\s+fun openUpdate\(/);
   assert.match(bridge, /put\("updateLatest"/);
   assert.match(early, /st\.updateLatest/);
-  assert.match(early, /更新到 v\$\{ver\}/);   // one-tap update (Updater.kt); 「手动下载」 stays as the fallback
+  assert.match(early, /i18n\.t\("更新到 v\{v\}", \{ v: ver \}\)/);   // one-tap update (Updater.kt); 「手动下载」 stays as the fallback
   assert.match(early, /手动下载/);
 });

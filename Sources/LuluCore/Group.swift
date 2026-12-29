@@ -174,7 +174,7 @@ private func jsonData(_ v: Any) throws -> Data { try JSONSerialization.data(with
 /// The 8 member colours (index = `color` on the wire, 0–7). Hex for the UI. Shared with every client: relay/spec/group-room.json.
 public enum GroupColors {
     public static let hex = ["#ff9f43", "#3d8bfd", "#ef5da8", "#8e6cf1", "#20b486", "#e5534b", "#c9a227", "#17a2b8"]
-    public static let names = ["橙", "蓝", "粉", "紫", "绿", "红", "金", "青"]
+    public static var names: [String] { [L("橙"), L("蓝"), L("粉"), L("紫"), L("绿"), L("红"), L("金"), L("青")] }
 
     public static func clamp(_ c: Int) -> Int { (0..<hex.count).contains(c) ? c : 0 }
 
@@ -203,7 +203,7 @@ public struct GroupProfile: Codable, Equatable, Sendable {
     }
 
     /// Trimmed, ≤ 8 characters (the UI limit; the wire allows 32 UTF-16 units), never empty.
-    public static func cleanNick(_ raw: String, fallback: String = "我") -> String {
+    public static func cleanNick(_ raw: String, fallback: String = "我") -> String {   // i18n-ignore: stored and sent to the group
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let s = String(t.prefix(maxNickUI))
         return s.isEmpty ? fallback : s
@@ -606,8 +606,8 @@ public struct GroupConfig: Codable, Equatable, Sendable {
 /// The invite line people paste into a chat (§1.5), and reading it back.
 public enum GroupInvite {
     public static func text(code: String, server: ServerKind, databaseURL: String?) -> String {
-        var s = "来噜噜客厅开黑：\(code)（打开噜噜桌宠 → 设置 → 群 → 加入）"
-        if server == .firebase, let u = databaseURL, !u.isEmpty { s += " 数据库：\(u)" }
+        var s = L("来噜噜客厅开黑：{code}（打开噜噜桌宠 → 设置 → 群 → 加入）", ["code": code])
+        if server == .firebase, let u = databaseURL, !u.isEmpty { s += L(" 数据库：{u}", ["u": u]) }
         return s
     }
 

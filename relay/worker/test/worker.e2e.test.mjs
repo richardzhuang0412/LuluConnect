@@ -31,8 +31,8 @@ async function startWorker(mode, vars = {}) {
   if (!existsSync(config)) copyFileSync(join(HERE, "../wrangler.toml.template"), config);
   const proc = spawn(WRANGLER, ["dev", "--local", "-c", config, "--ip", "127.0.0.1", "--port", String(port),
     "--inspector-port", String(await freePort()), "--var", `RELAY_MODE:${mode}`,
-    // the template turns BLOCK_UNOFFICIAL_CLIENTS on; these tests' node clients are not "official", so it is off unless a test asks
-    ...Object.entries({ BLOCK_UNOFFICIAL_CLIENTS: "0", ...vars }).flatMap(([k, v]) => ["--var", `${k}:${v}`]), "--persist-to", join(tmp, mode + Object.keys(vars).join(""))], {
+    // the live config blocks unofficial clients and refuses ≤ 0.25; these tests' clients are both, so both are off unless a test asks
+    ...Object.entries({ BLOCK_UNOFFICIAL_CLIENTS: "0", REJECT_OLD_CLIENTS: "0", ...vars }).flatMap(([k, v]) => ["--var", `${k}:${v}`]), "--persist-to", join(tmp, mode + Object.keys(vars).join(""))], {
     cwd: RELAY, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: join(tmp, "xdg"), CI: "1", NO_COLOR: "1" },
   });

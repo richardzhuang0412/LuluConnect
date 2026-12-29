@@ -1,5 +1,6 @@
 // Document-aware DOM helpers for the world. Nodes are made with the document the world currently lives in (the main
 // page or the Document PiP window), never the opener's global `document`. Text only goes in via text nodes.
+import { t } from "../../core/i18n.js";
 
 /** h(doc, "div.a.b", {onclick, title, dataset}, "text", child…) */
 export function h(doc, sel, attrs, ...children) {
@@ -40,4 +41,4 @@ export function removeLater(el, win, ms) {
   win.setTimeout(go, ms);
 }
 
-export const nameOf = (character) => (character === "lumei" ? "噜妹" : "噜噜");
+export const nameOf = (character) => (character === "lumei" ? t("噜妹") : t("噜噜"));

@@ -108,9 +108,9 @@ test("help: 「帮助」 opens the page next to the app in a browser, the public
   const desktop = { isDesktop: true, openExternal() {} };
   assert.deepEqual(helpTarget("relay-full", { desktop, base: "http://127.0.0.1:18760/?window=pet" }), ["external", "https://app.richzlulupet.com/help#relay-full"]);
   // Entry points: settings (full and 极简模式 share the settings tab's 「更多」), the first-run page, the Firebase panel.
-  assert.match(read("web/js/ui/settings-tab.js"), /helpButton\("帮助 \/ 常见问题"\)/);
+  assert.match(read("web/js/ui/settings-tab.js"), /helpButton\(t\("帮助 \/ 常见问题"\)\)/);
   assert.match(read("web/js/app.js"), /setChildren\(view\.setup, pick, pair\.el, solo\.el, foot\)/);
-  assert.match(read("web/js/ui/setup.js"), /helpButton\([^)]*"firebase"/);
+  assert.match(read("web/js/ui/setup.js"), /helpButton\((?:i18n\.)?t\([^)]*\), "firebase"/);
   // Windows keeps its guards: new windows to the app's own origin are denied, http(s) elsewhere goes to openExternal.
   const main = read("windows/main.js");
   assert.match(main, /if \(isWebURL\(url\) && !isAppURL\(url\)\) shell\.openExternal\(url\);\s*return \{ action: "deny" \};/);

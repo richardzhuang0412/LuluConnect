@@ -105,11 +105,11 @@ test("app.js gates every pair feature on pairFeatures (and keeps the paired call
   assert.match(app, /if \(can\.channel && DEV !== "fake"/, "device activity (push routing) only with a pair");
   assert.match(app, /sync: can\.toolsSync \? createToolsSync\(/, "眼药水 sync only with a pair");
   assert.match(app, /can\.history \? createHistoryTab\(/);
-  assert.match(app, /can\.compose \? \{ label: "传话…"/);
-  assert.match(app, /can\.visit \? \{ label: "去找TA 🏃"/);
-  assert.match(app, /can\.peek \? \{ label: "偷看 TA 👀"/);
+  assert.match(app, /can\.compose \? \{ label: i18n\.t\("传话…"\)/);
+  assert.match(app, /can\.visit \? \{ label: i18n\.t\("去找TA 🏃"\)/);
+  assert.match(app, /can\.peek \? \{ label: i18n\.t\("偷看 TA 👀"\)/);
   assert.match(app, /can\.partnerLine \? \{ note:/);
-  assert.match(app, /!isPhone\(\) && can\.minimal \? \{ label: "极简模式/);
+  assert.match(app, /!isPhone\(\) && can\.minimal \? \{ label: i18n\.t\("极简模式/);
   assert.match(app, /if \(!can\.channel\) return;/, "act(): the Windows tray / PiP can't send in solo");
   assert.match(app, /if \(!can\.partnerLine\) \{ view\.ta\.textContent = ""; return; \}/, "no TA line (the Windows tray reads it)");
   assert.match(app, /view\.composeBtn\.hidden = !petMode \|\| !can\.compose;/);
@@ -118,7 +118,7 @@ test("app.js gates every pair feature on pairFeatures (and keeps the paired call
   assert.match(app, /t = shownTab\(t\);\s+tab = t;/, "selectTab maps 传话 / 记录 away in solo");
   assert.match(app, /let minimal = !solo && useMinimal\(/, "never 极简模式 in solo");
   // first run: both ways in, the pairing form first (as before)
-  assert.match(app, /createSetup\(\{ current: null, seatsReader, heading: "和 TA 配对"/);
+  assert.match(app, /createSetup\(\{ current: null, seatsReader, heading: i18n\.t\("和 TA 配对"\)/);
   assert.match(app, /createSoloSetup\(\{ onSave:/);
   assert.match(app, /"setup"\) === "solo" \? "solo" : "pair"/);
 });

@@ -4,6 +4,7 @@
 //
 // The ping is the Mac's wire form exactly: an ordinary TEXT message (every version shows it as a text bubble) plus the
 // additive field `upgradeTo` = my version (older clients keep it in `extra` and ignore it). No new message kind.
+import { getLang, t } from "./i18n.js";
 
 /** Wire key of the ping (additive, §14). */
 export const PING_FIELD = "upgradeTo";
@@ -54,10 +55,16 @@ export function shouldNotice({ mine, partner, online, noticed, sent }) {
 }
 
 /** The ping text (UpgradePing.text): the Mac's words, letter for letter; platform-neutral since v0.33 (TA may be on any client). */
-export const pingText = (version) => `我升级到 v${version} 啦，你也更新一下吧～`;
+export const pingText = (version) => `我升级到 v${version} 啦，你也更新一下吧～`;   // i18n-ignore: wire text, old clients show it as sent
+
+/** A received ping in the reader's language (its `upgradeTo` says which version); any other text as sent. */
+export function pingShown(msg) {
+  const v = msg?.extra?.upgradeTo ?? msg?.upgradeTo;
+  return getLang() !== "zh" && typeof v === "string" && msg.text === pingText(v) ? t("我升级到 v{version} 啦，你也更新一下吧～", { version: v }) : msg?.text ?? "";
+}
 
 /** The notice beside the pet / the 极简 card. */
-export const noticeLine = (name, version) => `${name}还在用 v${version}，叫 TA 升级一下吧～`;
+export const noticeLine = (name, version) => t("{name}还在用 v{version}，叫 TA 升级一下吧～", { name, version });
 
 /**
  * {text, extra: {upgradeTo}} for my version, or null when my version is unknown (nothing is sent then). `words` replaces

@@ -64,7 +64,7 @@ public enum StickerSearch {
     }
 
     /// The title a group is searched by (`StickerGroup.title`; unknown = 「其他」).
-    static func groupTitle(_ group: String?) -> String { group.flatMap(StickerGroup.init(rawValue:))?.title ?? "其他" }
+    static func groupTitle(_ group: String?) -> String { group.flatMap(StickerGroup.init(rawValue:))?.title ?? L("其他") }
 
     // Code-unit comparisons (like JS startsWith / includes), not Character equivalence.
     private static func starts(_ s: String, _ q: String) -> Bool { s.range(of: q, options: [.literal, .anchored]) != nil }
@@ -89,10 +89,30 @@ public enum StickerSearch {
         return nil
     }
 
+    /// The English name and search words, on top of the Chinese ones (English only; `englishTier` in stickers.js):
+    /// 0 exact name · 1 name prefix · 2 a later word of the name, or (3+ letters) anywhere in it · 6 the start of a
+    /// search word, or the group title.
+    static func englishTier(_ q: String, _ e: Entry) -> Int? {
+        guard L10n.language != "zh" else { return nil }
+        let shown = L(e.label), name = normalize(shown)
+        if name == q { return 0 }
+        if starts(name, q) { return 1 }
+        let words = shown.split { !($0.isLetter || $0.isNumber || $0 == "'") }.map { normalize(String($0)) }
+        if words.contains(where: { starts($0, q) }) || (q.count >= 3 && has(name, q)) { return 2 }
+        let key = "\(e.label)@@keywords", more = L(key)   // no entry: the label itself
+        let extra = (more == e.label ? [] : more.split(separator: ",").map(String.init)) + [groupTitle(e.group)]
+        let found = extra.contains { k in
+            starts(normalize(k), q) || k.split(whereSeparator: \.isWhitespace).contains { starts(normalize(String($0)), q) }
+        }
+        return found ? 6 : nil
+    }
+
+    private static func bestTier(_ q: String, _ e: Entry) -> Int? { [tier(q, e), englishTier(q, e)].compactMap { $0 }.min() }
+
     /// True when `query` finds `sticker` (an empty query finds everything).
     public static func matches(query: String, sticker: Entry) -> Bool {
         let q = normalize(query)
-        return q.isEmpty || tier(q, sticker) != nil
+        return q.isEmpty || bestTier(q, sticker) != nil
     }
 
     /// The ids of `stickers` that `query` finds, best match first; equal matches keep the input order (pass the
@@ -103,7 +123,7 @@ public enum StickerSearch {
         let q = normalize(query)
         guard !q.isEmpty else { return stickers.map(\.id) }
         return stickers.enumerated()
-            .compactMap { i, e in tier(q, e).map { (t: $0, i: i, id: e.id) } }
+            .compactMap { i, e in bestTier(q, e).map { (t: $0, i: i, id: e.id) } }
             .sorted { $0.t != $1.t ? $0.t < $1.t : $0.i < $1.i }
             .map(\.id)
     }

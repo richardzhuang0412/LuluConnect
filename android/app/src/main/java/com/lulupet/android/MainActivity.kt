@@ -197,18 +197,17 @@ class MainActivity : Activity() {
         if (prefs().getBoolean("offeredOverlay", false)) return
         prefs().edit().putBoolean("offeredOverlay", true).apply()
         AlertDialog.Builder(this)
-            .setTitle("让噜噜浮在屏幕上？")
-            .setMessage("开了以后，噜噜会站在屏幕边上，用别的 App 时也在：TA 的消息、串门、喝水提醒都在它身上。\n\n" +
-                "双击噜噜打开面板，长按是菜单，拖到底部「收起」可以先藏起来。以后也可以在 设置 → Android 里开关。")
-            .setPositiveButton("好呀") { _, _ -> PetOverlay.request(this, true) }
-            .setNegativeButton("先不用") { _, _ -> KeepAlive.maybePrompt(this) {} }
+            .setTitle(L10n.text(this, R.string.overlay_offer_title))
+            .setMessage(L10n.text(this, R.string.overlay_offer_what) + "\n\n" + L10n.text(this, R.string.overlay_offer_how))
+            .setPositiveButton(L10n.text(this, R.string.overlay_offer_yes)) { _, _ -> PetOverlay.request(this, true) }
+            .setNegativeButton(L10n.text(this, R.string.not_now)) { _, _ -> KeepAlive.maybePrompt(this) {} }
             .setOnCancelListener { KeepAlive.maybePrompt(this) {} }
             .show()
     }
 
     /** 悬浮窗刚打开：告诉一声，App 退到后台让人看到桌面上的噜噜。 */
     fun overlayStarted() {
-        Toast.makeText(this, "噜噜跑到屏幕上了 · 双击它打开面板", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, L10n.text(this, R.string.overlay_started_toast), Toast.LENGTH_LONG).show()
         // 第一次：先问一句电池白名单（只问一次），问完再退到后台让人看到桌面上的噜噜
         Engine.main.postDelayed({
             if (isFinishing) return@postDelayed

@@ -16,14 +16,14 @@ extension Visits {
     }
 
     /// 宠物跑回来后的提示。
-    public static let focusBounceLine = "TA 在专注，先放在 TA 那儿啦"
+    public static var focusBounceLine: String { L("TA 在专注，先放在 TA 那儿啦") }
 
     /// 专注结束后的汇总卡片标题。
-    public static let focusCardTitle = "你专注的时候，TA来过～"
+    public static var focusCardTitle: String { L("你专注的时候，TA来过～") }
 
     /// 状态栏的对方状态行：「噜妹正在专注 🍅 还剩 12 分钟」。
     public static func partnerFocusLine(name: String, focus: FocusStatus, nowMs: Int64) -> String {
-        "\(name)正在专注 🍅 还剩 \(focus.minutesLeft(nowMs: nowMs)) 分钟"
+        L("{name}正在专注 🍅 还剩 {nowMs} 分钟", ["name": name, "nowMs": focus.minutesLeft(nowMs: nowMs)])
     }
 
     /// 收到「叫你喝水 / 起来动动」时气泡的文案和按钮。
@@ -36,16 +36,16 @@ extension Visits {
 
     public static func remindBubble(kind: ReminderKind, sender: String) -> RemindBubble {
         switch kind {
-        case .water: return RemindBubble(header: "\(sender)说：", line: "\(sender)叫你喝水啦 💧", comply: "喝了 ✓", snooze: "等会儿")
-        case .stand: return RemindBubble(header: "\(sender)说：", line: "\(sender)叫你起来动动 🧍", comply: "好的 ✓", snooze: "等会儿")
+        case .water: return RemindBubble(header: L("{sender}说：", ["sender": sender]), line: L("{sender}叫你喝水啦 💧", ["sender": sender]), comply: L("喝了 ✓"), snooze: L("等会儿"))
+        case .stand: return RemindBubble(header: L("{sender}说：", ["sender": sender]), line: L("{sender}叫你起来动动 🧍", ["sender": sender]), comply: L("好的 ✓"), snooze: L("等会儿"))
         }
     }
 
     /// 对方回执后，自家宠物冒的小气泡。
     public static func remindAckLine(_ kind: ReminderKind) -> String {
         switch kind {
-        case .water: return "TA 喝啦 💧"
-        case .stand: return "TA 站起来啦"
+        case .water: return L("TA 喝啦 💧")
+        case .stand: return L("TA 站起来啦")
         }
     }
 
@@ -61,13 +61,13 @@ extension Visits {
         let icon = kind == .water ? "💧" : "🧍"
         if m.ackOf != nil {
             switch kind {
-            case .water: return "\(icon) " + (fromMe ? "你喝啦" : "TA 喝啦")
-            case .stand: return "\(icon) " + (fromMe ? "你站起来啦" : "TA 站起来啦")
+            case .water: return "\(icon) " + (fromMe ? L("你喝啦") : L("TA 喝啦"))
+            case .stand: return "\(icon) " + (fromMe ? L("你站起来啦") : L("TA 站起来啦"))
             }
         }
         switch kind {
-        case .water: return "\(icon) " + (fromMe ? "叫 TA 喝水" : "TA 叫你喝水")
-        case .stand: return "\(icon) " + (fromMe ? "叫 TA 起来动动" : "TA 叫你起来动动")
+        case .water: return "\(icon) " + (fromMe ? L("叫 TA 喝水") : L("TA 叫你喝水"))
+        case .stand: return "\(icon) " + (fromMe ? L("叫 TA 起来动动") : L("TA 叫你起来动动"))
         }
     }
 

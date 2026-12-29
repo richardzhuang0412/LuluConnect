@@ -4,6 +4,7 @@
 // (Math.random in the app); a pick of n is floor(rand() × n), as Swift's `Int.random(in: 0..<n)` maps its generator.
 
 import { dayString, daysBetween } from "./tz.js";
+import { t, tk } from "./i18n.js";
 
 export const SEASONS = ["springFestival", "christmas"];
 export const SPRING_FESTIVAL_WINDOW = 15;
@@ -106,7 +107,7 @@ export function choices(outfits, labels, seasons, current, pinned, ms, tz, trial
     const label = labels?.[o] ?? o;
     return {
       name: o,
-      title: seasonal ? `${label}（节日限定）` : label,
+      title: seasonal ? t("{label}（节日限定）", { label: t(label) }) : t(label),
       current: o === current,
       enabled: !seasonal || o === pinned || isInSeason(o, seasons, ms, tz),
       ...(trial ? { trial: true } : {}),
@@ -115,7 +116,7 @@ export function choices(outfits, labels, seasons, current, pinned, ms, tz, trial
   return [...rows.filter((r) => !r.trial), ...rows.filter((r) => r.trial)];
 }
 
-export const TRIAL_MENU_TITLE = "试玩造型";
+export const TRIAL_MENU_TITLE = tk("试玩造型");
 
 /** 选择造型 menu items (ui/menu.js shape) from rows [{id, label, enabled, trial}]: regular outfits, then (v0.28) the
  *  试玩 ones in a 「试玩造型」 submenu. */
@@ -124,7 +125,7 @@ export function outfitMenu(rows, current, choose) {
   const trial = rows.filter((o) => o.trial);
   return [
     ...rows.filter((o) => !o.trial).map(item),
-    ...(trial.length ? [{ separator: true }, { label: TRIAL_MENU_TITLE, submenu: trial.map(item) }] : []),
+    ...(trial.length ? [{ separator: true }, { label: t(TRIAL_MENU_TITLE), submenu: trial.map(item) }] : []),
   ];
 }
 

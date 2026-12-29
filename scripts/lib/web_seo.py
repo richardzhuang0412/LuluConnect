@@ -3,8 +3,10 @@
 
 web/*.html say `noindex, nofollow` and web/robots.txt disallows everything: right for a pair's own private copy
 (scripts/deploy_web.sh) and for the app itself. On the author's public site two pages are meant to be found by a
-search for 「噜噜桌宠」: /download and /help. This rewrites those two staged pages (robots meta, description,
-canonical, Open Graph), and writes robots.txt + sitemap.xml. The app page (index.html) stays noindex.
+search for 「噜噜桌宠」: /download, its English version /en/download, and /help. This rewrites those staged pages (robots
+meta, description, canonical, hreflang, Open Graph), and writes robots.txt + sitemap.xml. The app page (index.html) stays noindex.
+
+Without a staged en/download.html (web_stage leaves it out until English is released) /en/download is mentioned nowhere.
 
 Usage: web_seo.py <staged public dir> <https://domain>
 """
@@ -17,7 +19,13 @@ PAGES = {
                       "Linux、安卓都能下载，带图文安装教程，免费，不用注册。"),
     "help.html": ("/help", "噜噜桌宠帮助 · 安装教程和常见问题",
                   "噜噜桌宠（LuluPet）的安装教程和常见问题：Windows、Mac、Linux、安卓怎么安装，怎么配对，连不上怎么办。"),
+    "en/download.html": ("/en/download", "Download LuluPet · Official download page (Windows, Mac, Linux, Android)",
+                         "LuluPet is a desktop pet for two that runs over to your partner's or friend's screen to visit and deliver "
+                         "messages. Download it for Windows, Mac (Apple silicon and Intel), Linux or Android, with picture "
+                         "guides. Free, no account needed."),
 }
+# The same page in two languages: each points at both (hreflang), the Chinese one being the default.
+ALTERNATES = [("zh-CN", "/download"), ("en", "/en/download"), ("x-default", "/download")]
 # IndexNow key (public by design: the file /<key>.txt proves the site owner asked for a crawl; api.indexnow.org → Bing etc.).
 INDEXNOW_KEY = "54c04489064c4188cd9b5dc4c5484abf"
 NOINDEX = '<meta name="robots" content="noindex, nofollow">'
@@ -27,18 +35,22 @@ def esc(s):
     return s.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
 
 
-def rewrite(html, url, title, desc):
+def rewrite(html, origin, path, title, desc, english):
+    url = origin + path
+    both = english and any(p == path for _, p in ALTERNATES)
     if NOINDEX not in html:
         raise SystemExit("web_seo: robots meta not found")
+    alternates = [f'<link rel="alternate" hreflang="{lang}" href="{origin}{p}">' for lang, p in ALTERNATES if both]
     tags = "\n  ".join([
         '<meta name="robots" content="index, follow">',
         f'<meta name="description" content="{esc(desc)}">',
         f'<link rel="canonical" href="{url}">',
         '<meta property="og:type" content="website">',
-        '<meta property="og:site_name" content="噜噜桌宠">',
+        f'<meta property="og:site_name" content="{"LuluPet" if path.startswith("/en/") else "噜噜桌宠"}">',
         f'<meta property="og:title" content="{esc(title)}">',
         f'<meta property="og:description" content="{esc(desc)}">',
         f'<meta property="og:url" content="{url}">',
+        *alternates,
     ])
     html = html.replace(NOINDEX, tags, 1)
     html, n = re.subn(r"<title>.*?</title>", f"<title>{esc(title)}</title>", html, count=1, flags=re.S)
@@ -49,14 +61,17 @@ def rewrite(html, url, title, desc):
 
 def main(dest, origin):
     dest, origin = Path(dest), origin.rstrip("/")
-    for name, (path, title, desc) in PAGES.items():
+    english = (dest / "en/download.html").exists()
+    pages = {n: v for n, v in PAGES.items() if english or not n.startswith("en/")}
+    for name, (path, title, desc) in pages.items():
         f = dest / name
-        f.write_text(rewrite(f.read_text(encoding="utf-8"), origin + path, title, desc), encoding="utf-8")
+        f.write_text(rewrite(f.read_text(encoding="utf-8"), origin, path, title, desc, english), encoding="utf-8")
+    en_rule = "Allow: /en/download\n" if english else ""
     (dest / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /download\nAllow: /help\nAllow: /css/\nAllow: /build/\nAllow: /icons/\nAllow: /{INDEXNOW_KEY}.txt\nDisallow: /\n\n"
+        f"User-agent: *\nAllow: /download\n{en_rule}Allow: /help\nAllow: /css/\nAllow: /build/\nAllow: /icons/\nAllow: /{INDEXNOW_KEY}.txt\nDisallow: /\n\n"
         f"Sitemap: {origin}/sitemap.xml\n", encoding="utf-8")
     (dest / f"{INDEXNOW_KEY}.txt").write_text(INDEXNOW_KEY, encoding="utf-8")
-    urls = "".join(f"  <url><loc>{origin}{p}</loc></url>\n" for p, _, _ in PAGES.values())
+    urls = "".join(f"  <url><loc>{origin}{p}</loc></url>\n" for p, _, _ in pages.values())
     (dest / "sitemap.xml").write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n',
         encoding="utf-8")

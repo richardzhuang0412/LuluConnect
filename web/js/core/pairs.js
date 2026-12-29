@@ -6,6 +6,7 @@
 import { validateConfig, storedConfig } from "./config.js";
 import { parseHostedCode, derive, base32lower } from "./e2e.js";
 import { CHAR_NAME } from "./seat-pick.js";
+import * as i18n from "./i18n.js";
 
 export const PAIRS_KEY = "pairs";
 export const CHARACTER_KEY = "character";
@@ -109,7 +110,7 @@ export const historyDbName = (id, primary) => (primary ? "lulupet" : "lulupet-pa
 export const lockNameFor = (id, primary) => (primary ? "lulupet-channel" : "lulupet-channel:" + id);
 
 /** What this pair is called on screen: the alias, else the partner character's name. */
-export const pairName = (item, partnerCharacter) => item.alias || CHAR_NAME[partnerCharacter];
+export const pairName = (item, partnerCharacter) => item.alias || (CHAR_NAME[partnerCharacter] && i18n.t(CHAR_NAME[partnerCharacter]));
 
 const pairedOf = (rawConfig) => {
   const r = validateConfig(rawConfig);

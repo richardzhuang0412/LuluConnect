@@ -37,6 +37,8 @@
 
   // ---- window.luluDesktop ----
   const notificationHandlers = new Set();
+  // 语言：网页版（js/ui/lang.js）告诉原生部分现在用什么（LuluL10n.swift，小组件也读它）
+  let uiPrefs = { lang: info.lang === "en" ? "en" : "zh", devI18n: info.devI18n === true };
   window.luluDesktop = {
     isDesktop: true,
     platform: "ios",
@@ -59,11 +61,17 @@
     setInGroup() {},
     setLoungeBadge() {},
     widgetSnapshot(snapshot) { post("widgetSnapshot", { snapshot }); },
+    getPrefsSync() { return { ...uiPrefs }; },
+    setPrefs(patch) {
+      if (!patch?.lang) return Promise.resolve({});
+      uiPrefs = { lang: String(patch.lang), devI18n: patch.devI18n === true };
+      return post("setLang", uiPrefs);
+    },
   };
 
   // ---- 系统通知：网页版的 notify.js 先看 Notification.permission；WKWebView 里没有 Notification，这里接到 iOS 的通知权限上 ----
   let permission = ["granted", "denied", "default"].includes(info.notificationPermission) ? info.notificationPermission : "default";
-  function IOSNotification() { throw new TypeError("通知由 App 弹（luluDesktop.notify）"); }
+  function IOSNotification() { throw new TypeError("通知由 App 弹（luluDesktop.notify）"); }   // i18n-ignore: internal error, never shown
   Object.defineProperty(IOSNotification, "permission", { get: () => permission });
   IOSNotification.requestPermission = () => post("requestNotificationPermission").then((v) => {
     if (["granted", "denied", "default"].includes(v)) permission = v;

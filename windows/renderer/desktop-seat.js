@@ -13,6 +13,7 @@
 // 只有 {lastSeen, device}，同样够用。规则 2 的设备表在中转上只有开了推送才写（DESIGN §1.4），读不到就是"还不知道"，
 // 最后靠规则 1 / 3。读设备表走 pair-db.js（中转 = /pairs/<路由 id>/，自托管 = 原来的 createFirebase）。
 
+import * as i18n from "./i18n.js";
 import { isOnline } from "./presence.js";
 import { validateConfig } from "./config.js";
 import { relayURLFrom } from "./hosted.js";
@@ -172,12 +173,12 @@ export function adoptIdentity(presence, seat, defaultOutfits = {}, defaults = {}
 export function cityHint() {
   tracker ??= createMacTracker();
   return tracker.mac === true
-    ? "我的城市跟着家里 Mac 的设置走（🍊 → 设置 → 通用）"
-    : "我的城市在「设置 → 我」里设置";
+    ? i18n.t("我的城市跟着家里 Mac 的设置走（🍊 → 设置 → 通用）")
+    : i18n.t("我的城市在「设置 → 我」里设置");
 }
 
 /** Settings → 连接 → 座位: names the Mac only when one is (or was) on this seat; a Windows-only seat is just 「噜噜座」. */
 export function seatRowText(name) {
   tracker ??= createMacTracker();
-  return tracker.mac === true ? `${name}座（我的 Mac 坐的那边）` : `${name}座`;
+  return tracker.mac === true ? i18n.t("{name}座（我的 Mac 坐的那边）", { name }) : i18n.t("{name}座", { name });
 }

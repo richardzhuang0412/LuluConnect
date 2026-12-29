@@ -8,7 +8,7 @@ import { setTaProvider } from "./core/i18n.js";
 import { DEV, loadNet, v2, TZ, build, msgKey, allowsIntimate, allowsIntimateAutomatically, prefersFriendActions, decodeReply, SEATS, dndActive, focusActive, createScheduler, createToolsSync,
   isSolo, tabsFor, tabFor, pairFeatures, SoloChannel, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, sendsDirect,
   switcherRows, viewedAfter, initialViewed, historyOnScreen, readOnView } from "./ui/deps.js";
-import { h, $, setChildren, toast, nameOf, setToastDoc } from "./ui/dom.js";
+import { h, $, setChildren, toast, nameOf, clockTime, setToastDoc } from "./ui/dom.js";
 import { store, deviceId, loadConfig } from "./ui/store.js";
 import { loadManifest, stickerById, outfitOf, getManifest } from "./ui/assets.js";
 import { describe } from "./ui/describe.js";
@@ -62,6 +62,7 @@ import { setAppVersion } from "./net/channel.js";
 import { minimalPrefs, finePointer, switchMode, setFavicon } from "./ui/minimal/mode.js";
 import { useMinimal, shouldOffer, titleText } from "./ui/minimal/logic.js";
 import { modeSection } from "./ui/minimal/settings-section.js";
+import * as i18n from "./core/i18n.js";
 window.__luluBooted = true;   // js/boot.js: the module graph loaded (no reload needed)
 
 const view = {
@@ -83,10 +84,10 @@ const view = {
   tabbar: $("#tabbar"),
 };
 const TABS = ["compose", "history", "lounge", "tools", "settings"];
-const HIDE_FOR = [{ label: "5 分钟", ms: 5 * 60_000 }, { label: "30 分钟", ms: 30 * 60_000 }, { label: "1 小时", ms: 60 * 60_000 }];
+const HIDE_FOR = [{ label: i18n.tk("5 分钟"), ms: 5 * 60_000 }, { label: i18n.tk("30 分钟"), ms: 30 * 60_000 }, { label: i18n.tk("1 小时"), ms: 60 * 60_000 }];
 const VISIT_COOLDOWN_MS = 10_000;
 const PRESENCE_CHECK_MS = 1500;   // PairChannel.refreshPartnerPresence(timeout: 1.5)
-const hhmm = (ms) => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
+const hhmm = (ms) => clockTime(ms);
 let version = null;
 
 async function main() {
@@ -97,7 +98,7 @@ async function main() {
   watchVersion({
     onVersion: (v) => { version = v; setClientVersion(v); setAppVersion(v); },   // §38: the socket says web-<version>; §45: presence `app`
     onUpdate: () => {
-      setChildren(view.update, "网页版有更新 · ", h("button.link", { type: "button", onclick: () => location.reload() }, "刷新"));
+      setChildren(view.update, i18n.t("网页版有更新 · "), h("button.link", { type: "button", onclick: () => location.reload() }, i18n.t("刷新")));
       view.update.hidden = false;
     },
   });
@@ -119,7 +120,7 @@ async function main() {
   } catch (e) {
     console.error(e);
     view.boot.hidden = true;
-    setChildren(view.main, h("p.fatal", "素材没加载出来，请刷新试试。"));
+    setChildren(view.main, h("p.fatal", i18n.t("素材没加载出来，请刷新试试。")));
     view.main.hidden = false;
     return;
   }
@@ -142,12 +143,12 @@ async function main() {
 function showParked() {
   view.boot.hidden = true;
   document.body.classList.add("is-parked");
-  document.title = "噜噜 · 在桌宠小窗里";
+  document.title = i18n.t("噜噜 · 在桌宠小窗里");
   view.parked.hidden = false;
   const hint = $("#parked-hint");
   $("#parked-back").onclick = () => {
     askPetBack();
-    setTimeout(() => { hint.textContent = "小窗没有自己关上：直接关掉那个小窗就行。"; }, 2500);
+    setTimeout(() => { hint.textContent = i18n.t("小窗没有自己关上：直接关掉那个小窗就行。"); }, 2500);
   };
   whenPetGone(() => {
     // The popup closed while this tab is still here = the user brought the pet back. (Wait a moment: when Chrome
@@ -161,7 +162,7 @@ async function showSetup() {
   const seatsReader = DEV ? (await import("./ui/dev/fake-channel.js")).fakeReadSeats : undefined;
   // Two ways in: 和 TA 配对 (the pairing form, as before) or 一个人用 / 只加群 (js/ui/solo-setup.js), like the Mac's
   // welcome window offers 一个人 next to 情侣 / 朋友.
-  const pair = createSetup({ current: null, seatsReader, heading: "和 TA 配对", onSave: () => location.reload() });
+  const pair = createSetup({ current: null, seatsReader, heading: i18n.t("和 TA 配对"), onSave: () => location.reload() });
   const solo = createSoloSetup({ onSave: () => location.reload() });
   let path = new URLSearchParams(location.search).get("setup") === "solo" ? "solo" : "pair";
   const show = () => { pair.el.hidden = path !== "pair"; solo.el.hidden = path !== "solo"; };
@@ -170,11 +171,11 @@ async function showSetup() {
     radio.addEventListener("change", () => { path = value; show(); });
     return h("label.seat-option", radio, h("span.seat-text", h("b", title), h("div.muted.small", sub)));
   };
-  const pick = h("section.first-choice", { "aria-label": "怎么用" },
-    h("h2", "第一次用噜噜"),
-    choice("pair", "和 TA 配对", "两个人各有一只，能传话、串门、偷看"),
-    choice("solo", "一个人用 / 只加群（不用配对）", "桌面上住一只自己的宠物；有群邀请的话可以直接加入"));
-  const foot = h("div.setup-foot", h("span.muted.small", "不知道怎么选？"), helpButton("帮助 / 常见问题", "", "button.link"));
+  const pick = h("section.first-choice", { "aria-label": i18n.t("怎么用") },
+    h("h2", i18n.t("第一次用噜噜")),
+    choice("pair", i18n.t("和 TA 配对"), i18n.t("两个人各有一只，能传话、串门、偷看")),
+    choice("solo", i18n.t("一个人用 / 只加群（不用配对）"), i18n.t("桌面上住一只自己的宠物；有群邀请的话可以直接加入")));
+  const foot = h("div.setup-foot", h("span.muted.small", i18n.t("不知道怎么选？")), helpButton(i18n.t("帮助 / 常见问题"), "", "button.link"));
   setChildren(view.setup, pick, pair.el, solo.el, foot);
   show();
   document.body.classList.add("first-run");
@@ -399,7 +400,7 @@ async function run(config, booted) {
     onReply: reply,
     onDone: (msgs) => { for (const m of msgs.slice().sort((a, b) => a.ts - b.ts)) markRead(m); },
   });
-  const yieldNote = h("div.yield-note", { hidden: true }, "家里的 Mac 在线，TA 看到的是 Mac 上的状态");
+  const yieldNote = h("div.yield-note", { hidden: true }, i18n.t("家里的 Mac 在线，TA 看到的是 Mac 上的状态"));
   // v0.26 「没发出去 · 重发」: my messages that did not go out (never sent later by themselves) + the helper, once.
   const unsentSlot = createHelperSlot();
   const unsentIdsOf = (pair) => new Set((pair.channel?.unsent ?? []).map((m) => m.id));
@@ -489,7 +490,7 @@ async function run(config, booted) {
     config, me, groupSection: (rerender) => group.settingsSection(rerender),
     seatInfo: () => ({ character: myCharacter(), mode: modeOf(primary()), place: state.mine?.place }),
     outfitLabel: () => outfits.label(), openWardrobe: () => wardrobe(),
-    editConnection: () => openSheet({ icon: "🔗", title: "连接", body: createSetup({ current: config, heading: solo ? "和 TA 配对" : null, onSave: () => location.reload(), onClear: clearHere }).el }),
+    editConnection: () => openSheet({ icon: "🔗", title: i18n.t("连接"), body: createSetup({ current: config, heading: solo ? i18n.t("和 TA 配对") : null, onSave: () => location.reload(), onClear: clearHere }).el }),
     leaveRelay,
     // 2+ pairs: the primary goes through the runtime instead (relay delete first, then the next pair is promoted)
     deleteRelay: () => deleteOurRelayData({ rt: soloPair ? null : rt, config, deleteRelayData, leaveRelay, ...historyHooks }),
@@ -595,18 +596,18 @@ async function run(config, booted) {
     onEye: () => {
       const slot = eyedrops.showing();
       if (slot) eyedrops.markDone(slot);
-      else world.bubble({ header: "👁️💧 眼药水", line: eyedrops.settings().enabled ? `今天 ${eyedrops.progress().done}/${eyedrops.progress().total}` : "眼药水提醒没开", tag: "eye-peek", autoHide: 3000, sound: null });
+      else world.bubble({ header: i18n.t("👁️💧 眼药水"), line: eyedrops.settings().enabled ? i18n.t("今天 {done}/{total}", { done: eyedrops.progress().done, total: eyedrops.progress().total }) : i18n.t("眼药水提醒没开"), tag: "eye-peek", autoHide: 3000, sound: null });
     },
     onDoc: (doc) => { watchInput(doc); sound.unlock(doc); },
     onState: (open) => { document.body.classList.toggle("pip-open", open); renderStrip(); view.pinBtn.setAttribute("aria-pressed", String(open));
-      $("#desk-pip-title").textContent = open ? "收回置顶小窗" : "置顶小窗"; placeInsets(); },
+      $("#desk-pip-title").textContent = open ? i18n.t("收回置顶小窗") : i18n.t("置顶小窗"); placeInsets(); },
   });
   const pipAvailable = (pipSupported() && !isPhone()) || DEV === "pip";   // no 置顶小窗 on phones
   view.pinBtn.hidden = !pipAvailable;
   function togglePip() {
     if (pip.isOpen()) pip.close();
     else if (DEV === "pip") pip.openSim($("#pip-sim-host"));
-    else pip.open().catch((e) => { console.warn(e); toast("小窗没打开：要在 Chrome 116 以上点按钮打开"); });
+    else pip.open().catch((e) => { console.warn(e); toast(i18n.t("小窗没打开：要在 Chrome 116 以上点按钮打开")); });
   }
   view.pinBtn.onclick = togglePip;
 
@@ -619,21 +620,21 @@ async function run(config, booted) {
     const again = () => store.get("petPopup", false) === true;   // Chrome was quit with the pet out
     const renderDesk = () => {
       $("#desk-again").hidden = !again();
-      $("#popup-title").textContent = again() ? "再打开桌宠小窗" : "打开桌宠小窗";
+      $("#popup-title").textContent = again() ? i18n.t("再打开桌宠小窗") : i18n.t("打开桌宠小窗");
       $("#desk-pip").hidden = !pipAvailable;
       // Installing is the best pet (桌宠模式 in its own window); a suggestion, dismissable like any 待设置 item.
       const dismissed = (store.get("setupTodoDismissed", []) || []).includes("install");
       $("#desk-install").hidden = dismissed;
-      $("#install-btn").textContent = canInstall() ? "安装" : "怎么装？";
+      $("#install-btn").textContent = canInstall() ? i18n.t("安装") : i18n.t("怎么装？");
     };
     $("#install-btn").onclick = async () => {
-      if (!(await promptInstall())) openSheet({ icon: "🍊", title: "装成桌宠 App", subtitle: "装好后噜噜就有自己的小窗口",
-        body: [h("p", installHow()), h("p.muted.small", "不想装也没关系：「打开桌宠小窗」差不多，只是窗口上面多一条细细的地址栏。")] });
+      if (!(await promptInstall())) openSheet({ icon: "🍊", title: i18n.t("装成桌宠 App"), subtitle: i18n.t("装好后噜噜就有自己的小窗口"),
+        body: [h("p", installHow()), h("p.muted.small", i18n.t("不想装也没关系：「打开桌宠小窗」差不多，只是窗口上面多一条细细的地址栏。"))] });
       renderDesk();
     };
     onInstallable(() => renderDesk());
     $("#popup-btn").onclick = () => {
-      if (!openPetPopup({ scale: prefs.get().petScale })) toast("Chrome 拦住了小窗：点地址栏右边的图标 →「始终允许」，再点一次", 6000);
+      if (!openPetPopup({ scale: prefs.get().petScale })) toast(i18n.t("Chrome 拦住了小窗：点地址栏右边的图标 →「始终允许」，再点一次"), 6000);
     };
     $("#desk-pip").onclick = togglePip;
     $("#desk-nope").onclick = () => { store.set("petPopup", false); renderDesk(); };
@@ -701,7 +702,7 @@ async function run(config, booted) {
       const trip = world.goDeliver(msg, verdict);
       trip.catch(() => {});
       if (msg.trip == null) {
-        if (!visible) toast(V.OFFLINE_LINE, 3000);
+        if (!visible) toast(i18n.t(V.OFFLINE_LINE), 3000);
         return;
       }
     }
@@ -711,17 +712,17 @@ async function run(config, booted) {
       feedWidget(sent, pair);
     } catch (e) {
       console.error(e);
-      toast("没发出去，等会儿再试试");
+      toast(i18n.t("没发出去，等会儿再试试"));
       return;
     }
-    if (direct) { toast("发出去啦 ✓", 2000); return; }
+    if (direct) { toast(i18n.t("发出去啦 ✓"), 2000); return; }
     if (visible) return;
     // No pet on screen to run: a line instead.
-    if (!everSeen(st)) toast(V.sendsWhenOffline(msg.kind) ? V.NOT_PAIRED_QUEUED_LINE : V.NOT_PAIRED_LINE, 3000);
+    if (!everSeen(st)) toast(i18n.t(V.sendsWhenOffline(msg.kind) ? V.NOT_PAIRED_QUEUED_LINE : V.NOT_PAIRED_LINE), 3000);
     else if (pd) toast(v2.dnd.bounceLine(pd), 3000);
-    else if (pf) toast(V.FOCUS_BOUNCE_LINE, 3000);
-    else if (!st.online) toast(V.OFFLINE_QUEUED_LINE, 3000);
-    else toast(partial.kind === "poke" ? "❤️ 送出去啦" : "发出去啦 ✓", 2000);
+    else if (pf) toast(i18n.t(V.FOCUS_BOUNCE_LINE), 3000);
+    else if (!st.online) toast(i18n.t(V.OFFLINE_QUEUED_LINE), 3000);
+    else toast(partial.kind === "poke" ? i18n.t("❤️ 送出去啦") : i18n.t("发出去啦 ✓"), 2000);
   }
 
   // ---- 叫 TA 升级 (ui/upgrade-nudge.js): per pair, once per TA version, beside the pet ----
@@ -735,8 +736,8 @@ async function run(config, booted) {
   });
   const upgrade = createUpgradeNudge({
     mine: () => version,
-    show: ({ pair, line, button = PING_BUTTON, onShown }) => world.bubble({ header: pair.name(), line, tag: "upgrade-" + pair.id, sound: null, onShown,
-      buttons: [{ title: button, primary: true }, { title: "知道啦" }] }),
+    show: ({ pair, line, button = i18n.t(PING_BUTTON), onShown }) => world.bubble({ header: pair.name(), line, tag: "upgrade-" + pair.id, sound: null, onShown,
+      buttons: [{ title: button, primary: true }, { title: i18n.t("知道啦") }] }),
     send: (partial, pair) => send(partial, pair),
     quiet: () => !worldVisible() || dnd.isOn() || pomodoro.focusing(),
     toast, cutoff: cutoff.source,
@@ -794,7 +795,7 @@ async function run(config, booted) {
     if (kind === "heart") return sendExplicit({ kind: "poke" });
     if (kind === "water" || kind === "stand") return sendExplicit({ kind: "remind", remind: kind });
     if (kind === "visit") {
-      if (Date.now() - state.lastVisit < VISIT_COOLDOWN_MS) return toast("刚去过啦，歇一会儿再去");
+      if (Date.now() - state.lastVisit < VISIT_COOLDOWN_MS) return toast(i18n.t("刚去过啦，歇一会儿再去"));
       if (await sendExplicit({ kind: "visit" })) state.lastVisit = Date.now();   // the cooldown starts once a pair was chosen
       return;
     }
@@ -812,10 +813,10 @@ async function run(config, booted) {
   window.__luluSetPair = (id) => rt.setCurrent(id);
   /** 偷看: one fresh GET of TA's presence, then a 9 s cloud (the world says 「还看不到 TA」 / 「TA 正在你这儿呢」 itself). */
   async function peek() {
-    if (worldVisible()) toast(v2.think.PEEK_CHECKING_TOAST, 1500);   // the press is acknowledged at once (the read can take a moment)
+    if (worldVisible()) toast(i18n.t(v2.think.PEEK_CHECKING_TOAST), 1500);   // the press is acknowledged at once (the read can take a moment)
     let p = state.partner;
     try { p = (await chan().peekPartner?.()) ?? p; } catch { /* use what we have */ }
-    if (!worldVisible()) return toast(everSeen() ? "把宠物放出来才能偷看哦" : v2.think.PEEK_NEVER_SEEN_TOAST);
+    if (!worldVisible()) return toast(everSeen() ? i18n.t("把宠物放出来才能偷看哦") : i18n.t(v2.think.PEEK_NEVER_SEEN_TOAST));
     world.peek(partnerScene(p, "peek"));
   }
 
@@ -842,7 +843,7 @@ async function run(config, booted) {
    * nothing, and I am told. Words and a sticker are two messages, words first. */
   function quickReply(msg, r) {
     const pair = pairOf(msg);
-    if (!pair) { toast(PAIR_GONE); return; }
+    if (!pair) { toast(i18n.t(PAIR_GONE)); return; }
     const label = msg.kind === "sticker" ? stickerById(msg.stickerId)?.label : null;
     for (const part of replyParts(r, msg.id, replyPreview(msg, label))) send(part, pair);
   }
@@ -850,7 +851,7 @@ async function run(config, booted) {
   let replyPick = null;   // the open one, so the bubble's Esc / 发送 closes it
   async function askAbout(msg, open, title, extra = {}) {
     const pair = pairOf(msg);
-    if (!pair) { toast(PAIR_GONE); return null; }
+    if (!pair) { toast(i18n.t(PAIR_GONE)); return null; }
     const mine = modeOf(pair), theirs = lookOf(pair).mode;
     const name = msg.via?.name || taName();
     const unhost = petMode?.hostSheet();   // 桌宠模式: in the panel window, never over the pet
@@ -862,9 +863,9 @@ async function run(config, booted) {
     } finally { unhost?.(); }
   }
   /** 「表情」 in the reply row → {id, label} or null. */
-  const pickReplySticker = (msg) => askAbout(msg, pickSticker, (name) => `回${name}一个表情`);
+  const pickReplySticker = (msg) => askAbout(msg, pickSticker, (name) => i18n.t("回{name}一个表情", { name }));
   /** 「回复」 where the bubble has no keyboard → {text, sticker} or null. */
-  const askReply = (msg, draft, onDraft) => askAbout(msg, replySheet, (name) => `回复${name}`,
+  const askReply = (msg, draft, onDraft) => askAbout(msg, replySheet, (name) => i18n.t("回复{name}", { name }),
     { draft, onDraft, quote: replyPreview(msg, msg.kind === "sticker" ? stickerById(msg.stickerId)?.label : null) });
 
   /** TA's reminder answered: to the pair it came from (msg.via), whichever pair is current now. */
@@ -883,7 +884,7 @@ async function run(config, booted) {
       record(pair, [sent]);
     } catch (e) {
       console.error(e);
-      toast("没发出去，等会儿再试试");
+      toast(i18n.t("没发出去，等会儿再试试"));
       return;
     }
     pair.st.pendingReminds.delete(key);
@@ -925,9 +926,9 @@ async function run(config, booted) {
   // ---- my reminders / pomodoro bubbles ----
   function showOwnReminder(kind, { partnerAck } = {}) {
     const copy = reminders.copy(kind);
-    const header = kind === "water" ? "💧 喝水" : "🧍 站立";
+    const header = kind === "water" ? i18n.t("💧 喝水") : i18n.t("🧍 站立");
     const from = partnerAck ? pairOfRemind(partnerAck) : null;   // null: that pair was removed → my own plain reminder
-    const line = from ? `${from.name()}刚才叫你${kind === "water" ? "喝水" : "起来动动"}，现在去吧～` : copy.title;
+    const line = from ? (kind === "water" ? i18n.t("{name}刚才叫你喝水，现在去吧～", { name: from.name() }) : i18n.t("{name}刚才叫你起来动动，现在去吧～", { name: from.name() })) : copy.title;
     const done = () => {
       const ack = reminders.done(kind);
       notify.closeFor("own-" + kind);
@@ -939,33 +940,33 @@ async function run(config, booted) {
     world.bubble({ header, line, tag: "own-" + kind, replace: true, urgent: true, sound: "remind",
       buttons: [{ title: copy.comply + " ✓", primary: true }, { title: copy.snooze }] })
       .then((i) => { if (i === 0) done(); else if (i === 1) later(); });
-    notify.notify("own-remind", { title: line, body: `「${copy.snooze}」10 分钟后再提醒`, remind: kind, comply: copy.comply });
+    notify.notify("own-remind", { title: line, body: i18n.t("「{button}」10 分钟后再提醒", { button: copy.snooze }), remind: kind, comply: copy.comply });
     ownHandlers[kind] = { done, later };
   }
   const ownHandlers = {};
 
   function showCustomReminder(rem, occ) {
     if (!world) return;
-    world.bubble({ header: "⏰ 自定义提醒", line: rem.title, tag: "custom-" + rem.id, replace: true, urgent: true, sound: "remind",
-      buttons: [{ title: "完成了", primary: true }, { title: "等会儿" }] })
+    world.bubble({ header: i18n.t("⏰ 自定义提醒"), line: rem.title, tag: "custom-" + rem.id, replace: true, urgent: true, sound: "remind",
+      buttons: [{ title: i18n.t("完成了"), primary: true }, { title: i18n.t("等会儿") }] })
       .then((i) => { if (i === 0) custom.done(rem.id); else if (i === 1) custom.snooze(rem.id); });
-    notify.notify("own-remind", { title: `⏰ ${rem.title}`, body: "「等会儿」10 分钟后再提醒", remind: "custom:" + rem.id, comply: "完成了", slot: String(occ) });
+    notify.notify("own-remind", { title: `⏰ ${rem.title}`, body: i18n.t("「等会儿」10 分钟后再提醒"), remind: "custom:" + rem.id, comply: i18n.t("完成了"), slot: String(occ) });
     refreshUi();
   }
 
   function pomodoroEvent(e) {
     if (!world) return;
     if (e.type === "focusDone") {
-      const text = e.breakMinutes >= 1 ? `专注完成！休息 ${e.breakMinutes} 分钟吧` : "专注完成！休息一下吧";
+      const text = e.breakMinutes >= 1 ? i18n.t("专注完成！休息 {n} 分钟吧", { n: e.breakMinutes }) : i18n.t("专注完成！休息一下吧");
       world.playTool("breakTime");
-      world.bubble({ header: "🍅 番茄钟", line: text, tag: "pomodoro", replace: true, urgent: true, autoHide: 8000, sound: "pomodoro" });
-      notify.notify("pomodoro", { title: "🍅 番茄钟", body: text });
+      world.bubble({ header: i18n.t("🍅 番茄钟"), line: text, tag: "pomodoro", replace: true, urgent: true, autoHide: 8000, sound: "pomodoro" });
+      notify.notify("pomodoro", { title: i18n.t("🍅 番茄钟"), body: text });
     } else {
       world.playTool("breakTime");
-      world.bubble({ header: "🍅 番茄钟", line: "休息好啦，开始下一个番茄？", tag: "pomodoro", replace: true, urgent: true, sound: "pomodoro",
-        buttons: [{ title: "开始", primary: true }, { title: "先不了" }] })
+      world.bubble({ header: i18n.t("🍅 番茄钟"), line: i18n.t("休息好啦，开始下一个番茄？"), tag: "pomodoro", replace: true, urgent: true, sound: "pomodoro",
+        buttons: [{ title: i18n.t("开始"), primary: true }, { title: i18n.t("先不了") }] })
         .then((i) => { if (i === 0) pomodoro.start(); });
-      notify.notify("pomodoro", { title: "🍅 番茄钟", body: "休息好啦，开始下一个番茄？" });
+      notify.notify("pomodoro", { title: i18n.t("🍅 番茄钟"), body: i18n.t("休息好啦，开始下一个番茄？") });
     }
   }
 
@@ -991,9 +992,9 @@ async function run(config, booted) {
     const hidden = !!state.hiddenUntil;
     view.worldFrame.classList.toggle("folded", hidden || pip.isOpen());
     if (hidden) {
-      setChildren(view.strip, h("span", `${nameOf(myCharacter())}藏起来了 · ${hhmm(state.hiddenUntil)} 自动出来`), h("button.link", { type: "button", onclick: unhide }, "现在出来"));
+      setChildren(view.strip, h("span", i18n.t("{name}藏起来了 · {time} 自动出来", { name: nameOf(myCharacter()), time: hhmm(state.hiddenUntil) })), h("button.link", { type: "button", onclick: unhide }, i18n.t("现在出来")));
     } else if (pip.isOpen()) {
-      setChildren(view.strip, h("span", `${nameOf(myCharacter())}在置顶小窗里`), h("button.link", { type: "button", onclick: () => pip.close() }, "收回来"));
+      setChildren(view.strip, h("span", i18n.t("{name}在置顶小窗里", { name: nameOf(myCharacter()) })), h("button.link", { type: "button", onclick: () => pip.close() }, i18n.t("收回来")));
     }
     view.strip.hidden = !hidden && !pip.isOpen();
   }
@@ -1052,7 +1053,7 @@ async function run(config, booted) {
   function renderTitle() { if (!started) return;
     const n = rt.totalUnread();
     const eye = eyedrops.titleBit();
-    document.title = `${n ? `(${n}) ` : ""}噜噜${eye ? " · " + eye : ""}`;
+    document.title = `${n ? `(${n}) ` : ""}${i18n.t("噜噜")}${eye ? " · " + eye : ""}`;
     notify.setBadge(n);
     pip.refresh();
   }
@@ -1068,7 +1069,7 @@ async function run(config, booted) {
     if (!can.partnerLine) { view.ta.textContent = ""; return; }   // 一个人用: no TA
     const now = Date.now();
     // Before the first presence read, "还没上线过" would be a false alarm.
-    const b = state.partnerKnown ? partnerBadge(state.partner, state.online, now, state.link) : { dot: "⏳", text: "看看 TA 在不在…" };
+    const b = state.partnerKnown ? partnerBadge(state.partner, state.online, now, state.link) : { dot: "⏳", text: i18n.t("看看 TA 在不在…") };
     view.ta.textContent = `${taName()} · ${b.dot} ${b.text}`;
     // for code that needs the state, not the words (windows/renderer/desktop-early.js)
     view.ta.dataset.presence = state.partnerKnown ? partnerPresence(state.partner, state.online, state.link) : "";
@@ -1088,12 +1089,12 @@ async function run(config, booted) {
   function feedWidget(msg = null, pair = cur()) {
     if (typeof desktopBridge?.widgetSnapshot !== "function") return;
     if (msg && !(msg.from === pair.config.seat && decodeReply(msg))) {   // my 「喝了 / 等会儿」 answers are not news on a widget
-      const line = msg.kind === "sticker" ? `［表情］${stickerById(msg.stickerId)?.label ?? ""}` : describe(msg).line;
+      const line = msg.kind === "sticker" ? i18n.t("［表情］{label}", { label: i18n.t(stickerById(msg.stickerId)?.label ?? "") }) : describe(msg).line;
       pair.st.lastLine = { mine: msg.from === pair.config.seat, line, at: msg.ts || Date.now() };
     }
     clearTimeout(feedTimer);
     feedTimer = setTimeout(() => {
-      const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: "看看 TA 在不在…" };
+      const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: i18n.t("看看 TA 在不在…") };
       try {
         desktopBridge.widgetSnapshot(widgetSnapshot({ solo, me: { character: myCharacter(), outfit: outfits.current() }, ta: partnerLook(),
           taName: taName(), badge: b, online: state.online, place: state.partner?.place,
@@ -1106,72 +1107,72 @@ async function run(config, booted) {
   function orangeMenu({ anchor, x, y, doc } = {}) {
     const items = () => {
       const s = reminders.settings();
-      const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: "看看 TA 在不在…" };
+      const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: i18n.t("看看 TA 在不在…") };
       const ps = pomodoro.state();
       const p = prefs.get();
       const dndOn = dnd.isOn();
-      const yieldHint = outfits.yielding() ? "家里的 Mac 在线，造型跟着 Mac" : null;
+      const yieldHint = outfits.yielding() ? i18n.t("家里的 Mac 在线，造型跟着 Mac") : null;
       return [
-        can.partnerLine ? { note: `${taName()}：${b.dot} ${b.text}` } : null,
-        rt.count() >= 2 ? { label: "和谁玩", submenu: rt.list().map((p) => ({
-          label: `${p.name()}${p.st.online ? " ●" : ""}${p.st.unread.size ? `（${p.st.unread.size}）` : ""}`,
+        can.partnerLine ? { note: `${taName()}${i18n.getLang() === "en" ? ": " : "："}${b.dot} ${b.text}` } : null,
+        rt.count() >= 2 ? { label: i18n.t("和谁玩"), submenu: rt.list().map((p) => ({
+          label: `${p.name()}${p.st.online ? " ●" : ""}${p.st.unread.size ? (i18n.getLang() === "en" ? ` (${p.st.unread.size})` : `（${p.st.unread.size}）`) : ""}`,
           checked: p === cur(), radio: true, onClick: () => rt.setCurrent(p.id).catch(console.error) }))
-          .concat({ separator: true }, { label: "添加配对…", disabled: rt.count() >= 5, onClick: () => showPanel("settings") }) } : null,
+          .concat({ separator: true }, { label: i18n.t("添加配对…"), disabled: rt.count() >= 5, onClick: () => showPanel("settings") }) } : null,
         dndOn ? { note: dnd.statusLine() } : null,
         pomodoro.state().phase !== "idle" ? { note: `🍅 ${pomodoro.stateLine()}` } : null,
         can.partnerLine || dndOn || pomodoro.state().phase !== "idle" ? { separator: true } : null,
-        can.compose ? { label: "传话…", onClick: () => showPanel("compose", { compact: true }) } : null,
-        petMode ? { label: "打开面板…", onClick: () => showPanel(tab) } : null,
-        can.visit ? { label: "去找TA 🏃", act: "visit", onClick: () => act("visit"),
+        can.compose ? { label: i18n.t("传话…"), onClick: () => showPanel("compose", { compact: true }) } : null,
+        petMode ? { label: i18n.t("打开面板…"), onClick: () => showPanel(tab) } : null,
+        can.visit ? { label: i18n.t("去找TA 🏃"), act: "visit", onClick: () => act("visit"),
           disabled: rt.count() >= 2 ? !rt.list().some((p) => p.st.online) : !state.online } : null,
-        can.peek ? { label: "偷看 TA 👀", act: "peek", onClick: () => act("peek") } : null,
+        can.peek ? { label: i18n.t("偷看 TA 👀"), act: "peek", onClick: () => act("peek") } : null,
         can.compose || petMode ? { separator: true } : null,
-        { label: dndOn ? "勿扰模式（开）" : "勿扰模式", submenu: [
+        { label: dndOn ? i18n.t("勿扰模式（开）") : i18n.t("勿扰模式"), submenu: [
           dndOn ? { label: dnd.offTitle(), onClick: () => dnd.turnOff() } : null,
-          { header: "心情" },
+          { header: i18n.t("心情") },
           ...dnd.moods.map((m) => ({ label: m.title, checked: dnd.mood() === m.id, radio: true, keepOpen: true, onClick: () => dnd.setMood(m.id) })),
-          { header: "开启" },
+          { header: i18n.t("开启") },
           ...dnd.durations.map((d) => ({ label: d.title, onClick: () => dnd.turnOn(d.id) })),
         ] },
-        { label: ps.phase === "idle" ? "番茄钟" : `番茄钟（${ps.phase === "focus" ? "专注中" : "休息中"}）`, submenu: [
+        { label: ps.phase === "idle" ? i18n.t("番茄钟") : ps.phase === "focus" ? i18n.t("番茄钟（专注中）") : i18n.t("番茄钟（休息中）"), submenu: [
           { note: pomodoro.stateLine() },
-          { label: ps.phase === "focus" ? "重新开始专注" : "开始专注", onClick: () => pomodoro.start() },
-          ps.phase !== "idle" ? { label: pomodoro.isPaused() ? "继续" : "暂停", onClick: () => pomodoro.pauseResume() } : null,
-          ps.phase === "shortBreak" || ps.phase === "longBreak" ? { label: "跳过休息", onClick: () => pomodoro.skipBreak() } : null,
-          ps.phase !== "idle" ? { label: "结束", onClick: () => pomodoro.stop() } : null,
+          { label: ps.phase === "focus" ? i18n.t("重新开始专注") : i18n.t("开始专注"), onClick: () => pomodoro.start() },
+          ps.phase !== "idle" ? { label: pomodoro.isPaused() ? i18n.t("继续") : i18n.t("暂停"), onClick: () => pomodoro.pauseResume() } : null,
+          ps.phase === "shortBreak" || ps.phase === "longBreak" ? { label: i18n.t("跳过休息"), onClick: () => pomodoro.skipBreak() } : null,
+          ps.phase !== "idle" ? { label: i18n.t("结束"), onClick: () => pomodoro.stop() } : null,
         ] },
-        { label: "提醒", submenu: [
-          { label: "喝水提醒 💧", checked: s.waterEnabled, keepOpen: true, onClick: () => reminders.update({ ...s, waterEnabled: !s.waterEnabled }) },
-          { label: "站立提醒 🧍", checked: s.standEnabled, keepOpen: true, onClick: () => reminders.update({ ...s, standEnabled: !s.standEnabled }) },
-          { label: eyedrops.settings().enabled ? `眼药水 ${eyedrops.titleBit()}` : "眼药水 👁️", checked: eyedrops.settings().enabled, onClick: () => showPanel("tools") },
-          { note: `今天喝了 ${reminders.cups()} 杯` },
+        { label: i18n.t("提醒"), submenu: [
+          { label: i18n.t("喝水提醒 💧"), checked: s.waterEnabled, keepOpen: true, onClick: () => reminders.update({ ...s, waterEnabled: !s.waterEnabled }) },
+          { label: i18n.t("站立提醒 🧍"), checked: s.standEnabled, keepOpen: true, onClick: () => reminders.update({ ...s, standEnabled: !s.standEnabled }) },
+          { label: eyedrops.settings().enabled ? i18n.t("眼药水 {progress}", { progress: eyedrops.titleBit() }) : i18n.t("眼药水 👁️"), checked: eyedrops.settings().enabled, onClick: () => showPanel("tools") },
+          { note: i18n.t("今天喝了 {n} 杯", { n: reminders.cups() }) },
         ] },
         { separator: true },
-        { label: "造型衣橱 👗…", hint: outfits.label(), onClick: () => wardrobe() },
-        { label: "换个造型", disabled: outfits.yielding(), title: yieldHint, onClick: () => outfits.change() },
-        { label: "换回上一个", disabled: !outfits.canGoBack(), onClick: () => outfits.back() },
-        { label: "选择造型", disabled: outfits.yielding(), submenu: v2.outfits.outfitMenu(outfits.list(), outfits.current(), (id) => outfits.choose(id)) },
-        { label: "固定这套造型", checked: outfits.isPinned(), disabled: outfits.yielding(), onClick: () => outfits.togglePin() },
+        { label: i18n.t("造型衣橱 👗…"), hint: outfits.label(), onClick: () => wardrobe() },
+        { label: i18n.t("换个造型"), disabled: outfits.yielding(), title: yieldHint, onClick: () => outfits.change() },
+        { label: i18n.t("换回上一个"), disabled: !outfits.canGoBack(), onClick: () => outfits.back() },
+        { label: i18n.t("选择造型"), disabled: outfits.yielding(), submenu: v2.outfits.outfitMenu(outfits.list(), outfits.current(), (id) => outfits.choose(id)) },
+        { label: i18n.t("固定这套造型"), checked: outfits.isPinned(), disabled: outfits.yielding(), onClick: () => outfits.togglePin() },
         yieldHint ? { note: yieldHint } : null,
         { separator: true },
-        { label: "大小", submenu: SIZES.map((z) => ({ label: z.label, checked: Math.abs(p.petScale - z.value) < 0.01, radio: true, keepOpen: true, onClick: () => { prefs.set({ petScale: z.value }); applyPrefs(); } })) },
-        { label: "声音", hint: p.sound.on ? "开" : "关", submenu: [
-          { label: "开", checked: p.sound.on, radio: true, keepOpen: true, onClick: () => { prefs.set({ sound: { on: true } }); applyPrefs(); settings.render(); } },
-          { label: "关", checked: !p.sound.on, radio: true, keepOpen: true, onClick: () => { prefs.set({ sound: { on: false } }); applyPrefs(); settings.render(); } },
-          { header: "音量" },
-          ...VOLUMES.map((v) => ({ label: v.label, checked: p.sound.volume === v.value, radio: true, keepOpen: true, onClick: () => { prefs.set({ sound: { volume: v.value } }); applyPrefs({ preview: true }); } })),
-          { label: "背景音乐", checked: p.sound.bgm, keepOpen: true, onClick: () => { prefs.set({ sound: { bgm: !p.sound.bgm } }); applyPrefs(); } },
+        { label: i18n.t("大小"), submenu: SIZES.map((z) => ({ label: i18n.t(z.label), checked: Math.abs(p.petScale - z.value) < 0.01, radio: true, keepOpen: true, onClick: () => { prefs.set({ petScale: z.value }); applyPrefs(); } })) },
+        { label: i18n.t("声音"), hint: p.sound.on ? i18n.t("开") : i18n.t("关"), submenu: [
+          { label: i18n.t("开"), checked: p.sound.on, radio: true, keepOpen: true, onClick: () => { prefs.set({ sound: { on: true } }); applyPrefs(); settings.render(); } },
+          { label: i18n.t("关"), checked: !p.sound.on, radio: true, keepOpen: true, onClick: () => { prefs.set({ sound: { on: false } }); applyPrefs(); settings.render(); } },
+          { header: i18n.t("音量") },
+          ...VOLUMES.map((v) => ({ label: i18n.t(v.key), checked: p.sound.volume === v.value, radio: true, keepOpen: true, onClick: () => { prefs.set({ sound: { volume: v.value } }); applyPrefs({ preview: true }); } })),
+          { label: i18n.t("背景音乐"), checked: p.sound.bgm, keepOpen: true, onClick: () => { prefs.set({ sound: { bgm: !p.sound.bgm } }); applyPrefs(); } },
         ] },
-        state.hiddenUntil ? { label: `显示${nameOf(myCharacter())}（${hhmm(state.hiddenUntil)} 自动出现）`, onClick: unhide }
-          : { label: "隐藏", submenu: HIDE_FOR.map((x) => ({ label: x.label, onClick: () => hideFor(x.ms) })) },
-        pipAvailable ? { label: pip.isOpen() ? "收回置顶小窗" : "置顶小窗 📌", webOnly: true, onClick: togglePip } : null,
-        canPopup ? { label: "打开桌宠小窗 🪟", webOnly: true, onClick: () => $("#popup-btn").click() } : null,
-        isPetPopup() ? { label: "收回到网页", webOnly: true, onClick: backToTab } : null,
+        state.hiddenUntil ? { label: i18n.t("显示{name}（{time} 自动出现）", { name: nameOf(myCharacter()), time: hhmm(state.hiddenUntil) }), onClick: unhide }
+          : { label: i18n.t("隐藏"), submenu: HIDE_FOR.map((x) => ({ label: i18n.t(x.label), onClick: () => hideFor(x.ms) })) },
+        pipAvailable ? { label: pip.isOpen() ? i18n.t("收回置顶小窗") : i18n.t("置顶小窗 📌"), webOnly: true, onClick: togglePip } : null,
+        canPopup ? { label: i18n.t("打开桌宠小窗 🪟"), webOnly: true, onClick: () => $("#popup-btn").click() } : null,
+        isPetPopup() ? { label: i18n.t("收回到网页"), webOnly: true, onClick: backToTab } : null,
         { separator: true },
-        { label: "设置…", onClick: () => showPanel("settings") },
-        !isPhone() && can.minimal ? { label: "极简模式（适合上班）", onClick: () => switchMode(true) } : null,
-        { label: todoCount ? `待设置（${todoCount}）` : "待设置", onClick: () => { if (petMode) showPanel("settings"); openTodos(todoCtx, setTodoCount); } },
-        { label: "更新日志…", onClick: () => { if (petMode) showPanel("settings"); openChangelog(version); } },
+        { label: i18n.t("设置…"), onClick: () => showPanel("settings") },
+        !isPhone() && can.minimal ? { label: i18n.t("极简模式（适合上班）"), onClick: () => switchMode(true) } : null,
+        { label: todoCount ? i18n.t("待设置（{n}）", { n: todoCount }) : i18n.t("待设置"), onClick: () => { if (petMode) showPanel("settings"); openTodos(todoCtx, setTodoCount); } },
+        { label: i18n.t("更新日志…"), onClick: () => { if (petMode) showPanel("settings"); openChangelog(version); } },
       ];
     };
     const m = openMenu(items, { anchor, x, y, doc: doc || pip.doc() || document });
@@ -1191,7 +1192,7 @@ async function run(config, booted) {
   function renderConn() {
     const c = cur().st.conn ?? { state: "connecting" };   // a pair just added / switched to: no event yet
     if (c.error) {
-      setChildren(view.conn, connChildren({ text: c.error, short: "⚠️ 未连接" }, h));
+      setChildren(view.conn, connChildren({ text: c.error, short: i18n.t("⚠️ 未连接") }, h));
       view.conn.title = c.error;
       view.conn.dataset.tone = "bad";
       return;
@@ -1288,7 +1289,7 @@ async function run(config, booted) {
     unsentSlot.note(msg.id, trouble ?? null, !!pair.channel.isHosted);
     if (pair !== cur()) {
       if (pair === viewed) history.refresh();
-      return toast(`没发出去（${pair.name()}）`);
+      return toast(i18n.t("没发出去（{name}）", { name: pair.name() }));
     }
     renderUnsent();
   });
@@ -1369,7 +1370,7 @@ async function run(config, booted) {
     renderTitle();
     pairsChanged();
     refreshPickers();
-    toast(`现在和${pair.name()}玩`);
+    toast(i18n.t("现在和{name}玩", { name: pair.name() }));
   });
 
   /** The sender pair's name; the notification keeps its pair id, so its buttons answer that pair. */
@@ -1380,11 +1381,11 @@ async function run(config, booted) {
     const d = describe(msg);
     const key = msgKey(msg);
     if (decodeReply(msg)) return notify.notify("message", { title: name, body: d.line, key, pair });
-    if (d.remind) return notify.notify("partner-remind", { title: `${name}说：`, body: d.line, key, remind: d.remind, pair });
+    if (d.remind) return notify.notify("partner-remind", { title: i18n.t("{name}说：", { name }), body: d.line, key, remind: d.remind, pair });
     let body = d.line;
-    if (msg.kind === "sticker") body = `［表情］${stickerById(msg.stickerId)?.label ?? ""}`;
+    if (msg.kind === "sticker") body = i18n.t("［表情］{label}", { label: i18n.t(stickerById(msg.stickerId)?.label ?? "") });
     if (body.length > 80) body = body.slice(0, 79) + "…";
-    notify.notify("message", { title: msg.kind === "text" ? `${name}说：` : name, body, key, pair });
+    notify.notify("message", { title: msg.kind === "text" ? i18n.t("{name}说：", { name }) : name, body, key, pair });
   }
 
   // ---- notification buttons ----
@@ -1449,7 +1450,7 @@ async function run(config, booted) {
   window.addEventListener("focus", readViewed);   // 记录 already showing a pair when the window comes to the front
   const startFailed = (pair, e) => {
     console.error(e);
-    pair.st.conn = { error: "未连接：" + (e?.message || "出错了") };
+    pair.st.conn = { error: i18n.t("未连接：{reason}", { reason: e?.message || i18n.t("出错了") }) };
     if (pair === cur()) renderConn();
   };
   // the primary; every other pair once this tab owns the primary (a tab showing 「在别的标签页打开」 runs none of them)
@@ -1470,8 +1471,8 @@ async function run(config, booted) {
   whatsNew(version, (seen) => {
     if (!petMode) return openChangelog(version, seen);
     // 桌宠模式: no room for a sheet here, and a new window needs a click — the pet says it instead
-    world.bubble({ header: "🆕 网页版更新了", line: "看看这次改了什么？", tag: "whats-new", sound: null,
-      buttons: [{ title: "看看", primary: true }, { title: "知道了" }] })
+    world.bubble({ header: i18n.t("🆕 网页版更新了"), line: i18n.t("看看这次改了什么？"), tag: "whats-new", sound: null,
+      buttons: [{ title: i18n.t("看看"), primary: true }, { title: i18n.t("知道了") }] })
       .then((i) => { if (i === 0) { showPanel("settings"); openChangelog(version, seen); } });
   });
   const looks = () => [{ character: myCharacter(), outfit: outfits.current() }, ...(solo ? [] : rt.list().map(lookOf))];   // every partner's

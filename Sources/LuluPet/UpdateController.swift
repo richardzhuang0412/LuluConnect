@@ -76,7 +76,7 @@ final class UpdateController {
     /// `report` (the 更新日志 window's button) gets the one-line result; then the pet does not repeat the plain messages.
     /// `thenUpdate`: a found update goes straight to the confirm step (「一键更新」 on the partner-upgrade bubble).
     func check(manual: Bool, thenUpdate: Bool = false, report: ((String) -> Void)? = nil) {
-        guard !checking, !updating else { report?("正在更新…"); return }
+        guard !checking, !updating else { report?(L("正在更新…")); return }
         if thenUpdate, let r = available { begin(r); return }
         checking = true
         env.needsArm()
@@ -131,9 +131,9 @@ final class UpdateController {
         carded.insert(v)
         NSLog("[lulu] update: card for v%@", v)
         env.bubble.enqueueAtHome(BubbleItem(
-            header: "🆕 新版本", content: .text(UpdateCopy.cardText(v)), message: nil,
-            buttons: [BubbleButton(title: "更新", action: { [weak self] in self?.begin(r) }),
-                      BubbleButton(title: "以后再说", action: { [weak self] in
+            header: L("🆕 新版本"), content: .text(UpdateCopy.cardText(v)), message: nil,
+            buttons: [BubbleButton(title: L("更新"), action: { [weak self] in self?.begin(r) }),
+                      BubbleButton(title: L("以后再说"), action: { [weak self] in
                           self?.env.store.updateSkipped = v
                           NSLog("[lulu] update: v%@ skipped", v)
                       })]))
@@ -148,7 +148,7 @@ final class UpdateController {
             let alert = NSAlert()
             alert.messageText = title ?? text
             if title != nil { alert.informativeText = text }
-            alert.addButton(withTitle: "好")
+            alert.addButton(withTitle: L("好"))
             if let actionTitle { alert.addButton(withTitle: actionTitle) }
             NSApp.activate()
             if alert.runModal() == .alertSecondButtonReturn { action?() }
@@ -167,7 +167,7 @@ final class UpdateController {
         let bundlePath = Bundle.main.bundlePath
         guard UpdateRules.canSelfUpdate(bundlePath: bundlePath, home: home, extraAllowed: env.options.allowDir.map { [$0] } ?? []) else {
             NSLog("[lulu] update: %@ is not in an Applications folder, manual update", bundlePath)
-            say(UpdateCopy.manualBody(v), actionTitle: "打开下载页", action: {
+            say(UpdateCopy.manualBody(v), actionTitle: L("打开下载页"), action: {
                 NSWorkspace.shared.open(UpdateFeed.downloadPage)   // our download page: reachable from China, links on to the release page
             }, title: UpdateCopy.manualNeeded)
             return
@@ -176,8 +176,8 @@ final class UpdateController {
             let alert = NSAlert()
             alert.messageText = UpdateCopy.confirmTitle(v)
             alert.informativeText = UpdateCopy.confirmBody
-            alert.addButton(withTitle: "更新")
-            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: L("更新"))
+            alert.addButton(withTitle: L("取消"))
             NSApp.activate()
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
@@ -300,7 +300,7 @@ private struct UpdateProgressView: View {
             if model.cancellable {
                 HStack {
                     Spacer()
-                    Button("取消") { model.onCancel() }
+                    Button(L("取消")) { model.onCancel() }
                         .controlSize(.small)
                 }
             }

@@ -10,7 +10,14 @@ public enum UpgradePing {
     /// v0.33: platform-neutral (the partner may be on a Mac, Windows, Linux, the web or Android; each updates its own way).
     /// The web sends the same words (web/js/core/upgrade.js pingText).
     public static func text(version: String) -> String {
-        "我升级到 v\(version) 啦，你也更新一下吧～"
+        "我升级到 v\(version) 啦，你也更新一下吧～"  // i18n-ignore: wire text: old partners read it as is
+    }
+
+    /// The words shown for a text message: a ping with the usual sentence in the UI language, anything else as typed
+    /// (web/js/core/upgrade.js pingShown).
+    public static func shown(_ m: Message) -> String {
+        guard L10n.language != "zh", let v = m.upgradeTo, m.text == text(version: v) else { return m.text ?? "" }
+        return L("我升级到 v{version} 啦，你也更新一下吧～", ["version": v])
     }
 
     /// The ping message; nil when `version` is not a parseable version (nothing is sent then).

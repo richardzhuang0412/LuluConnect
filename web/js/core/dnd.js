@@ -6,6 +6,7 @@
 
 import { partnerDNDLine } from "./presence.js";
 import { localParts, localToMs, addDays, dayString, hhmm } from "./tz.js";
+import { t, tk } from "./i18n.js";
 
 export const MOODS = ["angry", "busy", "resting", "unsaid"];
 export const DEFAULT_MOOD = "unsaid";
@@ -13,19 +14,19 @@ export const DURATIONS = ["thirtyMinutes", "oneHour", "today", "untilOff"];
 export const MAX_LOG = 500;
 
 const MOOD_EMOJI = { angry: "😤", busy: "💼", resting: "😴", unsaid: "🤐" };
-const MOOD_TITLE = { angry: "😤 生气中", busy: "💼 忙碌中", resting: "😴 休息中", unsaid: "🤐 不说原因" };
-const DURATION_TITLE = { thirtyMinutes: "30 分钟", oneHour: "1 小时", today: "今天之内", untilOff: "直到我关掉" };
+const MOOD_TITLE = { angry: tk("😤 生气中"), busy: tk("💼 忙碌中"), resting: tk("😴 休息中"), unsaid: tk("🤐 不说原因") };
+const DURATION_TITLE = { thirtyMinutes: tk("30 分钟"), oneHour: tk("1 小时"), today: tk("今天之内"), untilOff: tk("直到我关掉") };
 
 const knownMood = (m) => (MOODS.includes(m) ? m : null);
 
 export const moodEmoji = (m) => MOOD_EMOJI[m] ?? null;
 /** Menu title 「😤 生气中」…「🤐 不说原因」. */
-export const moodTitle = (m) => MOOD_TITLE[m] ?? null;
+export const moodTitle = (m) => (MOOD_TITLE[m] ? t(MOOD_TITLE[m]) : null);
 /** What the partner is told; null = no reason (unsaid / unknown). */
-export const moodReason = (m) => (knownMood(m) && m !== "unsaid" ? MOOD_TITLE[m] : null);
+export const moodReason = (m) => (knownMood(m) && m !== "unsaid" ? t(MOOD_TITLE[m]) : null);
 /** The sign above my pet: the reason, or 「🔕 勿扰中」. */
-export const moodSign = (m) => moodReason(m) ?? "🔕 勿扰中";
-export const durationTitle = (d) => DURATION_TITLE[d] ?? null;
+export const moodSign = (m) => moodReason(m) ?? t("🔕 勿扰中");
+export const durationTitle = (d) => (DURATION_TITLE[d] ? t(DURATION_TITLE[d]) : null);
 
 /** End of a duration in Unix seconds; 0 = until turned off; `today` = the next local midnight in `tz`. */
 export function durationUntil(duration, now, tz) {
@@ -89,27 +90,28 @@ export function status(s, now) {
 }
 
 function endLabel(s, tz) {
-  if (s.until == null || !(s.until > 0)) return "手动关闭";
+  if (s.until == null || !(s.until > 0)) return t("手动关闭");
   const p = localParts(s.until * 1000, tz);
   const hh = p.hour === 0 && p.minute === 0 ? 24 : p.hour;
-  return `${String(hh).padStart(2, "0")}:${String(p.minute).padStart(2, "0")} 结束`;
+  return t("{time} 结束", { time: `${String(hh).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}` });
 }
 
 /** Menu: 「关闭勿扰（15:10 结束）」 / 「关闭勿扰（手动关闭）」 (「24:00」 for 今天之内). */
 export function offTitle(s, tz) {
-  return `关闭勿扰（${endLabel(s, tz)}）`;
+  return t("关闭勿扰（{end}）", { end: endLabel(s, tz) });
 }
 
 /** Status line: 「🔕 我勿扰中（😤 生气中 · 15:10 结束）」. */
 export function statusLine(s, tz) {
   const r = moodReason(s.mood);
-  return `🔕 我勿扰中（${r ? `${r} · ` : ""}${endLabel(s, tz)}）`;
+  const end = endLabel(s, tz);
+  return r ? t("🔕 我勿扰中（{reason} · {end}）", { reason: r, end }) : t("🔕 我勿扰中（{end}）", { end });
 }
 
 /** History divider: 「😤 勿扰中 14:05–15:10」 (no reason: 🔕). */
 export function spanLabel(span, tz) {
   const e = knownMood(span.mood) && span.mood !== "unsaid" ? MOOD_EMOJI[span.mood] : "🔕";
-  return `${e} 勿扰中 ${hhmm(span.start, tz)}–${hhmm(span.end, tz)}`;
+  return t("{icon} 勿扰中 {start}–{end}", { icon: e, start: hhmm(span.start, tz), end: hhmm(span.end, tz) });
 }
 
 /** `dndLog` append, keeping the newest 500. */
@@ -123,10 +125,10 @@ export const partnerStatusLine = partnerDNDLine;
 /** Our pet is back from a partner in 勿扰. */
 export function bounceLine(partnerDnd) {
   const r = moodReason(partnerDnd?.mood);
-  return r ? `TA 开了勿扰（${r}），先放在 TA 那儿啦` : "TA 开了勿扰，先放在 TA 那儿啦";
+  return r ? t("TA 开了勿扰（{reason}），先放在 TA 那儿啦", { reason: r }) : t("TA 开了勿扰，先放在 TA 那儿啦");
 }
 
 /** Card when 勿扰 ends. */
 export function cardTitle(count) {
-  return `你勿扰的时候，TA 来找过你 ${count} 次～`;
+  return t("你勿扰的时候，TA 来找过你 {n} 次～", { n: count });
 }

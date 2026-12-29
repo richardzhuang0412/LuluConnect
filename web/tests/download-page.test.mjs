@@ -139,3 +139,23 @@ test("download page: Intel is promised only when latest.json.macArchs lists x86_
   assert.match(html, /<p[^>]*data-mac-intel hidden>/, "the Intel wording starts hidden");
   assert.match(html, /<p[^>]*data-mac-arm-only>[^<]*<b>Apple 芯片（M1 及以后）<\/b>[^]*?Intel 的 Mac 暂时没有安装包/, "the Apple-silicon-only wording is the default");
 });
+
+test("download page (English): the same installer links, systems and steps as the Chinese one, and a link both ways", () => {
+  const en = read("web/en/download.html");
+  const all = (s, re) => [...s.matchAll(re)].map((m) => m[1]);
+  for (const attr of ["data-asset", "data-plat", "data-fname", "data-cmd", "data-arch-set", "data-copy"]) {
+    const re = new RegExp(`${attr}="([^"]+)"`, "g");
+    assert.deepEqual(all(en, re), all(html, re), attr);
+  }
+  assert.equal(all(en, /<li class="(step)">/g).length, all(html, /<li class="(step)">/g).length);
+  assert.match(en, /<html lang="en">/);
+  assert.match(en, /src="\.\.\/js\/download-page\.js"/);
+  assert.match(html, /<a href="en\/download\.html" hreflang="en" lang="en">English<\/a>/);
+  assert.match(en, /<a href="\.\.\/download\.html" hreflang="zh-CN" lang="zh-CN">中文<\/a>/);
+  // Chinese only where it names something on screen that is Chinese: the language link, the installer button, the app
+  const rest = en.replace(/<[^>]+lang="zh-CN"[^>]*>[^<]*<\/\w+>/g, "");
+  assert.ok(!/\p{Script=Han}/u.test(rest), "no other Chinese");
+  assert.ok(!/github/i.test(en.replace(/<[^>]+>/g, " ")));
+  assert.match(en, /<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'/);
+  assert.ok(!/<style|style="|\son[a-z]+="/i.test(en));
+});

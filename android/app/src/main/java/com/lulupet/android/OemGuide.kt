@@ -7,14 +7,14 @@ package com.lulupet.android
  * 单元测试：app/src/test/…/OemGuideTest.kt。页面名是各家系统多年来公开的组件名，不同版本会改名，所以每家给好几个。
  */
 object OemGuide {
-    enum class Brand(val label: String) {
-        XIAOMI("小米 / 红米"),
-        HUAWEI("华为"),
-        HONOR("荣耀"),
-        OPPO("OPPO / 一加 / realme"),
-        VIVO("vivo / iQOO"),
-        SAMSUNG("三星"),
-        OTHER(""),
+    enum class Brand(val labelRes: Int?) {
+        XIAOMI(R.string.brand_xiaomi),
+        HUAWEI(R.string.brand_huawei),
+        HONOR(R.string.brand_honor),
+        OPPO(R.string.brand_oppo),
+        VIVO(R.string.brand_vivo),
+        SAMSUNG(R.string.brand_samsung),
+        OTHER(null),
     }
 
     /** 要打开的一个系统页面：显式组件（pkg/cls），或者一个 action（可以带 package: 数据）。 */
@@ -91,20 +91,14 @@ object OemGuide {
     fun openFirst(b: Brand, tryOpen: (Target) -> Boolean): Target? =
         plan(b).firstOrNull { t -> try { tryOpen(t) } catch (_: Exception) { false } }
 
-    /** 那家手机上要做的几步（App 里、android/README.md、网页帮助页写的是同一套）。OTHER = null。 */
-    fun steps(b: Brand): String? = when (b) {
-        Brand.XIAOMI -> "小米 / 红米（MIUI、澎湃 HyperOS）：① 手机管家 → 应用管理 → 权限 →「自启动管理」里打开「噜噜桌宠」；" +
-            "② 设置 → 应用设置 → 应用管理 → 噜噜桌宠 →「省电策略」选「无限制」；③ 最近任务里下拉噜噜的卡片加锁。"
-        Brand.HUAWEI -> "华为：设置 → 电池 →「应用启动管理」→ 找到「噜噜桌宠」，关掉「自动管理」（改成手动管理），在弹出的窗口里把" +
-            "「允许自启动」「允许关联启动」「允许后台活动」都打开。"
-        Brand.HONOR -> "荣耀：设置 → 电池 →「应用启动管理」→ 找到「噜噜桌宠」，关掉「自动管理」（改成手动管理），在弹出的窗口里把" +
-            "「允许自启动」「允许关联启动」「允许后台活动」都打开。"
-        Brand.OPPO -> "OPPO / 一加 / realme（ColorOS）：设置 → 应用 → 自启动（或 应用管理 → 噜噜桌宠）打开「允许自启动」；" +
-            "再到 噜噜桌宠 →「耗电管理」打开「允许后台行为」（老版本叫「允许后台运行」）。"
-        Brand.VIVO -> "vivo / iQOO：i 管家 → 应用管理 → 权限管理 →「自启动」打开「噜噜桌宠」；" +
-            "设置 → 电池 →「后台耗电管理」（老版本叫「后台高耗电」）里把噜噜桌宠设成「允许后台高耗电」。"
-        Brand.SAMSUNG -> "三星：设置 → 电池 →「后台使用限制」，确认「噜噜桌宠」不在「休眠应用」「深度休眠应用」里，" +
-            "可以把它加进「从不休眠的应用」；再到 设置 → 应用 → 噜噜桌宠 → 电池，选「不受限制」。"
+    /** 那家手机上要做的几步（文字在 res/values 和 values-en 的 strings.xml；App 里、android/README.md、网页帮助页写的是同一套）。OTHER = null。 */
+    fun steps(b: Brand): Int? = when (b) {
+        Brand.XIAOMI -> R.string.oem_steps_xiaomi
+        Brand.HUAWEI -> R.string.oem_steps_huawei
+        Brand.HONOR -> R.string.oem_steps_honor
+        Brand.OPPO -> R.string.oem_steps_oppo
+        Brand.VIVO -> R.string.oem_steps_vivo
+        Brand.SAMSUNG -> R.string.oem_steps_samsung
         Brand.OTHER -> null
     }
 }

@@ -70,7 +70,7 @@ final class GroupController {
     }
 
     var inGroup: Bool { config != nil }
-    var groupName: String { config?.name.flatMap { $0.isEmpty ? nil : $0 } ?? "噜噜客厅" }
+    var groupName: String { config?.name.flatMap { $0.isEmpty ? nil : $0 } ?? L("噜噜客厅") }
 
     // MARK: Lifecycle
 
@@ -214,7 +214,7 @@ final class GroupController {
     /// The red line under the record: closed / removed (deleted) / a problem people must fix.
     private var channelStatus: String? {
         switch channel?.state {
-        case .closed?: return "这个群换了新群码，问问朋友要新码"
+        case .closed?: return L("这个群换了新群码，问问朋友要新码")
         case .removed(let r)?: return r
         case .problem(let p)?: return p
         default: return nil
@@ -304,7 +304,7 @@ final class GroupController {
     private func updatePill() {
         guard inGroup else { pill.orderOut(nil); return }
         let n = channel?.onlineSlots().count ?? 0
-        let t = NSMutableAttributedString(string: "🏠 客厅 · \(n) 人在", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor(hex: "#3b2f25")])
+        let t = NSMutableAttributedString(string: L("🏠 客厅 · {n} 人在", ["n": n]), attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor(hex: "#3b2f25")])
         if unread > 0 || atMe {
             t.append(NSAttributedString(string: "  ●", attributes: [.foregroundColor: NSColor(hex: "#ff5d5d"), .font: NSFont.systemFont(ofSize: 11)]))
         }
@@ -401,7 +401,7 @@ final class GroupController {
     private func updateTitle() {
         guard let w = lounge, let ch = channel else { return }
         w.model.title = "🏠 " + groupName
-        w.model.who = "\(presentSlots().count) 人在 · 共 \(ch.members.count) 人"
+        w.model.who = L("{presentSlotsCount} 人在 · 共 {membersCount} 人", ["presentSlotsCount": presentSlots().count, "membersCount": ch.members.count])
             + (ch.state == .offline ? " · " + (ch.trouble ?? .unreachable).loungeNote : "")   // v0.26: the real reason
         w.model.recipients = ch.members.values.filter { $0.slot != ch.mySlot }.sorted { $0.slot < $1.slot }.map { .init(id: $0.slot, nick: $0.nick) }
     }
@@ -425,7 +425,7 @@ final class GroupController {
         let badge = dnd.map { DNDMood(rawValue: $0.mood)?.emoji ?? "🔕" } ?? (focus != nil ? "📖" : away ? "💤" : nil)
         let rest = dnd != nil ? "quiet" : focus != nil ? "focus" : away ? "sleep" : "idle"
         let coming = currentGather().map { $0.comingSlots.contains(slot) } ?? false
-        v.setNick((m?.nick ?? config?.profile.nick ?? "?") + (mine ? "（我）" : ""), color: m?.color ?? config?.profile.color ?? 0, mark: coming ? " ✓" : "")
+        v.setNick((m?.nick ?? config?.profile.nick ?? "?") + (mine ? L("（我）") : ""), color: m?.color ?? config?.profile.color ?? 0, mark: coming ? " ✓" : "")
         v.setBadge(badge)
         let key = "\(character.rawValue)/\(outfit)/\(rest)/\(w.model.size.rawValue)"
         let lookChanged = st.character != character || st.outfit != outfit
@@ -703,8 +703,8 @@ final class GroupController {
                 let caller = ch.members[g.gather.from]?.nick ?? g.gather.nick
                 let mine = g.gather.from == ch.mySlot
                 let coming = g.comingSlots.compactMap { ch.members[$0]?.nick }.joined(separator: " ✓ ")
-                w.model.banner = .init(text: mine ? "你喊大家开黑！🎮" : "\(caller)喊大家开黑！🎮", canAnswer: !mine,
-                                       answer: g.answers[ch.mySlot], coming: coming.isEmpty ? "" : "来了：\(coming) ✓")
+                w.model.banner = .init(text: mine ? L("你喊大家开黑！🎮") : L("{caller}喊大家开黑！🎮", ["caller": caller]), canAnswer: !mine,
+                                       answer: g.answers[ch.mySlot], coming: coming.isEmpty ? "" : L("来了：{coming} ✓", ["coming": coming]))
             } else {
                 w.model.banner = nil
             }
@@ -781,7 +781,7 @@ final class GroupController {
     /// pill: the record and the pill still count it).
     private func petCue(_ text: String) {
         guard GroupCue.allowed(dnd: env.dnd() != nil, focus: env.focus() != nil, fullscreen: env.fullscreen(), loungeOpen: false) else {
-            DemoHooks.log("group-cue", "held (勿扰 / 专注 / fullscreen)")
+            DemoHooks.log("group-cue", "held (勿扰 / 专注 / fullscreen)")  // i18n-ignore: log line
             return
         }
         let shown = env.petCue(text)
@@ -800,7 +800,7 @@ final class GroupController {
             let img = m.stickerId.flatMap { env.stickers.url(for: $0) }.flatMap(NSImage.init(contentsOf:))
             w.bubble(m.from, text: at.isEmpty ? nil : at, sticker: img)
         case .poke:
-            w.bubble(m.from, text: "👉 戳了戳" + (m.to.flatMap { ch.members[$0]?.nick } ?? "大家"), sticker: nil)
+            w.bubble(m.from, text: L("👉 戳了戳{name}", ["name": m.to.flatMap { ch.members[$0]?.nick } ?? L("大家")]), sticker: nil)
         default: return
         }
         startTicker()
@@ -856,7 +856,7 @@ final class GroupController {
     /// 换新群码: a new group with the same profile (new code, new key), then `recode` + `meta/closed` on the old one.
     /// Returns the new code to share privately.
     func recode() async throws -> String {
-        guard let old = channel, let cfg = config else { throw GroupSetup.Failure.bad("还没有群") }
+        guard let old = channel, let cfg = config else { throw GroupSetup.Failure.bad(L("还没有群")) }
         let fresh = try await GroupSetup.create(server: cfg.server, databaseURL: cfg.databaseURL, profile: cfg.profile, name: cfg.name,
                                                 app: env.appVersion(), defaults: env.store.defaults)
         try await old.closeForRecode()

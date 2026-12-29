@@ -177,7 +177,7 @@ test("form: limits — text over 2000 is cut, a broken stored draft is ignored",
 
 test("wiring: 设置 → 更多 has 「💬 意见反馈」 next to 帮助; the tray opens it; it goes to the relay, not the pair's database", () => {
   const settings = read("web/js/ui/settings-tab.js");
-  assert.match(settings, /helpButton\("帮助 \/ 常见问题"\),\n\s+feedbackButton\(appVersion\)\)/);
+  assert.match(settings, /helpButton\(t\("帮助 \/ 常见问题"\)\),\n\s+feedbackButton\(appVersion\)\)/);
   const ui = read("web/js/ui/feedback.js");
   assert.match(ui, /"💬 意见反馈"/);
   assert.match(ui, /base: relayURL\(\)/);

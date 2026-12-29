@@ -137,7 +137,7 @@ public struct EyeDropsProgress: Equatable, Sendable {
     /// Menu / title: 「👁️ 2/4」, or 「👁️ 该滴了」 while a slot is showing; "" without slots.
     public var badge: String {
         guard total > 0 else { return "" }
-        return slots.contains { $0.state == .showing } ? "👁️ 该滴了" : "👁️ \(done)/\(total)"
+        return slots.contains { $0.state == .showing } ? L("👁️ 该滴了") : "👁️ \(done)/\(total)"
     }
 }
 
@@ -186,15 +186,15 @@ public enum EyeDrops {
     /// Longest sleep `plan` asks for.
     public static let maxWakeMs: Int64 = 86_400_000
 
-    public static let header = "👁️💧 眼药水"
-    public static let buttonDone = "滴了 ✓"
-    public static let buttonLater = "等会儿"
+    public static var header: String { L("👁️💧 眼药水") }
+    public static var buttonDone: String { L("滴了 ✓") }
+    public static var buttonLater: String { L("等会儿") }
 
     public enum Errors {
-        public static let format = "时间格式不对"
-        public static let empty = "至少要设一个时间"
-        public static let tooMany = "一天最多 8 次"
-        public static let gap = "相邻两次至少隔 30 分钟"
+        public static var format: String { L("时间格式不对") }
+        public static var empty: String { L("至少要设一个时间") }
+        public static var tooMany: String { L("一天最多 8 次") }
+        public static var gap: String { L("相邻两次至少隔 30 分钟") }
     }
 
     // MARK: JSON helpers (same tolerance as the JS twin)
@@ -438,9 +438,10 @@ public enum EyeDrops {
         let time = parseSlotId(slot)?.time ?? (parseTime(slot) != nil ? slot : "")
         let line: String
         if let m = parseTime(time), lateMs >= EyeDrops.lateMs {
-            line = "\(m % 60 == 0 ? "\(m / 60) 点" : "\(time) ")那次还没滴哦（晚了 \(lateText(lateMs))）"
+            let late = lateText(lateMs)
+            line = m % 60 == 0 ? L("{hour} 点那次还没滴哦（晚了 {late}）", ["hour": m / 60, "late": late]) : L("{time} 那次还没滴哦（晚了 {late}）", ["time": time, "late": late])
         } else {
-            line = "该滴眼药水啦（\(time) · 今天第 \(index) 次）"
+            line = L("该滴眼药水啦（{time} · 今天第 {n} 次）", ["time": time, "n": index])
         }
         return EyeDropsBubble(header: header, line: line, done: buttonDone, later: buttonLater)
     }
@@ -448,8 +449,8 @@ public enum EyeDrops {
     /// 「25 分钟」 / 「1 小时」 / 「1 小时 17 分」 (whole minutes, rounded down).
     static func lateText(_ ms: Int64) -> String {
         let min = ms / 60_000, h = min / 60, r = min % 60
-        if h == 0 { return "\(min) 分钟" }
-        return r == 0 ? "\(h) 小时" : "\(h) 小时 \(r) 分"
+        if h == 0 { return L("{n} 分钟", ["n": min]) }
+        return r == 0 ? L("{n} 小时", ["n": h]) : L("{h} 小时 {m} 分", ["h": h, "m": r])
     }
 }
 

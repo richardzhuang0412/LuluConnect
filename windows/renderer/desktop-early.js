@@ -67,8 +67,8 @@
             mode: api.demoConfig.mode || "couple",
             place:
               api.demoConfig.seat === "lulu"
-                ? { name: "上海", admin: "上海市", country: "中国", latitude: 31.23, longitude: 121.47, timezone: "Asia/Shanghai" }
-                : { name: "北京", admin: "北京市", country: "中国", latitude: 39.9, longitude: 116.4, timezone: "Asia/Shanghai" },
+                ? { name: "上海", admin: "上海市", country: "中国", latitude: 31.23, longitude: 121.47, timezone: "Asia/Shanghai" }   // i18n-ignore: demo data
+                : { name: "北京", admin: "北京市", country: "中国", latitude: 39.9, longitude: 116.4, timezone: "Asia/Shanghai" },   // i18n-ignore: demo data
           })
         );
       }
@@ -249,10 +249,10 @@
     bar.id = "win-card-bar";
     bar.className = "win-card-bar";
     bar.innerHTML =
-      `<div class="win-card-title"><span>🍊</span><span>噜噜桌宠 · ${api.platform === "linux" ? "Linux" : "Windows"} 透明桌面版</span></div>` +
+      `<div class="win-card-title"><span>🍊</span><span>${i18n.html("噜噜桌宠 · {platform} 透明桌面版", { platform: api.platform === "linux" ? "Linux" : "Windows" })}</span></div>` +
       '<div class="win-card-actions">' +
-      '<button type="button" class="win-card-btn" data-act="minimize" title="最小化">─</button>' +
-      '<button type="button" class="win-card-btn close" data-act="close" title="关闭">✕</button>' +
+      `<button type="button" class="win-card-btn" data-act="minimize" title="${i18n.html("最小化")}">─</button>` +
+      `<button type="button" class="win-card-btn close" data-act="close" title="${i18n.html("关闭@@button")}">✕</button>` +
       "</div>";
     bar.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-act]");
@@ -296,7 +296,7 @@
       // 替换 Mac 相关提示文案为 Windows/跨平台通用提示
       const intro = box.querySelector("p.muted");
       if (intro && intro.textContent.includes("Mac")) {
-        intro.textContent = "支持 Windows、Linux、Mac 和网页版 / iPhone 互通。两个人填同一个 Firebase 数据库地址和配对码，各自选不同座位即可。";
+        intro.textContent = i18n.t("支持 Windows、Linux、Mac 和网页版 / iPhone 互通。两个人填同一个 Firebase 数据库地址和配对码，各自选不同座位即可。");
       }
 
       // 在配对码输入框下方添加「生成 24 位配对码」「复制配对码」按钮
@@ -308,7 +308,7 @@
         const genBtn = document.createElement("button");
         genBtn.type = "button";
         genBtn.className = "pill-btn";
-        genBtn.textContent = "🎲 生成 24 位配对码";
+        genBtn.textContent = i18n.t("🎲 生成 24 位配对码");
         genBtn.onclick = () => {
           codeInput.value = generatePairCode();
           codeInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -319,15 +319,15 @@
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
         copyBtn.className = "pill-btn";
-        copyBtn.textContent = "📋 复制配对码";
+        copyBtn.textContent = i18n.t("📋 复制配对码");
         copyBtn.onclick = async () => {
           const val = codeInput.value.trim();
           if (!val) return;
           try {
             // 桌面版的网页没有剪贴板权限：走主进程（preload copyText）
             if (!(await window.luluDesktop?.copyText?.(val))) throw new Error("copy refused");
-            copyBtn.textContent = "已复制 ✓";
-            setTimeout(() => { copyBtn.textContent = "📋 复制配对码"; }, 1800);
+            copyBtn.textContent = i18n.t("已复制 ✓");
+            setTimeout(() => { copyBtn.textContent = i18n.t("📋 复制配对码"); }, 1800);
           } catch {}
         };
 
@@ -338,11 +338,11 @@
       // 顶部插入 Firebase 免费配置教程引导条
       const guide = document.createElement("div");
       guide.className = "win-guide-bar";
-      guide.innerHTML = '<span>还没有 Firebase 数据库？免费 5 分钟建好，数据完全在你们自己手里</span>';
+      guide.innerHTML = `<span>${i18n.html("还没有 Firebase 数据库？免费 5 分钟建好，数据完全在你们自己手里")}</span>`;
       const guideBtn = document.createElement("button");
       guideBtn.type = "button";
       guideBtn.className = "pill-btn filled";
-      guideBtn.textContent = "📖 看教程";
+      guideBtn.textContent = i18n.t("📖 看教程");
       guideBtn.onclick = () => api.openFirebaseGuide();
       guide.append(guideBtn);
       const h2 = box.querySelector("h2");
@@ -361,9 +361,9 @@
     // 自己的 Firebase：问题和说明都提 Mac；噜噜中转：问题已经是「我坐哪一边？」，说明还是「家里有 Mac 的话…」。两种都换成同一句。
     const seatQ = root.querySelector?.(".seat-q");
     if (seatQ) {
-      if (seatQ.textContent.includes("Mac")) seatQ.textContent = "你坐哪一边？（噜噜 / 噜妹）";
+      if (seatQ.textContent.includes("Mac")) seatQ.textContent = i18n.t("你坐哪一边？（噜噜 / 噜妹）");
       const hint = seatQ.nextElementSibling;
-      const line = "两个人选不同的座位即可（情侣模式一人噜噜、一人噜妹）。如已有 Mac 在用，请选同一边。";
+      const line = i18n.t("两个人选不同的座位即可（情侣模式一人噜噜、一人噜妹）。如已有 Mac 在用，请选同一边。");
       // 换过的句子也带「Mac」：只在不一样时写，免得 MutationObserver 一直触发自己
       if (hint && hint.classList.contains("muted") && hint.textContent.includes("Mac") && hint.textContent !== line) {
         hint.textContent = line;
@@ -414,11 +414,11 @@
         if (isSoloConfig()) continue;
         const noteEl = sec.querySelector(".set-note");
         if (seatHasMac()) {
-          if (noteEl) noteEl.textContent = "这个座位上有 Mac：角色、关系模式和城市跟着 Mac 走，要改请在 Mac 上改。";
+          if (noteEl) noteEl.textContent = i18n.t("这个座位上有 Mac：角色、关系模式和城市跟着 Mac 走，要改请在 Mac 上改。");
           continue;
         }
         if (noteEl) {
-          noteEl.textContent = "这个座位上没有 Mac，可以在下面设置角色、关系模式和城市（显示双方天气、下雨撑伞），保存后自动同步给 TA。";
+          noteEl.textContent = i18n.t("这个座位上没有 Mac，可以在下面设置角色、关系模式和城市（显示双方天气、下雨撑伞），保存后自动同步给 TA。");
         }
 
         const id = loadWinIdentity();
@@ -428,14 +428,14 @@
         // 角色（噜噜 / 噜妹）
         const charRow = doc.createElement("div");
         charRow.className = "set-row";
-        charRow.innerHTML = '<span class="set-label">角色</span>';
+        charRow.innerHTML = `<span class="set-label">${i18n.html("角色")}</span>`;
         const charSeg = doc.createElement("div");
         charSeg.className = "segmented";
         let curChar = id.character;
         if (curChar !== "lulu" && curChar !== "lumei") {
           try { curChar = JSON.parse(localStorage.getItem("lulupet.config") || "null")?.seat; } catch {}
         }
-        for (const opt of [{ v: "lulu", l: "噜噜" }, { v: "lumei", l: "噜妹" }]) {
+        for (const opt of [{ v: "lulu", l: i18n.t("噜噜") }, { v: "lumei", l: i18n.t("噜妹") }]) {
           const b = doc.createElement("button");
           b.type = "button";
           b.className = "seg";
@@ -453,11 +453,11 @@
         // 模式选择（情侣 / 朋友）
         const modeRow = doc.createElement("div");
         modeRow.className = "set-row";
-        modeRow.innerHTML = '<span class="set-label">关系模式</span>';
+        modeRow.innerHTML = `<span class="set-label">${i18n.html("关系模式")}</span>`;
         const modeSeg = doc.createElement("div");
         modeSeg.className = "segmented";
         const curMode = id.mode || "couple";
-        for (const opt of [{ v: "couple", l: "情侣" }, { v: "friend", l: "朋友" }]) {
+        for (const opt of [{ v: "couple", l: i18n.t("情侣") }, { v: "friend", l: i18n.t("朋友") }]) {
           const b = doc.createElement("button");
           b.type = "button";
           b.className = "seg";
@@ -477,11 +477,11 @@
         cityRow.className = "win-city-row";
         const cityInput = doc.createElement("input");
         cityInput.type = "text";
-        cityInput.placeholder = id.place?.name ? `当前：${id.place.name}（输入城市名搜索更改）` : "输入城市名（如：北京 / 上海 / 东京）";
+        cityInput.placeholder = id.place?.name ? i18n.t("当前：{city}（输入城市名搜索更改）", { city: id.place.name }) : i18n.t("输入城市名（如：北京 / 上海 / 东京）");
         const searchBtn = doc.createElement("button");
         searchBtn.type = "button";
         searchBtn.className = "pill-btn filled";
-        searchBtn.textContent = "搜索城市";
+        searchBtn.textContent = i18n.t("搜索城市");
         const results = doc.createElement("div");
         results.className = "win-city-results";
 
@@ -489,16 +489,16 @@
           const q = cityInput.value.trim();
           if (!q) return;
           searchBtn.disabled = true;
-          results.innerHTML = '<div class="set-note">正在搜索城市…</div>';
+          results.innerHTML = `<div class="set-note">${i18n.html("正在搜索城市…")}</div>`;
           try {
             const res = await fetch(
-              `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=zh&format=json`
+              `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=${window.luluI18n?.getLang() ?? "zh"}&format=json`
             );
             const data = await res.json();
             const list = data?.results || [];
             results.innerHTML = "";
             if (!list.length) {
-              results.innerHTML = '<div class="set-note">没找到这个城市，试试换个写法或拼音</div>';
+              results.innerHTML = `<div class="set-note">${i18n.html("没找到这个城市，试试换个写法或拼音")}</div>`;
               return;
             }
             for (const item of list) {
@@ -525,7 +525,7 @@
               results.append(btn);
             }
           } catch {
-            results.innerHTML = '<div class="set-note bad">搜索失败，请检查网络连接</div>';
+            results.innerHTML = `<div class="set-note bad">${i18n.html("搜索失败，请检查网络连接")}</div>`;
           } finally {
             searchBtn.disabled = false;
           }
@@ -582,16 +582,16 @@
         if (asksWho()) return;
         const stickerBtn = e.target?.closest?.(".compose .sticker");
         if (stickerBtn) {
-          const label = stickerBtn.querySelector(".sticker-label")?.textContent?.trim() || "表情";
+          const label = stickerBtn.querySelector(".sticker-label")?.textContent?.trim() || i18n.t("表情@@one");
           const online = isPartnerCurrentlyOnline();
           const never = isPartnerNeverPaired();
           showPanelToast(
             doc,
             online
-              ? `正在送出表情「${label}」✓`
+              ? i18n.t("正在送出表情「{label}」✓", { label })
               : never
-                ? `「${label}」已存好（TA 配对后就能收到）✓`
-                : `「${label}」已留言（TA 离线，上线后自动补收）✓`,
+                ? i18n.t("「{label}」已存好（TA 配对后就能收到）✓", { label })
+                : i18n.t("「{label}」已留言（TA 离线，上线后自动补收）✓", { label }),
             2600
           );
           return;
@@ -604,10 +604,10 @@
           showPanelToast(
             doc,
             online
-              ? "消息已交给宠物送去啦 ✓"
+              ? i18n.t("消息已交给宠物送去啦 ✓")
               : never
-                ? "消息已存好（TA 配对后就能收到）✓"
-                : "消息已留言（TA 离线，上线后自动补收）✓",
+                ? i18n.t("消息已存好（TA 配对后就能收到）✓")
+                : i18n.t("消息已留言（TA 离线，上线后自动补收）✓"),
             2600
           );
           return;
@@ -619,9 +619,9 @@
           if (actBtn.dataset?.act === "peek") return;
           const online = isPartnerCurrentlyOnline();
           if (!online) {
-            showPanelToast(doc, "TA 当前离线（文字和表情可留言，爱心/提醒/串门需等 TA 在线）", 3200);
+            showPanelToast(doc, i18n.t("TA 当前离线（文字和表情可留言，爱心/提醒/串门需等 TA 在线）"), 3200);
           } else {
-            showPanelToast(doc, `已发出「${text}」✓`, 2200);
+            showPanelToast(doc, i18n.t("已发出「{label}」✓", { label: text }), 2200);
           }
         }
       },
@@ -645,10 +645,10 @@
           showPanelToast(
             doc,
             online
-              ? "消息已交给宠物送去啦 ✓"
+              ? i18n.t("消息已交给宠物送去啦 ✓")
               : never
-                ? "消息已存好（TA 配对后就能收到）✓"
-                : "消息已留言（TA 离线，上线后自动补收）✓",
+                ? i18n.t("消息已存好（TA 配对后就能收到）✓")
+                : i18n.t("消息已留言（TA 离线，上线后自动补收）✓"),
             2600
           );
         }

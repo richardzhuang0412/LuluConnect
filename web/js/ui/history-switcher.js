@@ -5,10 +5,11 @@
 // order of pairs puts them in again.
 
 import { h, setChildren } from "./dom.js";
+import { t } from "../core/i18n.js";
 
 /** createHistorySwitcher({onPick(id)}) → {el, render(rows)} */
 export function createHistorySwitcher({ onPick }) {
-  const el = h("div.history-switcher", { role: "group", "aria-label": "看谁的记录", hidden: true });
+  const el = h("div.history-switcher", { role: "group", "aria-label": t("看谁的记录"), hidden: true });
   const pills = new Map();   // pair id → {btn, row}: the row it shows now
   let order = "";
   function pill(id) {
@@ -19,8 +20,8 @@ export function createHistorySwitcher({ onPick }) {
   function show(p, r) {
     p.row = r;
     p.btn.setAttribute("aria-pressed", String(r.selected));
-    if (r.current) p.btn.setAttribute("title", "现在和TA玩"); else p.btn.removeAttribute("title");
-    setChildren(p.btn, r.name, r.unread > 0 ? h("span.hs-unread", { "aria-label": `${r.unread} 条未读` }, String(r.unread)) : null);
+    if (r.current) p.btn.setAttribute("title", t("现在和TA玩")); else p.btn.removeAttribute("title");
+    setChildren(p.btn, r.name, r.unread > 0 ? h("span.hs-unread", { "aria-label": t("{n} 条未读", { n: r.unread }) }, String(r.unread)) : null);
   }
   function render(rows) {
     el.hidden = rows.length === 0;

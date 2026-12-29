@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbeee0">
+  <title>LuluPet · Download</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/download.css">
+  <script type="module" src="../js/download-page.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="../"><img src="../icons/favicon-32.png" alt="" width="20" height="20"><span>LuluPet</span></a>
+    <span class="top-title">Download</span>
+    <nav class="top-nav" aria-label="Links">
+      <a href="../">Web app</a>
+      <a href="../help.html#install">Help (Chinese)</a>
+      <a href="../download.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="card hero" id="hero">
+      <img class="hero-pet" src="../icons/icon-192.png" alt="" width="72" height="72">
+      <h1>Download LuluPet</h1>
+      <p class="muted">LuluPet is a desktop pet for two. It runs over to your partner’s or friend’s screen to visit and deliver messages.</p>
+      <p class="muted" id="ver-line">Free, no account needed.</p>
+      <p class="note" id="note" hidden></p>
+      <div id="main-slot"></div>
+      <p class="keep">Already have an older version? Install the new one over it. <b>Your pairing and chat history stay</b>.</p>
+    </section>
+
+    <div id="plats">
+      <!-- ============================================================ Windows -->
+      <section class="plat" data-plat="win" data-title="Windows">
+        <h2><span class="ico">🪟</span> Windows 10 / 11</h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet-Windows-Setup-{arch}.exe" href="#">Download for Windows<small data-size></small></a>
+          <p class="arch muted small">
+            <span data-arch-note="x64">Showing the regular PC (x64) version. </span><span data-arch-note="arm64">Showing the ARM PC (Snapdragon, etc.) version. </span>
+            <button type="button" class="link" data-arch-set="x64">Regular PC</button> ·
+            <button type="button" class="link" data-arch-set="arm64">ARM PC</button>
+            (Not sure? Pick regular PC. Settings → System → About → “System type” says “x64-based”.)
+          </p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-file">
+              <div class="file"><span class="file-ico">📦</span><span class="file-name" data-fname="LuluPet-Windows-Setup-{arch}.exe">LuluPet-Windows-Setup.exe</span></div>
+              <div class="bar"><i></i></div>
+              <div class="cursor">👆 Double-click</div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>Download and open it</h3><p>If your browser says the file “isn’t commonly downloaded”, choose <b>Keep</b>.</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-smart">
+              <div class="smart-title">Windows protected your PC</div>
+              <div class="smart-body">Microsoft Defender SmartScreen prevented an unrecognized app from starting.</div>
+              <div class="smart-more">More info</div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>Click “More info”</h3><p>The blue “Windows protected your PC” screen shows up because the installer has no paid Microsoft certificate. It isn’t a virus warning.</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-smart">
+              <div class="smart-title">Windows protected your PC</div>
+              <div class="smart-body">App: LuluPet-Windows-Setup</div>
+              <div class="smart-btns"><span class="smart-run">Run anyway</span><span class="smart-no">Don’t run</span></div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>Click “Run anyway”</h3><p>The setup wizard is still in Chinese: click <span lang="zh-CN">下一步</span> (Next) until it finishes, with “run now” ticked. You only see this the first time.</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ Mac -->
+      <section class="plat" data-plat="mac" data-title="Mac">
+        <h2><span class="ico">🍎</span> Mac</h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet.zip" href="#">Download for Mac<small data-size></small></a>
+          <p class="muted small" data-mac-intel hidden>One download for <b>Apple silicon (M1 or later) and Intel Macs</b>. Needs macOS 14 or later.</p>
+          <p class="muted small" data-mac-arm-only>Needs <b>Apple silicon (M1 or later)</b> and macOS 14 or later. There’s no Intel download yet, so use the <a href="../">web app</a>.</p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-drag">
+              <div class="folder"><span>🐾</span><b>LuluPet</b></div>
+              <div class="arrow">➜</div>
+              <div class="folder apps"><span>📁</span><b>Applications</b></div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>Unzip and drag to Applications</h3><p>Double-click the zip, then drag <b>LuluPet</b> into your Applications folder. <b>Move it there before you open it</b>, or one-click updates and opening at login won’t work.</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-mac-alert">
+              <div class="alert-ico">🐾</div>
+              <div class="alert-title">“LuluPet” Not Opened</div>
+              <div class="alert-body">Apple could not verify “LuluPet” is free of malware.</div>
+              <div class="alert-btn">Done</div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>Open it once and get blocked</h3><p>Double-click LuluPet in Applications. The alert <b>has no Open button, so click “Done”</b>.</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-settings">
+              <div class="side"><i>Privacy &amp; Security</i></div>
+              <div class="pane">
+                <div class="pane-h">Security</div>
+                <div class="pane-row">“LuluPet” was blocked<span class="open-btn">Open Anyway</span></div>
+              </div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>System Settings → Privacy &amp; Security → “Open Anyway”</h3><p>Right away, open <b>System Settings → Privacy &amp; Security</b>, scroll down to Security and click <b>Open Anyway</b> next to the message about LuluPet. Enter your Mac password, then click “Open Anyway” again. (The button stays for about an hour. After that, double-click LuluPet again.)</p></div>
+          </li>
+        </ol>
+        <details class="more">
+          <summary>On macOS 14, or want a shortcut?</summary>
+          <p><b>macOS 14</b>: in Applications, <b>right-click LuluPet → Open</b>, then click “Open” in the alert.</p>
+          <p><b>Any version</b>: open Terminal, paste this line, press Return, then double-click LuluPet as usual:</p>
+          <div class="cmd"><code>xattr -dr com.apple.quarantine /Applications/LuluPet.app</code><button type="button" class="link" data-copy="xattr -dr com.apple.quarantine /Applications/LuluPet.app">Copy</button></div>
+          <p class="muted small">If macOS says the app “is damaged and can’t be opened”, it’s the same thing, and this line fixes it. LuluPet lives under the 🍊 in the menu bar, not in the Dock.</p>
+        </details>
+      </section>
+
+      <!-- ============================================================ Linux -->
+      <section class="plat" data-plat="linux" data-title="Linux">
+        <h2><span class="ico">🐧</span> Linux</h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet-Linux-{arch}.deb" href="#">Download .deb (Ubuntu / Debian)<small data-size></small></a>
+          <p class="dl-row">
+            <a class="btn" data-asset="LuluPet-Linux-{arch}.rpm" href="#">.rpm (Fedora / openSUSE)<small data-size></small></a>
+            <a class="btn" data-asset="LuluPet-Linux-{arch}.AppImage" href="#">.AppImage (other distros)<small data-size></small></a>
+          </p>
+          <p class="arch muted small">
+            <span data-arch-note="x64">Showing Intel / AMD (x64). </span><span data-arch-note="arm64">Showing ARM (arm64). </span>
+            <button type="button" class="link" data-arch-set="x64">Use x64</button> ·
+            <button type="button" class="link" data-arch-set="arm64">Use arm64</button>
+            (Not sure? Run <code>uname -m</code> in a terminal: <code>x86_64</code> means x64, <code>aarch64</code> means arm64.)
+          </p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-term">
+              <div class="t-dots"><i></i><i></i><i></i></div>
+              <div class="t-line">$ ls ~/Downloads</div>
+              <div class="t-line dim" data-fname="LuluPet-Linux-{arch}.deb">LuluPet-Linux-x64.deb</div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>Pick a format</h3><p><b>.deb</b> for Ubuntu, Debian and Linux Mint, <b>.rpm</b> for Fedora and openSUSE, <b>.AppImage</b> for anything else (nothing to install).</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-term">
+              <div class="t-dots"><i></i><i></i><i></i></div>
+              <div class="t-line">$ <span data-cmd="sudo apt install ./LuluPet-Linux-{arch}.deb">sudo apt install ./LuluPet-Linux-x64.deb</span></div>
+              <div class="t-line dim">…done</div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>Install from a terminal in your downloads folder</h3>
+              <p>.deb: <code data-cmd="sudo apt install ./LuluPet-Linux-{arch}.deb">sudo apt install ./LuluPet-Linux-x64.deb</code></p>
+              <p>.rpm: <code data-cmd="sudo dnf install ./LuluPet-Linux-{arch}.rpm">sudo dnf install ./LuluPet-Linux-x64.rpm</code></p>
+              <p>.AppImage: <code data-cmd="chmod +x LuluPet-Linux-{arch}.AppImage">chmod +x LuluPet-Linux-x64.AppImage</code>, then double-click it (KDE asks first whether to run it).</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-apps">
+              <div class="app-grid"><span>📁</span><span>🌐</span><span class="hit">🐾<em lang="zh-CN">噜噜桌宠</em></span><span>⚙️</span></div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>Open it from your app list</h3><p>Look for <span lang="zh-CN">噜噜桌宠</span> (LuluPet). The menu is under the 🍊 in the tray (top right on GNOME, bottom right on KDE), or right-click the pet.</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ Android -->
+      <section class="plat" data-plat="android" data-title="Android (beta)">
+        <h2><span class="ico">🤖</span> Android <span class="tag">Beta</span></h2>
+        <div class="dl">
+          <a class="btn big" data-asset="LuluPet-Android.apk" href="#">Download for Android<small data-size></small></a>
+          <p class="muted small">Android 8 or later. It hasn’t had much testing on real phones yet, and some phones’ battery savers may close it, so follow the tips in the app’s settings to keep it running. For new versions, tap “Update” in the app.</p>
+        </div>
+        <ol class="steps">
+          <li class="step">
+            <div class="mock mock-phone">
+              <div class="phone-bar">⬇ LuluPet-Android.apk</div>
+              <div class="phone-bar ok">Download complete · Tap to open</div>
+            </div>
+            <div class="txt"><h3><span class="n">1</span>Download it on your phone and open it</h3><p>Tap the button above in your phone’s browser (or download on a computer and send the file to your phone), then tap the APK.</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-phone">
+              <div class="phone-dialog">
+                <b>Install unknown apps</b>
+                <span>For your security, your phone isn’t allowed to install unknown apps from this source.</span>
+                <div class="phone-row"><em>Settings</em><em class="dim">Cancel</em></div>
+              </div>
+              <div class="phone-switch">Allow from this source <i></i></div>
+            </div>
+            <div class="txt"><h3><span class="n">2</span>Allow “Install unknown apps”</h3><p>Tap “Settings”, turn on “Allow from this source” (only for the app you opened the APK with, like your browser or file manager), then go back. If your phone shows a risk warning or security scan, choose to install anyway.</p></div>
+          </li>
+          <li class="step">
+            <div class="mock mock-phone">
+              <div class="phone-bar big">Install</div>
+              <div class="phone-bar">Let Lulu float on your screen? · <em>Sure</em></div>
+            </div>
+            <div class="txt"><h3><span class="n">3</span>Install, open and let Lulu float</h3><p>Allow notifications, then choose to use it on your own or pair with someone. When it asks “Let Lulu float on your screen?”, tap “Sure” and turn on “Display over other apps”. Lulu now floats on top of your other apps.</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ iPhone / iPad -->
+      <section class="plat" data-plat="ios" data-title="iPhone / iPad">
+        <h2><span class="ico">📱</span> iPhone / iPad</h2>
+        <p class="warn">There’s no iPhone or iPad app to install yet. Use the <b>web app</b>.</p>
+        <div class="dl">
+          <a class="btn big" href="../">Open the web app</a>
+          <p class="muted small">Open the web app in Safari, tap Share → Add to Home Screen, and use it like any app.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

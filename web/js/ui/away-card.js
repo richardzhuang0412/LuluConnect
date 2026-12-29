@@ -2,15 +2,16 @@
 // Pokes / replies older than 5 minutes are not shown (they still count as read). Reminders younger than 2 hours that
 // I haven't answered keep their 马上 / 等会儿 buttons. Closing the card = everything read.
 
-import { h, setChildren } from "./dom.js";
+import { h, setChildren, clockTime } from "./dom.js";
 import { describe } from "./describe.js";
 import { thumbEl, stickerById } from "./assets.js";
 import { awayParts, isStaleAway, isReplyable, msgKey } from "./deps.js";
+import * as i18n from "../core/i18n.js";
 
-const hhmm = (ts) => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
+const hhmm = (ts) => clockTime(ts);
 
 export function createAwayCard({ onReply, onDone }) {
-  const el = h("section.away", { hidden: true, "aria-label": "你不在的时候" });
+  const el = h("section.away", { hidden: true, "aria-label": i18n.t("你不在的时候") });
   let msgs = [];
   let folded = 0;
   let open = false;
@@ -29,8 +30,8 @@ export function createAwayCard({ onReply, onDone }) {
       sticker ? thumbEl(sticker, 32) : null,
       h("span.away-text", d.line),
       canAnswer ? h("span.away-actions",
-        h("button.btn.primary.small", { type: "button", onclick: () => answer(m, "now") }, "马上"),
-        h("button.btn.small", { type: "button", onclick: () => answer(m, "later") }, "等会儿")) : null);
+        h("button.btn.primary.small", { type: "button", onclick: () => answer(m, "now") }, i18n.t("马上")),
+        h("button.btn.small", { type: "button", onclick: () => answer(m, "later") }, i18n.t("等会儿"))) : null);
   }
 
   function answer(m, a) {
@@ -58,14 +59,14 @@ export function createAwayCard({ onReply, onDone }) {
     el.hidden = false;
     const c = chips(list);
     setChildren(el,
-      h("div.away-head", h("span.away-title", "🍊 你不在的时候，TA来过～")),
+      h("div.away-head", h("span.away-title", i18n.t("🍊 你不在的时候，TA来过～"))),
       h("div.away-chips", c.map((t) => h("span.chip", t))),
-      folded ? h("div.away-folded", `还有 ${folded} 条更早的，已经算看过了`) : null,
+      folded ? h("div.away-folded", i18n.t("还有 {n} 条更早的，已经算看过了", { n: folded })) : null,
       open ? h("ul.away-list", list.slice().sort((a, b) => a.ts - b.ts).map((m) => item(m, now))) : null,
       h("div.away-foot",
         h("button.btn.small", { type: "button", "aria-expanded": String(open), onclick: () => { open = !open; render(); } },
-          open ? "收起" : "展开看看"),
-        h("button.btn.primary.small", { type: "button", onclick: close }, "知道啦")));
+          open ? i18n.t("收起") : i18n.t("展开看看")),
+        h("button.btn.primary.small", { type: "button", onclick: close }, i18n.t("知道啦"))));
   }
 
   return {

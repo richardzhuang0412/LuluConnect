@@ -6,13 +6,13 @@ public enum StickerGroup: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .love: return "爱意 · 撒娇"
-        case .happy: return "开心 · 得意 · 加油"
-        case .sad: return "委屈 · 生气 · 难过"
-        case .wow: return "无语 · 惊讶 · 疑问"
-        case .daily: return "作息 · 日常"
-        case .reply: return "回应 · 招呼"
-        case .season: return "天气 · 节日"
+        case .love: return L("爱意 · 撒娇")
+        case .happy: return L("开心 · 得意 · 加油")
+        case .sad: return L("委屈 · 生气 · 难过")
+        case .wow: return L("无语 · 惊讶 · 疑问")
+        case .daily: return L("作息 · 日常")
+        case .reply: return L("回应 · 招呼")
+        case .season: return L("天气 · 节日")
         }
     }
 }

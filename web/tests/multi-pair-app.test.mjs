@@ -53,9 +53,9 @@ test("app.js: tools sync uses rt.primary()", () => {
 test("app.js: 和谁玩 only when rt.count() >= 2", () => {
   const n = [...app.matchAll(/"和谁玩"/g)].length;
   assert.equal(n, 1);
-  assert.match(app, /rt\.count\(\) >= 2 \? \{ label: "和谁玩", submenu: rt\.list\(\)\.map\(/);
+  assert.match(app, /rt\.count\(\) >= 2 \? \{ label: i18n\.t\("和谁玩"\), submenu: rt\.list\(\)\.map\(/);
   assert.match(app, /onClick: \(\) => rt\.setCurrent\(p\.id\)/);
-  assert.match(app, /\{ label: "添加配对…", disabled: rt\.count\(\) >= 5, onClick: \(\) => showPanel\("settings"\) \}/);
+  assert.match(app, /\{ label: i18n\.t\("添加配对…"\), disabled: rt\.count\(\) >= 5, onClick: \(\) => showPanel\("settings"\) \}/);
   // right after TA's note
   assert.ok(app.indexOf('can.partnerLine ? { note: `${taName()}') < app.indexOf('"和谁玩"'));
   assert.ok(app.indexOf('"和谁玩"') < app.indexOf("dndOn ? { note: dnd.statusLine() }"));
@@ -126,7 +126,7 @@ test("app.js: switching pairs rebuilds 记录, resets the weather trigger, never
   assert.match(body, /renderConn\(\);/, "the pill shows the new current pair");
   assert.match(body, /partnerLookWas = \{ look: null, had: false \};/);
   assert.match(body, /world\.closeThink\(\);/);
-  assert.match(body, /toast\(`现在和\$\{pair\.name\(\)\}玩`\)/);
+  assert.match(body, /toast\(i18n\.t\("现在和\{name\}玩", \{ name: pair\.name\(\) \}\)\)/);
   assert.doesNotMatch(body, /cheer/);
   assert.match(app, /dbName: pair\.dbName/);
 });
@@ -362,7 +362,7 @@ test("app.js: send takes the pair", () => {
   const d = fnBody("dispatchSend").text;
   assert.match(d, /sendsDirect\(\{ target: pair\.id, current: cur\(\)\.id, visitorHere: world\.visitorHere\(\), visitorPair: world\.visitorPairId\(\) \}\)/);
   assert.ok(d.indexOf("sendsDirect(") < d.indexOf("world.goDeliver("), "decided before the world plans a trip");
-  assert.match(d, /toast\("发出去啦 ✓", 2000\)/);
+  assert.match(d, /toast\(i18n\.t\("发出去啦 ✓"\), 2000\)/);
 });
 
 test("app.js: the open sheet follows presence, added / removed pairs and the current pair", () => {

@@ -9,9 +9,10 @@
 //     character?: "lulu"|"lumei", extra?: {unknown fields, verbatim} }
 
 import { MAX_TEXT, MAX_ENCODED_BYTES, clipUTF16, field, isFuture } from "./wire.js";
+import { t, tk } from "./i18n.js";
 
-export const UNKNOWN_KIND_PLACEHOLDER = "［新版本消息，请升级噜噜桌宠查看］";
-export const STICKER_FALLBACK_PREFIX = "[表情] ";
+export const UNKNOWN_KIND_PLACEHOLDER = tk("［新版本消息，请升级噜噜桌宠查看］");
+export const STICKER_FALLBACK_PREFIX = "[表情] ";   // i18n-ignore: wire text, old clients parse it
 export const CURRENT_SCHEMA_VERSION = 1;
 export const TRIP_LOCAL = "local";
 export const TRIP_DELIVER = "deliver";
@@ -194,7 +195,7 @@ export function stickerFallbackLabel(msg) {
 
 /** Bubble text for a sticker this client can't show: 「［表情：<catalog label | fallback label | id>］」. */
 export function unknownStickerText(msg, catalogLabel = null) {
-  return `［表情：${catalogLabel ?? stickerFallbackLabel(msg) ?? msg.stickerId ?? "?"}］`;
+  return t("［表情：{label}］", { label: catalogLabel ?? stickerFallbackLabel(msg) ?? msg.stickerId ?? "?" });
 }
 
 /** Whether this client understands the message kind (else it shows UNKNOWN_KIND_PLACEHOLDER). */

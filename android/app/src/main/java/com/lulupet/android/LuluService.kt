@@ -87,23 +87,23 @@ class LuluService : Service() {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val text = when {
-            PetOverlay.isCollapsed() -> "噜噜收起来了 · 有消息会通知你"
-            PetOverlay.isShowing() -> "噜噜浮在屏幕上 · 拖到底部「收起」可以先藏起来"
-            else -> "在后台保持连接，TA 的消息会通知你"
+            PetOverlay.isCollapsed() -> L10n.text(this, R.string.service_collapsed)
+            PetOverlay.isShowing() -> L10n.text(this, R.string.service_showing)
+            else -> L10n.text(this, R.string.service_background)
         }
         val b = NotificationCompat.Builder(this, LuluApp.CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat_lulu)
             .setColor(0xFFF08A24.toInt())
-            .setContentTitle("噜噜在线中")
+            .setContentTitle(L10n.text(this, R.string.channel_status))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (PetOverlay.isCollapsed()) b.addAction(0, "放出来", action(ServiceActions.EXPAND, 2))
-        else if (PetOverlay.isShowing()) b.addAction(0, "收起", action(ServiceActions.COLLAPSE, 3))
-        b.addAction(0, "退出", action(ServiceActions.QUIT, 4))
+        if (PetOverlay.isCollapsed()) b.addAction(0, L10n.text(this, R.string.service_expand), action(ServiceActions.EXPAND, 2))
+        else if (PetOverlay.isShowing()) b.addAction(0, L10n.text(this, R.string.service_collapse), action(ServiceActions.COLLAPSE, 3))
+        b.addAction(0, L10n.text(this, R.string.service_quit), action(ServiceActions.QUIT, 4))
         return b.build()
     }
 

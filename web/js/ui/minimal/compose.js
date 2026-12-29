@@ -8,6 +8,7 @@ import { stickerRules, clampText } from "../deps.js";
 import { quickBar, stickerSearch } from "../compose.js";
 import { store } from "../store.js";
 import { icon } from "./icons.js";
+import * as i18n from "../../core/i18n.js";
 
 const MAX = 500;
 
@@ -21,8 +22,8 @@ export function createMiniCompose({ send, act }) {
   const demoted = () => stickerRules.demotedIds(stickerList(), friendFirst);
 
   const note = h("div.mi-note", { role: "status", hidden: true });
-  const text = h("textarea.mi-text", { rows: "1", placeholder: "说点什么… Enter 发送", "aria-label": "想对TA说的话", maxlength: "2000" });
-  const sendBtn = h("button.mi-send", { type: "button", "aria-label": "发送", title: "发送（Enter）", disabled: true, onclick: () => sendText() }, icon("send", 17));
+  const text = h("textarea.mi-text", { rows: "1", placeholder: i18n.t("说点什么… Enter 发送"), "aria-label": i18n.t("想对TA说的话"), maxlength: "2000" });
+  const sendBtn = h("button.mi-send", { type: "button", "aria-label": i18n.t("发送"), title: i18n.t("发送（Enter）"), disabled: true, onclick: () => sendText() }, icon("send", 17));
   const coarse = matchMedia("(pointer: coarse)").matches;
   // 搜表情: name or pinyin; Enter sends the first match, Esc clears (then closes the list).
   const search = stickerSearch({
@@ -32,15 +33,15 @@ export function createMiniCompose({ send, act }) {
     onEscape: () => { togglePicker(false); text.focus({ preventScroll: true }); },
   });
   const pickerList = h("div.mi-picker-list");
-  const picker = h("div.mi-picker", { hidden: true, role: "dialog", "aria-label": "表情" }, search.el, pickerList);
-  const stickerBtn = h("button.mi-chip", { type: "button", "aria-expanded": "false", "aria-haspopup": "dialog", onclick: () => togglePicker() }, "表情");
+  const picker = h("div.mi-picker", { hidden: true, role: "dialog", "aria-label": i18n.t("表情") }, search.el, pickerList);
+  const stickerBtn = h("button.mi-chip", { type: "button", "aria-expanded": "false", "aria-haspopup": "dialog", onclick: () => togglePicker() }, i18n.t("表情"));
   const chip = (label, title, kind) => h("button.mi-chip", { type: "button", title, onclick: () => act(kind) }, label);
   const actions = h("div.mi-actions",
-    chip("❤️ 爱心", "给 TA 发一颗爱心", "heart"),
-    chip("💧 叫 TA 喝水", "叫 TA 喝水（TA 可以回 马上 / 等会儿）", "water"),
-    chip("🧍 叫 TA 动动", "叫 TA 起来动一动", "stand"),
+    chip(i18n.t("❤️ 爱心"), i18n.t("给 TA 发一颗爱心"), "heart"),
+    chip(i18n.t("💧 叫 TA 喝水"), i18n.t("叫 TA 喝水（TA 可以回 马上 / 等会儿）"), "water"),
+    chip(i18n.t("🧍 叫 TA 动动"), i18n.t("叫 TA 起来动一动"), "stand"),
     stickerBtn);
-  const el = h("section.mi-compose", { "aria-label": "传话" }, picker, note,
+  const el = h("section.mi-compose", { "aria-label": i18n.t("传话") }, picker, note,
     h("div.mi-input", text, sendBtn), actions);
 
   const len = () => text.value.length;
@@ -59,7 +60,7 @@ export function createMiniCompose({ send, act }) {
   function sendText() {
     const t = text.value.trim();
     if (!t) return;
-    if (len() > MAX) { showNote(`太长啦：最多 ${MAX} 个字`); return; }
+    if (len() > MAX) { showNote(i18n.t("太长啦：最多 {n} 个字", { n: MAX })); return; }
     // The box empties once the text went out. A send that did not (Esc in 发给谁？) leaves the draft where it is.
     Promise.resolve(send({ kind: "text", text: clampText(t) })).then((sent) => {
       if (sent === false || text.value.trim() !== t) return;   // cancelled, or the box was changed meanwhile
@@ -84,8 +85,8 @@ export function createMiniCompose({ send, act }) {
   }
 
   function nameChip(s, on) {
-    const b = h("button.mi-name", { type: "button", class: on ? "on-bar" : null, title: on ? "发送（右键：从快捷栏拿下）" : "发送（右键：放进快捷栏）",
-      onclick: () => sendSticker(s) }, s.label);
+    const b = h("button.mi-name", { type: "button", class: on ? "on-bar" : null, title: on ? i18n.t("发送（右键：从快捷栏拿下）") : i18n.t("发送（右键：放进快捷栏）"),
+      onclick: () => sendSticker(s) }, i18n.t(s.label));
     b.addEventListener("contextmenu", (e) => { e.preventDefault(); toast(bar.toggle(s, visibleIds())); renderPicker(); });
     return b;
   }
@@ -98,16 +99,16 @@ export function createMiniCompose({ send, act }) {
     if (search.active()) {   // 搜表情: one list, best match first
       const hits = search.results(ids, demoted());
       setChildren(pickerList, hits.length
-        ? h("div.mi-picker-group", h("div.mi-picker-title", `找到 ${hits.length} 个` + (coarse ? "" : " · 回车发送第一个")),
+        ? h("div.mi-picker-group", h("div.mi-picker-title", coarse ? i18n.t("找到 {n} 个", { n: hits.length }) : i18n.t("找到 {n} 个 · 回车发送第一个", { n: hits.length })),
           h("div.mi-names", hits.map((s) => nameChip(s, onSet.has(s.id)))))
-        : h("div.mi-picker-hint", "没找到，换个词试试"));
+        : h("div.mi-picker-hint", i18n.t("没找到，换个词试试")));
       return;
     }
     const groups = stickerRules.grouped(ids.map((id) => byId.get(id)).filter((s) => s && !onSet.has(s.id)));
     setChildren(pickerList,
-      h("div.mi-picker-group", h("div.mi-picker-title", "快捷栏"), h("div.mi-names", onBar.map((s) => nameChip(s, true)))),
-      groups.map(({ title, stickers }) => h("div.mi-picker-group", h("div.mi-picker-title", title), h("div.mi-names", stickers.map((s) => nameChip(s, false))))),
-      h("div.mi-picker-hint", "TA 收到的是真表情 · 右键名字：放进 / 拿下快捷栏"));
+      h("div.mi-picker-group", h("div.mi-picker-title", i18n.t("快捷栏")), h("div.mi-names", onBar.map((s) => nameChip(s, true)))),
+      groups.map(({ title, stickers }) => h("div.mi-picker-group", h("div.mi-picker-title", i18n.t(title)), h("div.mi-names", stickers.map((s) => nameChip(s, false))))),
+      h("div.mi-picker-hint", i18n.t("TA 收到的是真表情 · 右键名字：放进 / 拿下快捷栏")));
   }
 
   function togglePicker(force) {
@@ -138,7 +139,7 @@ export function createMiniCompose({ send, act }) {
     focus: () => text.focus({ preventScroll: true }),
     showNote,
     setPolicy(v, friend = false) { intimate = v; friendFirst = !!friend; if (pickerOpen) renderPicker(); },
-    setPartner(name) { text.placeholder = `对${name}说点什么… Enter 发送`; },
+    setPartner(name) { text.placeholder = i18n.t("对{name}说点什么… Enter 发送", { name }); },
     /** With 2+ pairs the box names the person 极简 shows (logic.js miPlaceholder). */
     setPlaceholder(t) { text.placeholder = t; },
   };

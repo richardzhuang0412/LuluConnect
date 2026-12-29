@@ -24,6 +24,7 @@
 
 const crypto = require("crypto");
 const path = require("path");
+const i18n = require("./i18n");
 const UPDATE_KEY = require("./update-key");
 const { CLOSE_FDS_SH } = require("./linux");
 
@@ -180,10 +181,10 @@ function verifySignature(data, sigText, publicKeyBase64 = UPDATE_KEY.publicKeyBa
 }
 
 const SIG_REASON = {
-  noKey: "这个版本里没有能用的签名公钥，没法确认安装包是作者发的",
-  missing: "这个版本的安装包没有签名，没法确认是作者发的",
-  malformed: "安装包的签名格式不对",
-  mismatch: "安装包的签名对不上（可能下载坏了，或者被人改过）",
+  noKey: i18n.tk("这个版本里没有能用的签名公钥，没法确认安装包是作者发的"),
+  missing: i18n.tk("这个版本的安装包没有签名，没法确认是作者发的"),
+  malformed: i18n.tk("安装包的签名格式不对"),
+  mismatch: i18n.tk("安装包的签名对不上（可能下载坏了，或者被人改过）"),
 };
 
 class UpdateError extends Error {
@@ -196,7 +197,7 @@ class UpdateError extends Error {
  */
 function download({ net, url, allowLoopback = false, maxBytes = MAX_INSTALLER, onProgress = () => {}, userAgent = "LuluPet", stallMs = STALL_MS }) {
   return new Promise((resolve, reject) => {
-    if (!isTrustedAssetURL(url, { allowLoopback })) { reject(new UpdateError("下载地址不在 GitHub 上，为了安全没有下载", "url")); return; }
+    if (!isTrustedAssetURL(url, { allowLoopback })) { reject(new UpdateError(i18n.t("下载地址不在 GitHub 上，为了安全没有下载"), "url")); return; }
     let done = false, redirects = 0, timer = null;
     const finish = (err, val) => {
       if (done) return;
@@ -204,40 +205,40 @@ function download({ net, url, allowLoopback = false, maxBytes = MAX_INSTALLER, o
       clearTimeout(timer);
       if (err) { try { req.abort(); } catch {} reject(err); } else resolve(val);
     };
-    const poke = () => { clearTimeout(timer); timer = setTimeout(() => finish(new UpdateError("下载太久没有进展（网络断了？）", "net")), stallMs); };
+    const poke = () => { clearTimeout(timer); timer = setTimeout(() => finish(new UpdateError(i18n.t("下载太久没有进展（网络断了？）"), "net")), stallMs); };
     const req = net.request({ url, redirect: "manual", cache: "no-store" });
     try { req.setHeader("User-Agent", userAgent); } catch {}
     req.on("redirect", (_status, _method, redirectUrl) => {
       redirects++;
       if (redirects > 5 || !isTrustedAssetURL(redirectUrl, { allowLoopback })) {
-        finish(new UpdateError("下载被转到了 GitHub 以外的地址，为了安全没有下载", "url"));
+        finish(new UpdateError(i18n.t("下载被转到了 GitHub 以外的地址，为了安全没有下载"), "url"));
         return;
       }
       poke();
       req.followRedirect();
     });
     req.on("response", (res) => {
-      if (res.statusCode !== 200) { finish(new UpdateError(`下载失败（HTTP ${res.statusCode}）`, "net")); return; }
+      if (res.statusCode !== 200) { finish(new UpdateError(i18n.t("下载失败（HTTP {status}）", { status: res.statusCode }), "net")); return; }
       const lenHeader = res.headers && (res.headers["content-length"] || res.headers["Content-Length"]);
       const total = Number(Array.isArray(lenHeader) ? lenHeader[0] : lenHeader) || null;
-      if (total && total > maxBytes) { finish(new UpdateError("安装包大得不正常，没有下载", "size")); return; }
+      if (total && total > maxBytes) { finish(new UpdateError(i18n.t("安装包大得不正常，没有下载"), "size")); return; }
       const chunks = [];
       let got = 0;
       res.on("data", (c) => {
         if (done) return;
         got += c.length;
-        if (got > maxBytes) { finish(new UpdateError("安装包大得不正常，没有下载", "size")); return; }
+        if (got > maxBytes) { finish(new UpdateError(i18n.t("安装包大得不正常，没有下载"), "size")); return; }
         chunks.push(c);
         poke();
         onProgress(got, total);
       });
       res.on("end", () => {
-        if (total && got !== total) { finish(new UpdateError("下载不完整", "net")); return; }
+        if (total && got !== total) { finish(new UpdateError(i18n.t("下载不完整"), "net")); return; }
         finish(null, Buffer.concat(chunks));
       });
-      res.on("error", (e) => finish(new UpdateError(`下载失败：${(e && e.message) || e}`, "net")));
+      res.on("error", (e) => finish(new UpdateError(i18n.t("下载失败：{error}", { error: (e && e.message) || e }), "net")));
     });
-    req.on("error", (e) => finish(new UpdateError(`下载失败：${(e && e.message) || e}`, "net")));
+    req.on("error", (e) => finish(new UpdateError(i18n.t("下载失败：{error}", { error: (e && e.message) || e }), "net")));
     poke();
     req.end();
   });
@@ -276,20 +277,20 @@ function relaunchArgs(argv) {
 // ---------------------------------------------------------------- 文字（托盘 / 设置 / 对话框）
 
 const COPY = {
-  oneClick: (v) => `⬆️ 更新到 v${v}（一键）`,
-  manual: (v) => `⬆️ 有新版本 v${v} · 去下载`,
-  manualFallback: (v) => `　去下载页下载 v${v} 的安装包`,
-  downloading: (v, pct) => `⬇️ 正在下载 v${v}…${pct == null ? "" : ` ${pct}%`}`,
-  verifying: "🔐 正在检查安装包的签名…",
-  installing: (v) => `⏳ 正在安装 v${v}，马上重新打开…`,
-  confirmMessage: (v) => `现在更新到 v${v}？`,
-  confirmDetail: "大约 1–2 分钟，会自动重新打开。聊天记录、配对、设置和开机启动都会保留。",
-  notifyTitle: "噜噜桌宠有新版本",
-  notifyOneClick: (v) => `v${v} 已发布。点这里，或者托盘 🍊 里的「更新到 v${v}（一键）」。`,
-  notifyManual: (v) => `v${v} 已发布，点这里去下载新的安装包。`,
-  downloadingNote: (v) => `正在下载 v${v}，下好以后会自动安装并重新打开。`,
-  failedMessage: "这次没能自动更新",
-  failedDetail: (reason) => `${reason}。\n\n没有安装任何东西，现在用的版本照常能用。也可以去下载页下载新的安装包手动安装。`,
+  oneClick: (v) => i18n.t("⬆️ 更新到 v{v}（一键）", { v }),
+  manual: (v) => i18n.t("⬆️ 有新版本 v{v} · 去下载", { v }),
+  manualFallback: (v) => i18n.t("　去下载页下载 v{v} 的安装包", { v }),
+  downloading: (v, pct) => (pct == null ? i18n.t("⬇️ 正在下载 v{v}…", { v }) : i18n.t("⬇️ 正在下载 v{v}… {pct}%", { v, pct })),
+  get verifying() { return i18n.t("🔐 正在检查安装包的签名…"); },
+  installing: (v) => i18n.t("⏳ 正在安装 v{v}，马上重新打开…", { v }),
+  confirmMessage: (v) => i18n.t("现在更新到 v{v}？", { v }),
+  get confirmDetail() { return i18n.t("大约 1–2 分钟，会自动重新打开。聊天记录、配对、设置和开机启动都会保留。"); },
+  get notifyTitle() { return i18n.t("噜噜桌宠有新版本"); },
+  notifyOneClick: (v) => i18n.t("v{v} 已发布。点这里，或者托盘 🍊 里的「更新到 v{v}（一键）」。", { v }),
+  notifyManual: (v) => i18n.t("v{v} 已发布，点这里去下载新的安装包。", { v }),
+  downloadingNote: (v) => i18n.t("正在下载 v{v}，下好以后会自动安装并重新打开。", { v }),
+  get failedMessage() { return i18n.t("这次没能自动更新"); },
+  failedDetail: (reason) => i18n.t("{reason}。\n\n没有安装任何东西，现在用的版本照常能用。也可以去下载页下载新的安装包手动安装。", { reason }),
 };
 
 // ---------------------------------------------------------------- 流程
@@ -453,8 +454,8 @@ function createUpdater(deps) {
     const v = release.version;
     setPhase("confirming");
     const { response } = await deps.dialog.showMessageBox({
-      type: "question", title: "噜噜桌宠更新", message: COPY.confirmMessage(v), detail: COPY.confirmDetail,
-      buttons: ["现在更新", "以后"], defaultId: 0, cancelId: 1, noLink: true,
+      type: "question", title: i18n.t("噜噜桌宠更新"), message: COPY.confirmMessage(v), detail: COPY.confirmDetail,
+      buttons: [i18n.t("现在更新"), i18n.t("以后")], defaultId: 0, cancelId: 1, noLink: true,
     });
     if (response !== 0) { setPhase("available"); return; }
     try {
@@ -463,8 +464,8 @@ function createUpdater(deps) {
         : (deps.processArch === "x64" || deps.processArch === "arm64" ? deps.processArch : null);
       const names = assetNames(deps.platform, arch);
       const sources = names ? downloadSources(release, names, { mirror: useMirror }) : [];
-      if (!names || !sources.length) throw new UpdateError("这个版本没有适合这台电脑的安装包", "asset");
-      if (!sources.some((x) => x.sig)) throw new UpdateError(SIG_REASON.missing, "sig");
+      if (!names || !sources.length) throw new UpdateError(i18n.t("这个版本没有适合这台电脑的安装包"), "asset");
+      if (!sources.some((x) => x.sig)) throw new UpdateError(i18n.t(SIG_REASON.missing), "sig");
       log.log(`[update] 下载 ${names.file}（${arch}）`);
       setPhase("downloading", 0);
       showNote(COPY.downloadingNote(v));
@@ -482,12 +483,12 @@ function createUpdater(deps) {
       if (target.kind === "nsis") launchWindowsInstaller(target, names.file, data);
       else replaceAppImage(target, data);
     } catch (err) {
-      const reason = err instanceof UpdateError ? err.reason : `出了点问题：${(err && err.message) || err}`;
+      const reason = err instanceof UpdateError ? err.reason : i18n.t("出了点问题：{error}", { error: (err && err.message) || err });
       log.warn("[update] 一键更新没成功:", reason);
       setPhase("available");
       const { response } = await deps.dialog.showMessageBox({
-        type: "warning", title: "噜噜桌宠更新", message: COPY.failedMessage, detail: COPY.failedDetail(reason),
-        buttons: ["去下载", "关闭"], defaultId: 0, cancelId: 1, noLink: true,
+        type: "warning", title: i18n.t("噜噜桌宠更新"), message: COPY.failedMessage, detail: COPY.failedDetail(reason),
+        buttons: [i18n.t("去下载"), i18n.t("关闭@@button")], defaultId: 0, cancelId: 1, noLink: true,
       });
       if (response === 0) deps.openPage();
     }
@@ -503,20 +504,20 @@ function createUpdater(deps) {
       const src = sources[i];
       if (i > 0) onRestart();
       try {
-        if (!src.sig) throw new UpdateError(SIG_REASON.missing, "sig");
+        if (!src.sig) throw new UpdateError(i18n.t(SIG_REASON.missing), "sig");
         const stallMs = src.mirror ? MIRROR_STALL_MS : STALL_MS;
         const sig = await download({ net: deps.net, url: src.sig, allowLoopback: loopbackFeed, maxBytes: MAX_SIG, userAgent: ua, stallMs });
         const data = await download({ net: deps.net, url: src.file, allowLoopback: loopbackFeed, userAgent: ua, onProgress, stallMs });
         onVerify();
         const ok = verifySignature(data, sig.toString("utf8"), publicKey);
         if (ok !== "ok") {
-          log.warn(`[update] 签名检查没通过（${ok}）${src.mirror ? "，改用 GitHub" : "，不安装"}`);
-          throw new UpdateError(SIG_REASON[ok], "sig");
+          log.warn(`[update] 签名检查没通过（${ok}）${src.mirror ? "，改用 GitHub" : "，不安装"}`);   // i18n-ignore: log
+          throw new UpdateError(i18n.t(SIG_REASON[ok]), "sig");
         }
         return data;
       } catch (err) {
         lastErr = err;
-        if (i < sources.length - 1) log.warn(`[update] ${src.mirror ? "下载镜像" : "这个来源"}没成功，换下一个:`, err && err.reason ? err.reason : err && err.message ? err.message : err);
+        if (i < sources.length - 1) log.warn(`[update] ${src.mirror ? "下载镜像" : "这个来源"}没成功，换下一个:`, err && err.reason ? err.reason : err && err.message ? err.message : err);   // i18n-ignore: log
       }
     }
     throw lastErr;
@@ -526,7 +527,7 @@ function createUpdater(deps) {
     const N = deps.Notification;
     if (!N || (N.isSupported && !N.isSupported())) return;
     try {
-      const n = new N({ title: "噜噜桌宠更新", body, silent: true });
+      const n = new N({ title: i18n.t("噜噜桌宠更新"), body, silent: true });
       notes.push(n);
       n.show();
     } catch {}
@@ -576,7 +577,7 @@ function createUpdater(deps) {
       fs.renameSync(tmp, target.file);
     } catch (e) {
       try { fs.unlinkSync(tmp); } catch {}
-      throw new UpdateError(`没法替换 ${path.basename(target.file)}（${(e && e.code) || e}）`, "fs");
+      throw new UpdateError(i18n.t("没法替换 {file}（{code}）", { file: path.basename(target.file), code: (e && e.code) || e }), "fs");
     }
     const bash = typeof fs.existsSync === "function" && fs.existsSync("/bin/bash") ? "/bin/bash" : null;
     const [cmd, args] = linuxRelaunchCommand({ pid: deps.pid, appImage: target.file, args: relaunchArgs(deps.argv || []), bash });

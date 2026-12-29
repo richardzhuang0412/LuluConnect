@@ -7,9 +7,10 @@ import { h, setChildren } from "../dom.js";
 import { openSheet } from "../sheets.js";
 import { createGroupFeature } from "../lounge/group-feature.js";
 import { loungeRowText } from "./logic.js";
+import * as i18n from "../../core/i18n.js";
 
 export function createMiniLounge({ deviceId, isQuiet, look, openSettings }) {
-  const row = h("button.mi-lounge", { type: "button", hidden: true, "aria-label": "打开客厅", onclick: () => open() });
+  const row = h("button.mi-lounge", { type: "button", hidden: true, "aria-label": i18n.t("打开客厅"), onclick: () => open() });
   let detachSheet = null;
 
   const group = createGroupFeature({
@@ -23,7 +24,7 @@ export function createMiniLounge({ deviceId, isQuiet, look, openSettings }) {
     if (group.pipOK() && await group.popout({ quiet: true })) return;
     detachSheet?.();
     const box = h("div.mi-lounge-sheet");
-    openSheet({ icon: "🏠", title: "客厅", body: box });
+    openSheet({ icon: "🏠", title: i18n.t("客厅"), body: box });
     const detach = group.attachView(box);
     // the sheet has no close callback: the room goes (and stops counting as open) once its box leaves the page
     let watch = null;

@@ -489,20 +489,20 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
         button.onClick = { [weak self] in self?.onButton?() }
         ackButton.title = Visits.ackTitle
         ackButton.onClick = { [weak self] in self?.onAck?() }
-        replyButton.title = "回复"
+        replyButton.title = L("回复")
         replyButton.isHidden = true
         replyButton.onClick = { [weak self] in self?.onStartReply?() }
-        sendReplyButton.title = "发送"
+        sendReplyButton.title = L("发送")
         sendReplyButton.isHidden = true
         sendReplyButton.onClick = { [weak self] in
             guard let self else { return }
             self.onSubmitReply?(self.replyField.stringValue)
         }
-        stickerReplyButton.title = "表情"
+        stickerReplyButton.title = L("表情@@button")
         stickerReplyButton.isHidden = true
-        stickerReplyButton.toolTip = "回个表情（按 Tab 也可以）"
+        stickerReplyButton.toolTip = L("回个表情（按 Tab 也可以）")
         stickerReplyButton.onClick = { [weak self] in self?.onPickSticker?() }
-        replyField.placeholderString = "回复 TA…（Esc 取消）"   // longer ones are cut off beside 表情 and 发送
+        replyField.placeholderString = L("回复 TA…（Esc 取消）")   // longer ones are cut off beside 表情 and 发送
         replyField.font = Effects.roundedFont(12.5, weight: .regular)
         replyField.focusRingType = .none
         replyField.isBezeled = true
@@ -698,7 +698,7 @@ private final class BubbleView: NSView, NSTextFieldDelegate {
     }
 
     func setPendingCount(_ n: Int) {
-        footer.stringValue = n > 0 ? "（还有 \(n) 条）" : ""
+        footer.stringValue = n > 0 ? L("（还有 {n} 条）", ["n": n]) : ""
         footer.isHidden = n == 0
         footer.alignment = hasButtonRow ? .left : .right   // with buttons: footer on the left, buttons on the right
         needsLayout = true

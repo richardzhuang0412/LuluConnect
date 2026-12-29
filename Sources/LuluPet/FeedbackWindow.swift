@@ -153,7 +153,7 @@ final class FeedbackWindow: NSWindow {
 
     init(model: FeedbackModel) {
         self.model = model
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 440),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: FeedbackView.height),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // drawn light like Settings, also in Dark Mode
         title = L("噜噜桌宠 · 意见反馈")
@@ -163,7 +163,7 @@ final class FeedbackWindow: NSWindow {
         NotificationCenter.default.addObserver(self, selector: #selector(occlusionChanged),
                                                name: NSWindow.didChangeOcclusionStateNotification, object: self)
         contentView = NSHostingView(rootView: FeedbackView(model: model))
-        setContentSize(NSSize(width: 420, height: 440))
+        setContentSize(NSSize(width: 420, height: FeedbackView.height))
         center()
     }
 
@@ -186,6 +186,8 @@ final class FeedbackWindow: NSWindow {
 private struct FeedbackView: View {
     @ObservedObject var model: FeedbackModel
     static let accent = Color(red: 0.91, green: 0.54, blue: 0.29)
+    /// The English texts wrap to more lines; at 440 the send button would be cut off.
+    static var height: CGFloat { L10n.language == "zh" ? 440 : 480 }
     private static let ok = Color(red: 0.36, green: 0.62, blue: 0.38)
 
     var body: some View {
@@ -206,7 +208,7 @@ private struct FeedbackView: View {
             }
         }
         .padding(22)
-        .frame(width: 420, height: 440, alignment: .top)
+        .frame(width: 420, height: Self.height, alignment: .top)
         .tint(Self.accent)
     }
 

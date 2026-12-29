@@ -12,6 +12,7 @@ import { openSheet } from "./sheets.js";
 import { openMenu } from "./menu.js";
 import { TZ } from "./deps.js";
 import { getManifest, url, image, outfitIds, outfitLabel } from "./assets.js";
+import * as i18n from "../core/i18n.js";
 import { wardrobeModel, badges, cardName, thumbStyle, spriteDraw, AUTO_MINUTES } from "../core/wardrobe.js";
 
 const THUMB_PX = 80;        // card picture width (CSS px); the sheet cells are 120 × 160
@@ -205,10 +206,10 @@ export function openWardrobe({ outfits }) {
  * → {button, grid, update()} — call update() after the character / value changed.
  */
 export function lookPicker({ character, ids, value, onPick }) {
-  const grid = h("div.wd-mini", { role: "group", "aria-label": "造型", hidden: true });
+  const grid = h("div.wd-mini", { role: "group", "aria-label": i18n.t("造型@@one"), hidden: true });
   arrowKeys(grid);
   const button = h("button.pill-btn.small.wd-look", { type: "button", "aria-expanded": "false",
-    onclick: () => { grid.hidden = !grid.hidden; button.setAttribute("aria-expanded", String(!grid.hidden)); if (!grid.hidden) update(); } }, "👀 看看样子");
+    onclick: () => { grid.hidden = !grid.hidden; button.setAttribute("aria-expanded", String(!grid.hidden)); if (!grid.hidden) update(); } }, i18n.t("👀 看看样子"));
   function update() {
     if (grid.hidden) return;   // nothing requested until it is opened
     const c = character(), v = value();

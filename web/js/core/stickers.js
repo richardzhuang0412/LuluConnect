@@ -2,6 +2,7 @@
 // localStorage keys `stickerQuickBar` (array of ids), `stickerSendCounts` ({id: n}), `stickerRecent` ({id: ms}).
 // `visible` = ids the current mode may show (solo hides intimate ones) and this build has. `demoted` (v0.26 「朋友动作优先」)
 // = ids listed after the others: friend mode's intimate stickers, else none.
+import * as i18n from "./i18n.js";
 
 export const MAX_QUICK_BAR = 8;
 export const MAX_FREQUENT = 16;
@@ -16,15 +17,15 @@ export const DEFAULT_FAVORITES = Object.freeze([
 
 /** 「全部表情」 sections in order (StickerGroup). */
 export const STICKER_GROUPS = Object.freeze([
-  { id: "love", title: "爱意 · 撒娇" },
-  { id: "happy", title: "开心 · 得意 · 加油" },
-  { id: "sad", title: "委屈 · 生气 · 难过" },
-  { id: "wow", title: "无语 · 惊讶 · 疑问" },
-  { id: "daily", title: "作息 · 日常" },
-  { id: "reply", title: "回应 · 招呼" },
-  { id: "season", title: "天气 · 节日" },
+  { id: "love", title: i18n.tk("爱意 · 撒娇") },
+  { id: "happy", title: i18n.tk("开心 · 得意 · 加油") },
+  { id: "sad", title: i18n.tk("委屈 · 生气 · 难过") },
+  { id: "wow", title: i18n.tk("无语 · 惊讶 · 疑问") },
+  { id: "daily", title: i18n.tk("作息 · 日常") },
+  { id: "reply", title: i18n.tk("回应 · 招呼") },
+  { id: "season", title: i18n.tk("天气 · 节日") },
 ]);
-export const OTHER_GROUP_TITLE = "其他";
+export const OTHER_GROUP_TITLE = i18n.tk("其他");
 
 const own = (obj, k) => (obj != null && Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : undefined);
 const count = (counts, id) => { const v = own(counts, id); return typeof v === "number" ? v : 0; };
@@ -206,10 +207,26 @@ export function searchTier(q, s) {
   return null;
 }
 
+/** The English name and search words, on top of the Chinese ones (English only): 0 exact name · 1 name prefix ·
+ * 2 a later word of the name, or (3+ letters) anywhere in it · 6 the start of a search word, or the group title. */
+function englishTier(q, s) {
+  if (i18n.getLang() === "zh") return null;
+  const words = String(i18n.t(s.label)).split(/[^\p{L}\p{N}']+/u).map(normalizeQuery).filter(Boolean);
+  const name = normalizeQuery(i18n.t(s.label));
+  if (name === q) return 0;
+  if (name.startsWith(q)) return 1;
+  if (words.some((w) => w.startsWith(q)) || (q.length >= 3 && name.includes(q))) return 2;
+  const key = `${s.label}@@keywords`, more = i18n.t(key);
+  const extra = more === s.label ? [] : more.split(",");
+  if ([...extra, i18n.t(groupTitle(s.group))].some((k) => normalizeQuery(k).startsWith(q)
+    || String(k).split(/\s+/).some((w) => normalizeQuery(w).startsWith(q)))) return 6;
+  return null;
+}
+
 /** True when `query` finds sticker `s` (an empty query finds everything). */
 export function matchesSticker(query, s) {
   const q = normalizeQuery(query);
-  return q === "" || searchTier(q, s) !== null;
+  return q === "" || searchTier(q, s) !== null || englishTier(q, s) !== null;
 }
 
 /**
@@ -220,8 +237,11 @@ export function searchStickers(query, stickers) {
   const q = normalizeQuery(query);
   if (q === "") return stickers.map((s) => s.id);
   const hits = [];
-  stickers.forEach((s, i) => { const t = searchTier(q, s); if (t !== null) hits.push({ t, i, id: s.id }); });
-  return hits.sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.id);
+  stickers.forEach((s, i) => {
+    const tiers = [searchTier(q, s), englishTier(q, s)].filter((x) => x !== null);
+    if (tiers.length) hits.push({ tier: Math.min(...tiers), i, id: s.id });
+  });
+  return hits.sort((a, b) => a.tier - b.tier || a.i - b.i).map((x) => x.id);
 }
 
 /**

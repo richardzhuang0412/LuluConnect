@@ -963,3 +963,12 @@ costume_lumei_furcoat_idle_01.gif  https://www.bilibili.com/video/BV1L14B6gE6Z  
 costume_lumei_dino_idle_01.gif  https://www.bilibili.com/video/BV1f8Yj6aECu  (小花有点白) 0.0-0.63s
 costume_lumei_queen_idle_01.gif  https://www.bilibili.com/video/BV1jGYm6jE3V  (小花有点白) 15.6-17.1s
 costume_lumei_wedding_idle_01.gif  https://www.bilibili.com/video/BV1WWJp69En9  (小花有点白) 0.0-0.8s
+# 噜妹 4 outfits (v0.38): cut by design/outfits-v2/lumei-new/make_funny.py from paused-video screen captures (no download), already cut out
+costume_lumei_caveman_idle_01.webp  https://www.bilibili.com/video/BV1PGeX6yETj  (小花有点白) 12.9-13.2s
+costume_lumei_caveman_react_01.webp  https://www.bilibili.com/video/BV1PGeX6yETj  (小花有点白) 12.9-13.45s
+costume_lumei_ghost_idle_01.webp  https://www.bilibili.com/video/BV1BExk6nEbp  (小花有点白) 0.45-1.0s
+costume_lumei_ghost_react_01.webp  https://www.bilibili.com/video/BV1BExk6nEbp  (小花有点白) 8.25-8.75s
+costume_lumei_penguin_idle_01.webp  https://www.bilibili.com/video/BV1f8Yj6aECu  (小花有点白) 16.0-16.45s
+costume_lumei_penguin_react_01.webp  https://www.bilibili.com/video/BV1f8Yj6aECu  (小花有点白) 15.35-15.65s
+costume_lumei_tiger_idle_01.webp  https://www.bilibili.com/video/BV1BExk6nEbp  (小花有点白) 19.75-20.9s
+costume_lumei_tiger_react_01.webp  https://www.bilibili.com/video/BV1BExk6nEbp  (小花有点白) 20.95-21.8s

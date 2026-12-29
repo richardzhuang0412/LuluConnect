@@ -169,7 +169,7 @@ private struct RecipientPickerView: View {
                         .onTapGesture { model.pick(row.id) }
                 }
             }
-            Text("↩ 发送 · esc 取消")
+            Text(L("↩ 发送 · esc 取消"))
                 .font(.system(size: 10, design: .rounded))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -206,10 +206,10 @@ private struct RecipientPickerView: View {
             Spacer(minLength: 4)
             Text(row.tag)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(row.tag == "情侣" ? Color(red: 0.85, green: 0.3, blue: 0.5) : Color(red: 0.2, green: 0.45, blue: 0.8))
+                .foregroundStyle(row.tag == L("情侣") ? Color(red: 0.85, green: 0.3, blue: 0.5) : Color(red: 0.2, green: 0.45, blue: 0.8))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Capsule().fill(row.tag == "情侣" ? Color(red: 1.0, green: 0.88, blue: 0.92) : Color(red: 0.87, green: 0.92, blue: 1.0)))
+                .background(Capsule().fill(row.tag == L("情侣") ? Color(red: 1.0, green: 0.88, blue: 0.92) : Color(red: 0.87, green: 0.92, blue: 1.0)))
         }
         .padding(.horizontal, 6)
         .frame(height: 52)

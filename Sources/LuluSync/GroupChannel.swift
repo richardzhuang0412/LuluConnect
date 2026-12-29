@@ -22,10 +22,10 @@ public enum GroupSetup {
     /// Joins as a new member: claims the first free slot, then writes a `join` message (and the name for a new group).
     public static func join(code: String, server: ServerKind, databaseURL: String?, profile: GroupProfile, app: String?, defaults: UserDefaults?,
                             session: URLSession = .shared, now: Int64 = nowMs(), name: String? = nil) async throws -> GroupConfig {
-        guard let normalized = GroupCode.normalize(code) else { throw Failure.bad("群码格式不对（应该是 G1- 开头的 30 个字符）") }
+        guard let normalized = GroupCode.normalize(code) else { throw Failure.bad(L("群码格式不对（应该是 G1- 开头的 30 个字符）")) }
         var cfg = GroupConfig(code: normalized, server: server, databaseURL: server == .firebase ? databaseURL : nil, slot: "m1",
                               k: GroupSlot.newClaimKey(), joinedAt: now, profile: profile, name: name)
-        guard let client = GroupClient.forConfig(cfg, defaults: defaults, session: session) else { throw Failure.bad("群码格式不对") }
+        guard let client = GroupClient.forConfig(cfg, defaults: defaults, session: session) else { throw Failure.bad(L("群码格式不对")) }
         do {
             if try await client.closedAt() != nil { throw Failure.closed }
             guard let m = try await client.claimSlot(profile: profile, k: cfg.k, joinedAt: now, app: app) else { throw Failure.full }
@@ -40,14 +40,14 @@ public enum GroupSetup {
         } catch let e as Failure {
             throw e
         } catch {
-            throw Failure.bad(GroupClient.problem(error, server: server) ?? "连不上服务器，等会儿再试")
+            throw Failure.bad(GroupClient.problem(error, server: server) ?? L("连不上服务器，等会儿再试"))
         }
     }
 
     /// What a code shows before joining: the name and the members (for 「我已经在群里，是 X」).
     public static func peek(code: String, server: ServerKind, databaseURL: String?, defaults: UserDefaults?,
                             session: URLSession = .shared) async throws -> (name: String?, members: [GroupMember]) {
-        guard let keys = GroupKeys(code: code) else { throw Failure.bad("群码格式不对（应该是 G1- 开头的 30 个字符）") }
+        guard let keys = GroupKeys(code: code) else { throw Failure.bad(L("群码格式不对（应该是 G1- 开头的 30 个字符）")) }
         let client = GroupClient(databaseURL: GroupClient.url(server: server, databaseURL: databaseURL, defaults: defaults), keys: keys, server: server, session: session)
         do {
             if try await client.closedAt() != nil { throw Failure.closed }
@@ -56,7 +56,7 @@ public enum GroupSetup {
         } catch let e as Failure {
             throw e
         } catch {
-            throw Failure.bad(GroupClient.problem(error, server: server) ?? "连不上服务器，等会儿再试")
+            throw Failure.bad(GroupClient.problem(error, server: server) ?? L("连不上服务器，等会儿再试"))
         }
     }
 
@@ -87,8 +87,8 @@ public final class GroupChannel {
         case removed(String)
     }
 
-    public static let removedReason = "你已经不在这个群里了（在别的设备上退出了，或者这个位置换了人）"
-    public static let deletedReason = "这个群已经被删掉了（有人点了「删除我们的群数据」）"
+    public static var removedReason: String { L("你已经不在这个群里了（在别的设备上退出了，或者这个位置换了人）") }
+    public static var deletedReason: String { L("这个群已经被删掉了（有人点了「删除我们的群数据」）") }
 
     /// Closed or removed: nothing runs any more, nothing is written; the UI shows why.
     public var isHalted: Bool {

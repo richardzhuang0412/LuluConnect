@@ -94,7 +94,28 @@ export async function loadLatest(fetchFn = globalThis.fetch, timeoutMs = LATEST_
 
 // ---------------------------------------------------------------- the page
 
-function fill(root, { latest, arch }) {
+/** The words this script writes itself, by the page's <html lang>: download.html (Chinese) and en/download.html. */
+const TEXT = {
+  zh: {
+    size: (s) => `约 ${s}`,
+    others: "别的系统的下载和安装教程",
+    copied: "已复制",
+    copyFailed: "复制不了，请手动选中",
+    latest: (version, date) => `最新版 v${version}${date ? " · " + date : ""} · 免费，不用注册账号。`,
+    fallback: "国内下载通道暂时没开，先走备用下载，可能会比较慢；如果下不动，过一会儿再试，或者先用网页版。",
+  },
+  en: {
+    size: (s) => `About ${s}`,
+    others: "Downloads and guides for other systems",
+    copied: "Copied",
+    copyFailed: "Couldn’t copy. Select it yourself",
+    latest: (version, date) => `Latest version v${version}${date ? " · " + date : ""} · Free, no account needed.`,
+    fallback: "Our download server isn’t available right now, so these are backup links and may be slow. If a download won’t finish, try again later or use the web app.",
+  },
+};
+const textFor = (doc) => (/^en\b/i.test(doc?.documentElement?.lang ?? "") ? TEXT.en : TEXT.zh);
+
+function fill(root, { latest, arch, text }) {
   const sub = (s) => s.replace("{arch}", arch);
   root.classList.toggle("arch-x64", arch === "x64");
   root.classList.toggle("arch-arm64", arch === "arm64");
@@ -102,7 +123,7 @@ function fill(root, { latest, arch }) {
     const link = assetLink(latest, sub(a.dataset.asset));
     a.href = link.href;
     const size = a.querySelector("[data-size]");
-    if (size) size.textContent = link.size ? `约 ${fmtSize(link.size)}` : "";
+    if (size) size.textContent = link.size ? text.size(fmtSize(link.size)) : "";
   }
   const intel = macHasIntel(latest);
   for (const n of root.querySelectorAll("[data-mac-intel]")) n.hidden = !intel;
@@ -111,7 +132,7 @@ function fill(root, { latest, arch }) {
   for (const n of root.querySelectorAll("[data-cmd]")) n.textContent = savedNames(latest, sub(n.dataset.cmd));
 }
 
-function layout(doc, os) {
+function layout(doc, os, text) {
   const slot = doc.getElementById("main-slot"), box = doc.getElementById("plats");
   const sections = [...box.querySelectorAll(":scope > .plat")];
   const main = sections.find((s) => s.dataset.plat === os);
@@ -120,7 +141,7 @@ function layout(doc, os) {
   const others = doc.createElement("details");
   others.className = "others";
   const sum = doc.createElement("summary");
-  sum.textContent = "别的系统的下载和安装教程";
+  sum.textContent = text.others;
   others.appendChild(sum);
   for (const s of sections.filter((x) => x !== main)) {
     const d = doc.createElement("details");
@@ -135,10 +156,11 @@ function layout(doc, os) {
 
 export async function init(win = globalThis.window) {
   const doc = win.document, nav = win.navigator;
-  const state = { arch: "x64", latest: null };
+  const text = textFor(doc);
+  const state = { arch: "x64", latest: null, text };
   const first = detectPlatform({ ua: nav.userAgent, platform: nav.userAgentData?.platform || nav.platform || "", maxTouchPoints: nav.maxTouchPoints || 0 });
   state.arch = first.arch;
-  layout(doc, first.os);
+  layout(doc, first.os, text);
   const render = () => fill(doc.body, state);
   render();
 
@@ -146,8 +168,8 @@ export async function init(win = globalThis.window) {
     const t = e.target.closest?.("[data-arch-set],[data-copy]");
     if (!t) return;
     if (t.dataset.archSet) { state.arch = t.dataset.archSet; render(); return; }
-    const text = t.dataset.copy;
-    Promise.resolve(nav.clipboard?.writeText?.(text)).then(() => { t.textContent = "已复制"; }, () => { t.textContent = "复制不了，请手动选中"; });
+    const copy = t.dataset.copy;
+    Promise.resolve(nav.clipboard?.writeText?.(copy)).then(() => { t.textContent = text.copied; }, () => { t.textContent = text.copyFailed; });
   });
 
   // Windows on ARM says x64 in the UA string; Chromium can tell the real CPU.
@@ -160,9 +182,9 @@ export async function init(win = globalThis.window) {
   render();
   const line = doc.getElementById("ver-line"), note = doc.getElementById("note");
   if (state.latest) {
-    line.textContent = `最新版 v${state.latest.version}${state.latest.date ? " · " + state.latest.date : ""} · 免费，不用注册账号。`;
+    line.textContent = text.latest(state.latest.version, state.latest.date);
   } else {
-    note.textContent = "国内下载通道暂时没开，先走备用下载，可能会比较慢；如果下不动，过一会儿再试，或者先用网页版。";
+    note.textContent = text.fallback;
     note.hidden = false;
   }
   doc.documentElement.dataset.ready = state.latest ? "mirror" : "fallback";

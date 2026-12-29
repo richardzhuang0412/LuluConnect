@@ -1,4 +1,5 @@
 // Tiny DOM builder. Text only ever goes in through textContent / setAttribute (spec §8: no HTML parsing of any string).
+import * as i18n from "../core/i18n.js";
 
 /**
  * h("button.btn.primary", {onclick, title, type}, "发送", child…)
@@ -87,13 +88,18 @@ export function toast(text, ms = 3500) {
 /** "刚刚" / "12 分钟前" / "3 小时前" / "昨天" / "10月2日" (PartnerBadge.ago). */
 export function ago(fromMs, nowMs = Date.now()) {
   const secs = (nowMs - fromMs) / 1000;
-  if (secs < 60) return "刚刚";
-  if (secs < 3600) return `${Math.floor(secs / 60)} 分钟前`;
+  if (secs < 60) return i18n.t("刚刚");
+  if (secs < 3600) return i18n.t("{n} 分钟前", { n: Math.floor(secs / 60) });
   const then = new Date(fromMs), now = new Date(nowMs);
-  if (then.toDateString() === now.toDateString() || secs < 6 * 3600) return `${Math.floor(secs / 3600)} 小时前`;
+  if (then.toDateString() === now.toDateString() || secs < 6 * 3600) return i18n.t("{n} 小时前", { n: Math.floor(secs / 3600) });
   const y = new Date(nowMs); y.setDate(y.getDate() - 1);
-  if (then.toDateString() === y.toDateString()) return "昨天";
-  return `${then.getMonth() + 1}月${then.getDate()}日`;
+  if (then.toDateString() === y.toDateString()) return i18n.t("昨天");
+  return i18n.getLang() === "en" ? then.toLocaleDateString(i18n.locale(), { month: "short", day: "numeric" })
+    : `${then.getMonth() + 1}月${then.getDate()}日`; // i18n-ignore: English dates come from the locale
 }
 
-export const nameOf = (character) => (character === "lumei" ? "噜妹" : "噜噜");
+/** 14:05 (English: 2:05 PM). */
+export const clockTime = (ms, timeZone) => new Intl.DateTimeFormat(i18n.locale(), { hour: i18n.getLang() === "en" ? "numeric" : "2-digit",
+  minute: "2-digit", hour12: i18n.getLang() === "en", timeZone }).format(new Date(ms));
+
+export const nameOf = (character) => (character === "lumei" ? i18n.t("噜妹") : i18n.t("噜噜"));

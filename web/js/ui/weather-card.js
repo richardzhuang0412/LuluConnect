@@ -5,6 +5,8 @@
 import { h, setChildren } from "./dom.js";
 import { fetchWeather, weatherText } from "./deps.js";
 import { store } from "./store.js";
+import * as i18n from "../core/i18n.js";
+import { timeLabel } from "../core/history.js";
 import { cityHint } from "../core/seat.js";   // Windows swaps seat.js: no Mac on the seat → 「设置 → 我」
 
 const REFRESH_MS = 30 * 60_000;
@@ -28,7 +30,7 @@ function cachePut(p, snap) {
 
 function localTime(tz) {
   try {
-    return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).format(new Date());
+    return timeLabel(Date.now(), tz);
   } catch { return ""; }
 }
 
@@ -36,7 +38,7 @@ function localTime(tz) {
 export function snapshotFor(place) { const p = validPlace(place); return p ? cacheGet(p) : null; }
 
 export function createWeatherCard({ onChange } = {}) {
-  const el = h("section.weather", { "aria-label": "天气" });
+  const el = h("section.weather", { "aria-label": i18n.t("天气") });
   const rows = { me: null, ta: null };       // {place, badge}
   const inflight = new Map();
   const lastTry = new Map();
@@ -75,15 +77,15 @@ export function createWeatherCard({ onChange } = {}) {
     return h("div.wx-row",
       h("span.wx-avatar", { "aria-hidden": "true" }, avatar),
       h("div.wx-main",
-        h("div.wx-title", h("span.wx-who", label), h("span.wx-city", { class: place ? null : "muted" }, place ? place.name : "还没设置城市")),
+        h("div.wx-title", h("span.wx-who", label), h("span.wx-city", { class: place ? null : "muted" }, place ? place.name : i18n.t("还没设置城市"))),
         h("div.wx-sub", sub)),
       right);
   }
 
   function render() {
     const list = [];
-    if (rows.ta) list.push(row("TA", rows.ta, rows.ta.avatar));
-    list.push(row("我", rows.me, rows.me?.avatar ?? "🙂"));
+    if (rows.ta) list.push(row(i18n.t("TA@@名字"), rows.ta, rows.ta.avatar));
+    list.push(row(i18n.t("我"), rows.me, rows.me?.avatar ?? "🙂"));
     if (!validPlace(rows.me?.place)) list.push(h("div.wx-hint", cityHint()));
     setChildren(el, list);
     onChange?.();

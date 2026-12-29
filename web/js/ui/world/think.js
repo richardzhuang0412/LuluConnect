@@ -7,6 +7,7 @@
 import { h } from "./dom.js";
 import { SpritePlayer } from "./sprite.js";
 import { thinkLook, toolClipPool } from "./rules.js";
+import { t } from "../../core/i18n.js";
 
 /** What the cloud draws for TA's pose → {clip, still, dim, badge: {sign|tiny}} (null without sprites). */
 export function sceneLook(catalog, scene, roll = (n) => Math.floor(Math.random() * n)) {
@@ -23,7 +24,7 @@ export function sceneLook(catalog, scene, roll = (n) => Math.floor(Math.random()
   if (kind === "quietStill") return { clip: quiet, still: true };
   if (kind === "focusClip") return { clip: focus, loop: true };
   if (kind === "focusStill") return { clip: quiet, still: true, badge: { tiny: "🍅" } };
-  if (kind === "dndStill") return { clip: quiet, still: true, badge: { sign: scene?.dndSign || "🔕 勿扰中" } };
+  if (kind === "dndStill") return { clip: quiet, still: true, badge: { sign: scene?.dndSign || t("🔕 勿扰中") } };
   if (kind && typeof kind === "object" && kind.weather) {
     const list = catalog.weather(c, kind.weather);
     return { clip: list[Math.min(list.length - 1, roll(list.length))].clip, loop: true };
@@ -67,7 +68,7 @@ export function createThink(world) {
     if (look.badge?.tiny) cloud.append(h(doc, "div.lw-think-tiny", look.badge.tiny));
     if (scene.bar) cloud.append(h(doc, "div.lw-think-bar", scene.bar));
     kids.push(cloud);
-    box = h(doc, "div.lw-think" + (peek ? ".peek" : ""), { "aria-label": peek ? "偷看 TA" : "想 TA" }, kids);
+    box = h(doc, "div.lw-think" + (peek ? ".peek" : ""), { "aria-label": peek ? t("偷看 TA") : t("想 TA") }, kids);
     if (peek) box.addEventListener("click", (e) => { e.stopPropagation(); close(); });
     world.layer.append(box);
     // Place: the dots start at my pet's head; the cloud leans to the side with more room.

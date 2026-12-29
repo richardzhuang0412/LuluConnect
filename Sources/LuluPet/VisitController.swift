@@ -166,7 +166,7 @@ final class VisitController {
     /// stored for TA (「先放在 TA 那儿啦」 / 「消息先存着」).
     func messageDidNotGoOut() {
         guard homeNotice != nil else { return }
-        homeNotice = "这条没发出去，在「记录」里可以重发"
+        homeNotice = L("这条没发出去，在「记录」里可以重发")
     }
     /// v0.14.4: the partner answered a 叫 TA 喝水 / 起来动动 while our pet was at their desk: the return toast says it
     /// (「TA 说马上喝 💧」…) instead of 「送到啦」. Cleared when used / on the next trip.
@@ -606,7 +606,7 @@ final class VisitController {
         let luluIsLeft = (hostCharacter == .lulu) == (h.midX < v.midX)
         let mirrored = Visits.coupleMirrored(clip: cc, host: hostCharacter.map(PetCharacter.init) ?? .lulu, visitor: visitorCharacter,
                                              hostIsLeft: h.midX < v.midX) ?? false
-        Self.log("meeting: couple \(name) (\(mirrored ? "mirrored" : "as drawn"), 噜噜 on the \(luluIsLeft ? "left" : "right"))")
+        Self.log("meeting: couple \(name) (\(mirrored ? "mirrored" : "as drawn"), 噜噜 on the \(luluIsLeft ? "left" : "right"))")  // i18n-ignore: log line
         host.setPetHidden(true)
         host.inputLocked = true
         visitor.playCouple(cc.clip, mirrored: mirrored, heightFactor: CGFloat(cc.heightFactor), centerX: (h.midX + v.midX) / 2, baseline: host.frame.minY) { [weak host] in
@@ -876,7 +876,7 @@ final class VisitController {
     func dispatchSend(kind: Message.Kind, reachable: Bool, partnerDND dnd: Bool = false, local: Event, send: (String) -> Message?) -> SendAction {
         let before = homeState
         let action = location.planSend(kind: kind, now: now, visitorHere: visitorState != .absent, reachable: reachable, partnerDND: dnd)
-        Self.log("send \(kind.rawValue) (home \(before.rawValue), visitor \(visitorState.rawValue), partner \(dnd ? "勿扰" : reachable ? "reachable" : "offline")) → \(action)")
+        Self.log("send \(kind.rawValue) (home \(before.rawValue), visitor \(visitorState.rawValue), partner \(dnd ? "勿扰" : reachable ? "reachable" : "offline")) → \(action)")  // i18n-ignore: log line
         guard let host else { return action }
         switch action {
         case .coolingDown(let remaining):
@@ -931,7 +931,7 @@ final class VisitController {
                 notice.dismiss()
                 homeSound(.goVisit)
                 let p = VisitGeometry.go(window: host.frame, spriteWidth: host.idleSpriteWidth, screen: screenFrame(for: host.frame), bounds: fullFrame(for: host.frame))
-                Self.log("bounce: partner \(dnd ? (partnerDND == nil && partnerFocusHold ? "专注" : "勿扰") : "offline") → run off the \(p.side.rawValue) edge, look for TA, come back (\(sent ? "sent, queued for TA" : "nothing sent"))")
+                Self.log("bounce: partner \(dnd ? (partnerDND == nil && partnerFocusHold ? "专注" : "勿扰") : "offline") → run off the \(p.side.rawValue) edge, look for TA, come back (\(sent ? "sent, queued for TA" : "nothing sent"))")  // i18n-ignore: log line
                 // Run off-screen like a real trip, "look around" out there for a moment, then come back.
                 host.lane = lane(for: host.frame)
                 host.run(toX: p.offscreenX) { [weak self] in

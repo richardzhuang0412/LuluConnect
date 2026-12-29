@@ -87,7 +87,7 @@ const TRAY_ICON_PATH = path.join(WEB_DIR, "icons", "favicon-32.png");
 
 // 原生对话框（网页的 confirm / alert）的标题用 app 名：不设就是 package.json 的 "lulupet-windows"。
 // userData 下面明确用 setPath 指定，不跟着名字走，所以改名不会搬走数据。
-app.setName("噜噜桌宠");
+app.setName("噜噜桌宠");   // i18n-ignore: installed name
 
 // 按 profile 隔离 userData，保证双宠本地测试时 localStorage / IndexedDB 互不干扰。
 // Windows：%APPDATA%\LuluPet-Windows；Linux：~/.config/lulupet（XDG_CONFIG_HOME）。
@@ -125,6 +125,9 @@ if (!gotLock) {
     process.exit(0);
   }
   app.once("ready", () => {
+    // 语言跟已经存下的偏好走（这个分支在下面加载偏好之前就返回了）
+    i18n.init(path.join(ASSET_ROOT, "Resources", "i18n", "en.json"));
+    try { const p = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "desktop-prefs.json"), "utf8")); i18n.setLang(p.lang, p.devI18n); } catch {}
     const t = instanceGuard.HOLDER_DIALOG;
     try { dialog.showMessageBoxSync({ type: "info", title: t.title, message: t.message, detail: t.detail, buttons: t.buttons, noLink: true }); } catch {}
     app.exit(0);
@@ -182,7 +185,7 @@ let server = null;
 let serverPort = portForProfile(cli.profile);
 let currentMode = "pet";
 let isPetHiddenByTray = false;
-let lastTrayInfo = { tooltip: "噜噜桌宠", unread: 0, partnerLine: "" };
+let lastTrayInfo = { unread: 0, partnerLine: "" };
 // {ta} in a translated string: the current pair, as the page last reported it
 i18n.setTaProvider(() => {
   const ta = lastTrayInfo.ta;
@@ -668,7 +671,7 @@ function createMainWindow() {
           maximizable: false,
           skipTaskbar: false,
           backgroundColor: "#fbf3ea",
-          title: "噜噜桌宠",
+          title: i18n.t("噜噜桌宠"),
           icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
           webPreferences: {
             sandbox: true,
@@ -743,7 +746,7 @@ function loungeWindowOptions(wa, saved) {
     transparent: false,
     hasShadow: true,
     backgroundColor: "#fbf4ea",
-    title: "噜噜客厅",
+    title: i18n.t("噜噜客厅"),
     autoHideMenuBar: true,
     resizable: true,
     minimizable: true,
@@ -793,13 +796,13 @@ function createLoungeWindow({ focus = true } = {}) {
   return win;
 }
 
-const loungeLabel = () => (loungeBadge > 0 ? `🏠 打开客厅（${loungeBadge > 99 ? "99+" : loungeBadge} 条新消息）` : "🏠 打开客厅");
+const loungeLabel = () => (loungeBadge > 0 ? i18n.t("🏠 打开客厅（{n} 条新消息）", { n: loungeBadge > 99 ? "99+" : loungeBadge }) : i18n.t("🏠 打开客厅"));
 
 /** 托盘 / 右键菜单里群的那一项：在群里 =「🏠 打开客厅」；不在群里 =「👥 群…」，打开设置（建群 / 加入），和 Mac 的「群…」一样。 */
 function loungeMenuItem(before = () => {}) {
   if (inGroup) return { label: loungeLabel(), click: () => { before(); createLoungeWindow(); } };
   return {
-    label: "👥 群…（建群 / 加入）",
+    label: i18n.t("👥 群…（建群 / 加入）"),
     click: () => {
       before();
       if (isPetHiddenByTray) togglePetVisible();
@@ -811,7 +814,7 @@ function loungeMenuItem(before = () => {}) {
 /** 托盘「💬 意见反馈…」：面板开在设置页，盖上意见反馈（渲染进程 window.__luluOpenFeedback）。`send` 只给测试换。 */
 function feedbackMenuItem(send = sendToRenderer) {
   return {
-    label: "💬 意见反馈…",
+    label: i18n.t("💬 意见反馈…"),
     click: () => {
       if (isPetHiddenByTray) togglePetVisible();
       send("openPanel", { tab: "settings", sheet: "feedback" });
@@ -822,7 +825,7 @@ function feedbackMenuItem(send = sendToRenderer) {
 /** 托盘「👗 造型衣橱…」（v0.30）：面板开在设置页，盖上造型衣橱（渲染进程 window.__luluOpenWardrobe）。`send` 只给测试换。 */
 function wardrobeMenuItem(send = sendToRenderer) {
   return {
-    label: "👗 造型衣橱…",
+    label: i18n.t("👗 造型衣橱…"),
     click: () => {
       if (isPetHiddenByTray) togglePetVisible();
       send("openPanel", { tab: "settings", sheet: "wardrobe" });
@@ -873,51 +876,51 @@ function trayTemplate() {
   const pairs = lastTrayInfo.pairs || [];
   const statusLabel = lastTrayInfo.partnerLine && !solo
     ? `${lastTrayInfo.partnerLine}`
-    : `噜噜桌宠${profileTag}`;
+    : i18n.t("噜噜桌宠") + profileTag;
 
   return [
     { label: statusLabel, enabled: false },
     ...(pairs.length >= 2 && !solo ? [{
-      label: "👥 和谁玩",
+      label: i18n.t("👥 和谁玩"),
       submenu: pairs.map((p) => ({
-        label: `${p.name}${p.online ? " ●" : ""}${p.unread ? `（${p.unread}）` : ""}`,
+        label: `${p.name}${p.online ? " ●" : ""}${p.unread ? (i18n.getLang() === "zh" ? `（${p.unread}）` : ` (${p.unread})`) : ""}`,
         type: "radio",
         checked: p.current,
         click: () => sendToRenderer("setPair", { id: p.id }),
-      })).concat({ type: "separator" }, { label: "添加配对…", click: () => sendToRenderer("openPanel", { tab: "settings" }) }),
+      })).concat({ type: "separator" }, { label: i18n.t("添加配对…"), click: () => sendToRenderer("openPanel", { tab: "settings" }) }),
     }] : []),
     { type: "separator" },
     {
-      label: (isPetHiddenByTray ? "显示桌宠" : "隐藏桌宠") + hotkeyHint("L"),
+      label: (isPetHiddenByTray ? i18n.t("显示桌宠") : i18n.t("隐藏桌宠")) + hotkeyHint("L"),
       click: () => togglePetVisible(),
     },
     ...(solo ? [] : [{
-      label: "💬 打开传话" + hotkeyHint("M"),
+      label: i18n.t("💬 打开传话") + hotkeyHint("M"),
       click: () => {
         if (isPetHiddenByTray) togglePetVisible();
         sendToRenderer("openCompose");
       },
     }]),
     {
-      label: "📋 打开完整面板",
+      label: i18n.t("📋 打开完整面板"),
       click: () => {
         if (isPetHiddenByTray) togglePetVisible();
         sendToRenderer("openPanel", { tab: "compose" });
       },
     },
     ...(solo ? [] : [{
-      label: "🏃 去找 TA 串门",
+      label: i18n.t("🏃 去找 TA 串门"),
       click: () => sendToRenderer("visit"),
     }]),
     loungeMenuItem(),
     ...(solo ? [] : [{
-      label: "👀 偷看 TA",
+      label: i18n.t("👀 偷看 TA"),
       click: () => sendToRenderer("peek"),
     }]),
     wardrobeMenuItem(),
     { type: "separator" },
     {
-      label: "📌 始终置顶",
+      label: i18n.t("📌 始终置顶"),
       type: "checkbox",
       checked: !!desktopPrefs.alwaysOnTop,
       click: (item) => {
@@ -928,7 +931,7 @@ function trayTemplate() {
       },
     },
     {
-      label: "🔊 原版可爱语音音效",
+      label: i18n.t("🔊 原版可爱语音音效"),
       type: "checkbox",
       checked: !!desktopPrefs.nativeSounds,
       click: (item) => {
@@ -939,7 +942,7 @@ function trayTemplate() {
       },
     },
     {
-      label: "🚀 开机自动启动",
+      label: i18n.t("🚀 开机自动启动"),
       type: "checkbox",
       checked: !!desktopPrefs.autoLaunch,
       click: (item) => {
@@ -951,22 +954,22 @@ function trayTemplate() {
     },
     { type: "separator" },
     {
-      label: "📍 放回屏幕右下角",
+      label: i18n.t("📍 放回屏幕右下角"),
       click: () => sendToRenderer("placeCorner"),
     },
     {
-      label: "⚙️ 设置与连接…",
+      label: i18n.t("⚙️ 设置与连接…"),
       click: () => sendToRenderer("openPanel", { tab: "settings" }),
     },
     feedbackMenuItem(),
     ...(solo ? [] : [{
-      label: "📖 双人 Firebase 配置教程",
+      label: i18n.t("📖 双人 Firebase 配置教程"),
       click: () => openFirebaseGuide(),
     }]),
     ...(updater ? updater.menuItems() : []),
     { type: "separator" },
     {
-      label: "退出噜噜桌宠" + hotkeyHint("Q"),
+      label: i18n.t("退出噜噜桌宠") + hotkeyHint("Q"),
       click: () => app.quit(),
     },
   ];
@@ -978,9 +981,9 @@ function rebuildTrayMenu() {
   const profileTag = cli.profile && cli.profile !== "default" ? ` [${cli.profile}]` : "";
   tray.setContextMenu(Menu.buildFromTemplate(trayTemplate()));
   const tip = lastTrayInfo.unread
-    ? `(${lastTrayInfo.unread}) 噜噜桌宠${profileTag}`
-    : `噜噜桌宠${profileTag}`;
-  const lines = [tip, lastTrayInfo.partnerLine, loungeBadge > 0 ? `🏠 客厅里有 ${loungeBadge} 条新消息` : ""].filter(Boolean);
+    ? `(${lastTrayInfo.unread}) ${i18n.t("噜噜桌宠")}${profileTag}`
+    : i18n.t("噜噜桌宠") + profileTag;
+  const lines = [tip, lastTrayInfo.partnerLine, loungeBadge > 0 ? i18n.t("🏠 客厅里有 {n} 条新消息", { n: loungeBadge }) : ""].filter(Boolean);
   tray.setToolTip(lines.join("\n"));
 }
 
@@ -1050,13 +1053,13 @@ function demoConfigFromArgs() {
   const pairCode = hosted ? raw.replace(/-/g, "") : raw;
   const problems = [];
   if (hosted) {
-    if (!RELAY_URL_RE.test(databaseURL)) problems.push(`--demo-db 不是可用的中转地址（http://127.0.0.1:<端口> 或 https://…）：${cli.demoDb}`);
-    if (!PAIR_CODE_RE.test(pairCode.slice(2))) problems.push(`--demo-code 不是噜噜中转配对码（R1- 开头，后面 24 位字母和数字，不含 0 / O / 1 / I）：${cli.demoCode}`);
+    if (!RELAY_URL_RE.test(databaseURL)) problems.push(`--demo-db 不是可用的中转地址（http://127.0.0.1:<端口> 或 https://…）：${cli.demoDb}`);   // i18n-ignore: developer demo flags
+    if (!PAIR_CODE_RE.test(pairCode.slice(2))) problems.push(`--demo-code 不是噜噜中转配对码（R1- 开头，后面 24 位字母和数字，不含 0 / O / 1 / I）：${cli.demoCode}`);   // i18n-ignore: developer demo flags
   } else {
-    if (!DB_URL_RE.test(databaseURL)) problems.push(`--demo-db 不是可用的数据库地址：${cli.demoDb}`);
-    if (!PAIR_CODE_RE.test(pairCode)) problems.push(`--demo-code 不是 24 位配对码（只能用字母和数字，不含 0 / O / 1 / I）：${cli.demoCode}`);
+    if (!DB_URL_RE.test(databaseURL)) problems.push(`--demo-db 不是可用的数据库地址：${cli.demoDb}`);   // i18n-ignore: developer demo flags
+    if (!PAIR_CODE_RE.test(pairCode)) problems.push(`--demo-code 不是 24 位配对码（只能用字母和数字，不含 0 / O / 1 / I）：${cli.demoCode}`);   // i18n-ignore: developer demo flags
   }
-  if (cli.demoSeat !== "lulu" && cli.demoSeat !== "lumei") problems.push(`--demo-seat 只能是 lulu 或 lumei：${cli.demoSeat}`);
+  if (cli.demoSeat !== "lulu" && cli.demoSeat !== "lumei") problems.push(`--demo-seat 只能是 lulu 或 lumei：${cli.demoSeat}`);   // i18n-ignore: developer demo flags
   if (problems.length) return { config: null, problems };
   return {
     config: { databaseURL, pairCode, seat: cli.demoSeat, mode: cli.demoMode || "couple", posOffsetX: cli.posOffsetX || 0 },
@@ -1230,7 +1233,7 @@ ipcMain.handle("desktop:popupMenu", (event, serializedItems, pos) => {
       loungeMenuItem(() => finish(null)),
       ...(updater ? updater.menuItems().map((it) => (it.click ? { ...it, click: () => { finish(null); it.click(); } } : it)) : []),
       {
-        label: "📌 始终置顶",
+        label: i18n.t("📌 始终置顶"),
         type: "checkbox",
         checked: !!desktopPrefs.alwaysOnTop,
         click: () => {
@@ -1242,7 +1245,7 @@ ipcMain.handle("desktop:popupMenu", (event, serializedItems, pos) => {
         },
       },
       {
-        label: "🔊 原版可爱语音音效",
+        label: i18n.t("🔊 原版可爱语音音效"),
         type: "checkbox",
         checked: !!desktopPrefs.nativeSounds,
         click: () => {
@@ -1254,7 +1257,7 @@ ipcMain.handle("desktop:popupMenu", (event, serializedItems, pos) => {
         },
       },
       {
-        label: "🚀 开机自动启动",
+        label: i18n.t("🚀 开机自动启动"),
         type: "checkbox",
         checked: !!desktopPrefs.autoLaunch,
         click: () => {
@@ -1266,7 +1269,7 @@ ipcMain.handle("desktop:popupMenu", (event, serializedItems, pos) => {
         },
       },
       {
-        label: "退出噜噜桌宠",
+        label: i18n.t("退出噜噜桌宠"),
         click: () => {
           finish(null);
           app.quit();
@@ -1405,12 +1408,12 @@ function ensureNotificationShortcut() {
   if (process.platform !== "win32") return;
   app.setAppUserModelId(APP_USER_MODEL_ID);
   try {
-    const lnk = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "噜噜桌宠.lnk");
+    const lnk = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "噜噜桌宠.lnk");   // i18n-ignore: installed name
     const want = {
       target: process.execPath,
       args: app.isPackaged ? "" : `"${path.resolve(__dirname)}"`,
       cwd: app.isPackaged ? path.dirname(process.execPath) : path.resolve(__dirname),
-      description: "噜噜桌宠",
+      description: "噜噜桌宠",   // i18n-ignore: installed name
       appUserModelId: APP_USER_MODEL_ID,
       toastActivatorClsid: TOAST_ACTIVATOR_CLSID,
     };
@@ -1462,17 +1465,17 @@ app.whenReady().then(async () => {
   } catch (err) {
     const busy = err && err.code === "EADDRINUSE";
     dialog.showErrorBox(
-      "噜噜桌宠启动失败",
+      i18n.t("噜噜桌宠启动失败"),
       busy
-        ? `本机端口 ${serverPort} 被别的程序占用了。噜噜桌宠必须用这个固定端口（配对信息按它保存），请关掉占用它的程序后再打开。`
-        : `本地服务启动失败：${err && err.message ? err.message : err}`
+        ? i18n.t("本机端口 {port} 被别的程序占用了。噜噜桌宠必须用这个固定端口（配对信息按它保存），请关掉占用它的程序后再打开。", { port: serverPort })
+        : i18n.t("本地服务启动失败：{error}", { error: err && err.message ? err.message : err })
     );
     app.exit(1);
     return;
   }
   if (demo.problems.length) {
     console.error("[demo] 启动参数有误，忽略演示配对：\n" + demo.problems.join("\n"));
-    dialog.showErrorBox("噜噜桌宠：演示配对参数有误", demo.problems.join("\n") + "\n\n这次不使用这些参数，请在「连接」页自己填写。");
+    dialog.showErrorBox("噜噜桌宠：演示配对参数有误", demo.problems.join("\n") + "\n\n这次不使用这些参数，请在「连接」页自己填写。");   // i18n-ignore: developer demo flags
   }
   // Linux：自启文件里写的是程序的路径（AppImage 挪了位置、deb 升级都可能变），每次启动按现在的重写一遍
   if (IS_LINUX && desktopPrefs.autoLaunch) applyAutoLaunch(true);

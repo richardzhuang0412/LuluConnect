@@ -1122,7 +1122,7 @@ final class ResizeHandle: NSView {
         grip.shadowRadius = 2
         grip.shadowOffset = CGSize(width: 0, height: -1)
         layer?.addSublayer(grip)
-        toolTip = "拖动来调整大小"
+        toolTip = L("拖动来调整大小")
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }

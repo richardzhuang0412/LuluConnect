@@ -32,7 +32,7 @@ test("reply: words alone, a sticker alone (with the quote), or both as two messa
 
 test("reply: the Mac and the web say the same when the pair is gone", () => {
   const swift = readFileSync(fileURLToPath(new URL("../../Sources/LuluCore/QuickReply.swift", import.meta.url)), "utf8");
-  assert.ok(swift.includes(`pairGone = "${PAIR_GONE}"`));
+  assert.ok(swift.includes(`pairGone: String { L("${PAIR_GONE}") }`));
 });
 
 // ---- the bubble -------------------------------------------------------------------------------------------------
@@ -233,7 +233,7 @@ test("reply offline: words and sticker both 「没发出去」; 重发 keeps the
 test("app.js: a bubble reply goes to the pair its message came from, never 发给谁？ and never a pair switch", () => {
   const app = readFileSync(fileURLToPath(new URL("../js/app.js", import.meta.url)), "utf8");
   const body = app.slice(app.indexOf("function quickReply("), app.indexOf("async function askAbout("));
-  assert.match(body, /const pair = pairOf\(msg\);\s*if \(!pair\) \{ toast\(PAIR_GONE\); return; \}/, "a removed pair gets nothing, and I am told");
+  assert.match(body, /const pair = pairOf\(msg\);\s*if \(!pair\) \{ toast\(i18n\.t\(PAIR_GONE\)\); return; \}/, "a removed pair gets nothing, and I am told");
   assert.match(app, /replyInSheet: \(\) => window\.luluDesktop\?\.platform === "android" && !!petMode,/);
   assert.match(body, /send\(part, pair\)/);
   assert.doesNotMatch(body, /sendExplicit|pickRecipient|setCurrent|cur\(\)/);

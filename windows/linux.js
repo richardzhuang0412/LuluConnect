@@ -178,8 +178,8 @@ function autostartEntry({ command, profile = "default" }) {
   return [
     "[Desktop Entry]",
     "Type=Application",
-    `Name=噜噜桌宠${tag}`,
-    "Comment=噜噜桌宠：开机自动启动",
+    `Name=噜噜桌宠${tag}`,   // i18n-ignore: installed name
+    "Comment=噜噜桌宠：开机自动启动",   // i18n-ignore: launcher metadata, phase 3
     `Exec=${command.map(quoteExecArg).join(" ")}`,
     `TryExec=${command[0]}`,   // 卸载以后（apt remove / 删了 AppImage）登录时就跳过这一项，不会报错
     `Icon=${DESKTOP_ID}`,
@@ -292,7 +292,7 @@ function createWaylandIdleMonitor({ connect, env = {}, timeoutMs = 10_000, now =
       if ((iface === "wl_seat" || iface === "ext_idle_notifier_v1") && !globals[iface]) globals[iface] = { name, version };
     } else if (id === WL.SYNC && op === 0) {   // wl_callback.done：所有 global 都列完了
       const seat = globals.wl_seat, notifier = globals.ext_idle_notifier_v1;
-      if (!seat || !notifier) { fail(notifier ? "no wl_seat" : "合成器没有 ext_idle_notifier_v1"); return; }
+      if (!seat || !notifier) { fail(notifier ? "no wl_seat" : "合成器没有 ext_idle_notifier_v1"); return; }   // i18n-ignore: log
       const v = Math.min(notifier.version, 2);
       send(
         wlMessage(WL.REGISTRY, 0, [seat.name, "wl_seat", 1, WL.SEAT]),

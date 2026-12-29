@@ -55,7 +55,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// Written as `v` on send; a message without `v` is version 1.
     public static let currentSchemaVersion = 1
     /// Shown instead of a message whose kind this version doesn't understand.
-    public static let unknownKindPlaceholder = "［新版本消息，请升级噜噜桌宠查看］"
+    public static var unknownKindPlaceholder: String { L("［新版本消息，请升级噜噜桌宠查看］") }
 
     public var id: String
     public var from: Role
@@ -145,7 +145,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         Message(from: from, kind: .text, text: text, ts: ts, replyTo: targetId, replyPreview: preview)
     }
 
-    public static let stickerFallbackPrefix = "[表情] "
+    public static let stickerFallbackPrefix = "[表情] "  // i18n-ignore: wire prefix parsed by every client
 
     /// The sticker's name from the fallback `text` (nil when absent).
     public var stickerFallbackLabel: String? {

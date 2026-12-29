@@ -4,6 +4,7 @@
 // Keyboard: ↑ / ↓ move, → / Enter open a submenu, ← closes it, Esc closes the menu.
 
 import { h } from "./dom.js";
+import { t } from "../core/i18n.js";
 
 let current = null;
 
@@ -28,7 +29,7 @@ export function openMenu(items, { x, y, anchor, doc = document, keepOpen = false
   const el = doc.createElement("div");
   el.className = "menu";
   el.setAttribute("role", "menu");
-  el.setAttribute("aria-label", "噜噜菜单");
+  el.setAttribute("aria-label", t("噜噜菜单"));
   const restore = doc.activeElement;
 
   function itemEl(it, path) {

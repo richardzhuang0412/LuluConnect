@@ -4,6 +4,7 @@
 import { openSheet, closeSheet, setSheetDoc } from "./sheets.js";
 import { createCompose } from "./compose.js";
 import { toast } from "./dom.js";
+import { t } from "../core/i18n.js";
 
 /** → {done: Promise<result | null>, close()}; null = closed without choosing: ✕, Esc, outside tap, another sheet. */
 function open({ title, subtitle = null, intimate = true, friend = false, doc = null, withText = false, partner = "TA", draft = "", onDraft }) {
@@ -22,7 +23,7 @@ function open({ title, subtitle = null, intimate = true, friend = false, doc = n
     send: (p) => {
       const typed = compose.el.querySelector?.("textarea")?.value ?? "";
       // 发送 is off over 500 (the counter says so); a sticker must not send the words cut short either.
-      if (withText && typed.length > 500) { toast("太长啦：最多 500 个字"); compose.focus(); return false; }
+      if (withText && typed.length > 500) { toast(t("太长啦：最多 500 个字")); compose.focus(); return false; }
       if (p.kind === "text") finish({ text: p.text, sticker: null });
       else finish(withText ? { text: typed, sticker: { id: p.stickerId, label: p.label } } : { id: p.stickerId, label: p.label });
       return true;   // counted as used, like a sticker sent from 传话

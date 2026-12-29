@@ -57,12 +57,12 @@ public struct RemindReply: Equatable, Sendable {
     /// The line on my side (return toast / home bubble).
     public var line: String {
         switch (kind, answer, late) {
-        case (.water, _, true): return "TA 终于喝啦 💧"
-        case (.stand, _, true): return "TA 终于起来动啦"
-        case (.water, .now, _): return "TA 说马上喝 💧"
-        case (.stand, .now, _): return "TA 说马上起来动动"
-        case (.water, .later, _): return "TA 说等会儿再喝 ⏰"
-        case (.stand, .later, _): return "TA 说等会儿再动"
+        case (.water, _, true): return L("TA 终于喝啦 💧")
+        case (.stand, _, true): return L("TA 终于起来动啦")
+        case (.water, .now, _): return L("TA 说马上喝 💧")
+        case (.stand, .now, _): return L("TA 说马上起来动动")
+        case (.water, .later, _): return L("TA 说等会儿再喝 ⏰")
+        case (.stand, .later, _): return L("TA 说等会儿再动")
         }
     }
 
@@ -76,8 +76,8 @@ public struct RemindReply: Equatable, Sendable {
     /// History line (`icon text`, icon one character), nil for a plain `now` (the v0.10 lines stay).
     public func historyLine(fromMe: Bool) -> String? {
         let icon = kind == .water ? "💧" : "🧍"
-        if late { return icon + " " + (fromMe ? (kind == .water ? "你终于喝啦" : "你终于起来动啦") : (kind == .water ? "TA 终于喝啦" : "TA 终于起来动啦")) }
-        if answer == .later { return "⏰ " + (fromMe ? "你说等会儿" : "TA 说等会儿") }
+        if late { return icon + " " + (fromMe ? (kind == .water ? L("你终于喝啦") : L("你终于起来动啦")) : (kind == .water ? L("TA 终于喝啦") : L("TA 终于起来动啦"))) }
+        if answer == .later { return "⏰ " + (fromMe ? L("你说等会儿") : L("TA 说等会儿")) }
         return nil
     }
 }

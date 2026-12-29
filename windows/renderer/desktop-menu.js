@@ -2,6 +2,7 @@
 // 在透明桌宠窗口中：直接调用 Electron 原生 Menu.popup()，弹出不受 220x250 窗口裁切的原生多级右键菜单；
 // 在独立面板窗口或极简模式下：保持网页版内置弹出菜单行为。
 
+import * as i18n from "../core/i18n.js";
 import { h } from "./dom.js";
 
 let current = null;
@@ -105,7 +106,7 @@ export function openMenu(items, { x, y, anchor, doc = document, keepOpen = false
   const el = doc.createElement("div");
   el.className = "menu";
   el.setAttribute("role", "menu");
-  el.setAttribute("aria-label", "噜噜菜单");
+  el.setAttribute("aria-label", i18n.t("噜噜菜单"));
   const restore = doc.activeElement;
 
   function itemEl(it, path) {

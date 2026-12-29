@@ -10,6 +10,7 @@ import * as reactions from "../../core/reactions.js";
 import * as visits from "../../core/visits.js";
 import * as sounds from "../../core/sounds.js";
 import * as think from "../../core/think.js";
+import { tk } from "../../core/i18n.js";
 
 const S = 1000;
 /** A world `roll(n)` as a W1 `rand()`. */
@@ -56,7 +57,7 @@ export const VISITS = Object.freeze({
   visitGreeting: visits.VISIT_GREETING, offlineLine: visits.OFFLINE_LINE, offlineQueuedLine: visits.OFFLINE_QUEUED_LINE,
   notPairedLine: visits.NOT_PAIRED_LINE, notPairedQueuedLine: visits.NOT_PAIRED_QUEUED_LINE,
   focusBounceLine: visits.FOCUS_BOUNCE_LINE, deliveredToast: visits.DELIVERED_TOAST, prankReactionDelayMs: visits.PRANK_REACTION_DELAY_MS, prankTimeoutMs: visits.PRANK_TIMEOUT_MS,
-  tripCardTitle: visits.TRIP_CARD_TITLE, focusCardTitle: visits.FOCUS_CARD_TITLE, awayCardTitle: "你不在的时候，TA来过～",
+  tripCardTitle: visits.TRIP_CARD_TITLE, focusCardTitle: visits.FOCUS_CARD_TITLE, awayCardTitle: tk("你不在的时候，TA来过～"),
   pinnedHeader: visits.PINNED_HEADER, ackTitle: visits.ACK_TITLE,
   /** Web: after 收到 on the visitor's last bubble it lingers this long (hearts), then waves and runs off. */
   ackLingerMs: 900,

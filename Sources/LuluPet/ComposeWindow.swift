@@ -245,7 +245,7 @@ final class ComposeWindow: NSPanel {
         var away: AwaySummary?
         /// v0.8: finished 勿扰 stretches (dividers in the list) and the away card's title.
         var dndSpans: [DNDSpan] = []
-        var awayTitle = "🍊 你不在的时候"
+        var awayTitle = L("🍊 你不在的时候")
         /// The batch came in during 勿扰: list it like the 诚意清单.
         var awaySincerity = false
         /// v0.26: ids of my messages that did not go out (「没发出去 · 重发」), read again on `HistoryModel.unsentDidChange`.
@@ -472,6 +472,19 @@ private struct TitleMeasure: ViewModifier {
     }
 }
 
+extension View {
+    /// The name under a sticker tile. Chinese: one line. English names are longer: two lines for several words where the
+    /// tile has room (`twoLines`), and a smaller size before "…".
+    @ViewBuilder
+    func stickerNameFit(_ label: String, minScale: CGFloat, twoLines: Bool = true) -> some View {
+        if L10n.language == "zh" {
+            lineLimit(1).minimumScaleFactor(minScale)
+        } else {
+            lineLimit(twoLines && L(label).contains(" ") ? 2 : 1).multilineTextAlignment(.center).minimumScaleFactor(min(minScale, 0.7) - 0.05)
+        }
+    }
+}
+
 private extension View {
     /// Reports the view's laid-out width (hidden hooks).
     func reportWidth(_ report: @escaping (CGFloat) -> Void) -> some View {
@@ -536,11 +549,11 @@ private struct ComposeView: View {
 
     private var title: String {
         switch currentTab {
-        case .settings: "⚙️ 设置"
-        case .tools: "🧰 小工具"
-        case _ where replying: "回\(partnerName)一个表情"
-        case _ where solo: "让\(partnerName)演一个"
-        case .compose: "给\(partnerName)传话"
+        case .settings: L("⚙️ 设置")
+        case .tools: L("🧰 小工具")
+        case _ where replying: L("回{partnerName}一个表情", ["partnerName": partnerName])
+        case _ where solo: L("让{partnerName}演一个", ["partnerName": partnerName])
+        case .compose: L("给{partnerName}传话", ["partnerName": partnerName])
         case .history: ComposeLayout.historyTitle(name: history.viewedName)
         }
     }
@@ -550,17 +563,30 @@ private struct ComposeView: View {
         currentTab == .history && !solo ? ComposeLayout.historyTitleHelp(name: history.viewedName) : title
     }
 
+    @ViewBuilder
+    private var headerTitle: some View {
+        if L10n.language == "zh" || onSettings {
+            Text(title)
+                .font(Self.titleFont)
+                .foregroundStyle(Self.accent)
+                .lineLimit(1)
+                .minimumScaleFactor(ComposeLayout.titleMinScale)   // never below 12 pt
+                .truncationMode(.middle)                           // then cut in the middle, the tooltip has it all
+                .help(titleHelp)
+                .modifier(TitleMeasure(title: title, font: Self.titleFont, state: tabState))
+        } else {
+            // The English pills leave about 40 pt: the whole title or none (the selected pill names the tab), never "…".
+            ViewThatFits(in: .horizontal) {
+                Text(title).font(Self.titleFont).foregroundStyle(Self.accent).fixedSize().help(titleHelp)
+                Color.clear.frame(width: 0, height: 1)
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Text(title)
-                    .font(Self.titleFont)
-                    .foregroundStyle(Self.accent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(ComposeLayout.titleMinScale)   // never below 12 pt
-                    .truncationMode(.middle)                           // then cut in the middle, the tooltip has it all
-                    .help(titleHelp)
-                    .modifier(TitleMeasure(title: title, font: Self.titleFont, state: tabState))
+                headerTitle
                     .layoutPriority(-1)
                 Spacer(minLength: 0)   // the HStack spacing keeps 12 pt between the title and the pills
                 if tabs.count > 1 { tabPicker }
@@ -574,7 +600,7 @@ private struct ComposeView: View {
                             .foregroundStyle(pinned ? Self.accent : .secondary)
                     }
                     .buttonStyle(.plain)
-                    .help(pinned ? "取消固定（点击窗口外会自动收起）" : "固定聊天窗口（点击窗口外不关闭，可拖动）")
+                    .help(pinned ? L("取消固定（点击窗口外会自动收起）") : L("固定聊天窗口（点击窗口外不关闭，可拖动）"))
                 }
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
@@ -582,7 +608,7 @@ private struct ComposeView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("关闭（Esc）")
+                .help(L("关闭（Esc）"))
             }
             .padding(.bottom, statusNote == nil || currentTab == .history || onSettings ? 0 : -6)
             .padding(.horizontal, 14)
@@ -601,7 +627,7 @@ private struct ComposeView: View {
                         HistoryPane(
                             model: model,
                             partnerName: history.viewedName,
-                            caption: history.rows.isEmpty ? nil : "发给\(history.viewedName)",
+                            caption: history.rows.isEmpty ? nil : L("发给{viewedName}", ["viewedName": history.viewedName]),
                             onSendText: onSendChatText,
                             onSendSticker: onSendChatSticker,
                             onSendHeart: onSendChatHeart,
@@ -623,10 +649,10 @@ private struct ComposeView: View {
 
             HStack {
                 Spacer()
-                Text(Self.versionLabel + (partnerApp.map { " · TA v\($0)" } ?? ""))
+                Text(Self.versionLabel + (partnerApp.map { L10n.language == "zh" ? " · TA v\($0)" : " · " + L("TA 的版本 {v}", ["v": $0]) } ?? ""))
                     .font(.system(size: 9, design: .rounded))
                     .foregroundStyle(.tertiary)
-                    .help("当前版本")
+                    .help(L("当前版本"))
             }
             .padding(.top, -6)
             .padding(.horizontal, 14)
@@ -651,28 +677,28 @@ private struct ComposeView: View {
     }
 
     /// "v0.11.0 (123)" from the app bundle; "开发版" when run outside a bundle (swift run).
-    static let versionLabel: String = {
+    static var versionLabel: String {
         let info = Bundle.main.infoDictionary
         if let fake = AppVersionSource.override { return "v\(fake)" }   // --fake-app-version (testing)
-        guard let v = info?["CFBundleShortVersionString"] as? String else { return "开发版" }
+        guard let v = info?["CFBundleShortVersionString"] as? String else { return L("开发版") }
         let build = (info?["CFBundleVersion"] as? String).map { " (\($0))" } ?? ""
         return "v\(v)\(build)"
-    }()
+    }
 
     /// 「传话 | 记录 | 小工具 | 设置」 (solo: 「表情 | 小工具 | 设置」); a tab only exists when its content does. The pills are
     /// sized (`ComposeLayout.pillFontSize` / `pillPadding`) so the title keeps its room on the same line.
     private var tabs: [(ComposeWindow.Tab, String)] {
-        [(ComposeWindow.Tab.compose, solo ? "表情" : "传话")]
-            + (history.model != nil ? [(ComposeWindow.Tab.history, "记录")] : [])
-            + (tools != nil ? [(ComposeWindow.Tab.tools, "小工具")] : [])
+        [(ComposeWindow.Tab.compose, solo ? L("表情") : L("传话"))]
+            + (history.model != nil ? [(ComposeWindow.Tab.history, L("记录"))] : [])
+            + (tools != nil ? [(ComposeWindow.Tab.tools, L("小工具"))] : [])
             + (tabState.hasSettings ? [(ComposeWindow.Tab.settings, ComposeLayout.settingsPillTitle)] : [])
     }
 
     private func help(_ t: ComposeWindow.Tab) -> String {
         switch t {
-        case .compose: solo ? "表情" : "传话"
-        case .history: "聊天记录"
-        case .tools: "番茄钟、喝水和站立提醒"
+        case .compose: solo ? L("表情") : L("传话")
+        case .history: L("聊天记录")
+        case .tools: L("番茄钟、喝水和站立提醒")
         case .settings: ComposeLayout.settingsPillHelp(dirty: tabState.settingsDirty)
         }
     }
@@ -734,7 +760,7 @@ private struct ComposeView: View {
     /// v0.14.3: 「👀 偷看」: see what TA is up to right now (nothing is sent to TA).
     private var peekButton: some View {
         Button(action: onPeek) {
-            Text("👀 偷看")
+            Text(L("👀 偷看"))
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundStyle(Self.accent)
                 .padding(.horizontal, 10).padding(.vertical, 3)
@@ -742,7 +768,7 @@ private struct ComposeView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("马上看看 TA 这会儿在干嘛（TA 不会知道哦）")
+        .help(L("马上看看 TA 这会儿在干嘛（TA 不会知道哦）"))
     }
 
     @ViewBuilder
@@ -763,17 +789,17 @@ private struct ComposeView: View {
             }
 
             HStack(spacing: 8) {
-                quickButton("❤️ 发送爱心", filled: true, help: "给TA发一颗爱心", action: onSendHeart).demoAnchor("heart")
-                quickButton("去找TA 🏃", filled: false, help: "跑去TA的桌面串门（TA不在线时会跑回来）", action: onGoVisit)
+                quickButton(L("❤️ 发送爱心"), filled: true, help: L("给TA发一颗爱心"), action: onSendHeart).demoAnchor("heart")
+                quickButton(L("去找TA 🏃@@button"), filled: false, help: L("跑去TA的桌面串门（TA不在线时会跑回来）"), action: onGoVisit)
             }
 
             HStack(spacing: 8) {
-                quickButton("💧 叫 TA 喝水", filled: false, help: "让 TA 的宠物跑过去叫 TA 喝水") { onSendRemind(.water) }.demoAnchor("water")
-                quickButton("🧍 叫 TA 起来动动", filled: false, help: "让 TA 的宠物跑过去叫 TA 起来动动") { onSendRemind(.stand) }
+                quickButton(L("💧 叫 TA 喝水"), filled: false, size: Self.remindFontSize, help: L("让 TA 的宠物跑过去叫 TA 喝水")) { onSendRemind(.water) }.demoAnchor("water")
+                quickButton(L("🧍 叫 TA 起来动动"), filled: false, size: Self.remindFontSize, help: L("让 TA 的宠物跑过去叫 TA 起来动动")) { onSendRemind(.stand) }
             }
 
             HStack(spacing: 6) {
-                TextField("想对TA说点什么…", text: $text)
+                TextField(L("想对TA说点什么…"), text: $text)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, design: .rounded))
                     .focused($focused)
@@ -808,7 +834,7 @@ private struct ComposeView: View {
                         }
                     }
                 Button(action: send) {
-                    Text("发送")
+                    Text(L("发送"))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
@@ -844,10 +870,10 @@ private struct ComposeView: View {
         let hasMore = stickers.count > barIDs.count + freq.count
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("快捷栏")
+                Text(L("快捷栏"))
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(Self.accent.opacity(0.85))
-                    .help("在 设置 →「表情」里挑 8 个最爱，也可以右键表情放进来")
+                    .help(L("在 设置 →「表情」里挑 8 个最爱，也可以右键表情放进来"))
                 if !replying {
                     Button(action: onOpenStickerSettings) {
                         Image(systemName: "gearshape")
@@ -855,7 +881,7 @@ private struct ComposeView: View {
                             .foregroundStyle(Self.accent.opacity(0.85))
                     }
                     .buttonStyle(.plain)
-                    .help("调快捷栏：设置 →「表情」")
+                    .help(L("调快捷栏：设置 →「表情」"))
                 }
                 Spacer(minLength: 0)
                 if let toast = prefs.toast {
@@ -870,10 +896,10 @@ private struct ComposeView: View {
             if !searchQueryIsEmpty {
                 searchResults(byID: byID, visibleIDs: visibleIDs, barIDs: Set(barIDs))
             } else if !freq.isEmpty {
-                Text("常用")
+                Text(L("常用"))
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(Self.accent.opacity(0.85))
-                    .help("按你发过的次数自动排序")
+                    .help(L("按你发过的次数自动排序"))
                     .padding(.top, 2)
                 gridBlock(freq, visibleRows: prefs.moreExpanded && hasMore ? 2 : Self.visibleRows, barIDs: Set(barIDs))
             }
@@ -902,7 +928,7 @@ private struct ComposeView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Self.accent.opacity(0.8))
-            TextField("搜表情：名字或拼音，如 bb", text: $search.query)
+            TextField(L("搜表情：名字或拼音，如 bb"), text: $search.query)
                 .focused($searchFocused)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, design: .rounded))
@@ -917,14 +943,14 @@ private struct ComposeView: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 10)).foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("清空（Esc）")
+                .help(L("清空（Esc）"))
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Self.accent.opacity(0.3), lineWidth: 1))
-        .help("输入名字或拼音找表情（「bb」=抱抱，「xn」=想你了）；回车发送第一个，Esc 清空")
+        .help(L("输入名字或拼音找表情（「bb」=抱抱，「xn」=想你了）；回车发送第一个，Esc 清空"))
     }
 
     /// The flat ranked result grid (no group headers); a ★ marks what is on the 快捷栏.
@@ -932,13 +958,13 @@ private struct ComposeView: View {
     private func searchResults(byID: [String: ComposeWindow.StickerChoice], visibleIDs: [String], barIDs: Set<String>) -> some View {
         let hits = searchHits(byID: byID, visibleIDs: visibleIDs)
         if hits.isEmpty {
-            Text("没找到，换个词试试")
+            Text(L("没找到，换个词试试"))
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(Color(white: 0.5))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
         } else {
-            Text("找到 \(hits.count) 个 · " + (solo ? "回车让它演第一个" : "回车发送第一个"))
+            Text(L("找到 {hitsCount} 个 · ", ["hitsCount": hits.count]) + (solo ? L("回车让它演第一个") : L("回车发送第一个")))
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(Self.accent.opacity(0.85))
                 .padding(.top, 2)
@@ -975,11 +1001,11 @@ private struct ComposeView: View {
             }
             .frame(width: 27, height: 22)
             .clipShape(RoundedRectangle(cornerRadius: 5))
-            Text(s.label)
+            Text(L(s.label))
                 .font(.system(size: 8, weight: .medium, design: .rounded))
                 .foregroundStyle(Color(white: 0.3))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .stickerNameFit(s.label, minScale: 0.6)
+                .frame(height: L10n.language == "zh" ? nil : 19)   // one or two lines: the pictures stay level
         }
         .padding(.horizontal, 1)
         .frame(maxWidth: .infinity, minHeight: Self.quickHeight, maxHeight: Self.quickHeight)
@@ -989,11 +1015,11 @@ private struct ComposeView: View {
         .demoAnchor("sticker:\(s.id)")
         .onTapGesture { prefs.use(s.id); onSendSticker(s.id) }
         .onLongPressGesture(minimumDuration: 0.6) { toggleQuickBar(s.id) }
-        .contextMenu { Button("从快捷栏拿下") { toggleQuickBar(s.id) } }
+        .contextMenu { Button(L("从快捷栏拿下")) { toggleQuickBar(s.id) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(s.label)
+        .accessibilityLabel(L(s.label))
         .accessibilityAddTraits(.isButton)
-        .help((solo ? "让它演「\(s.label)」" : "发送「\(s.label)」") + "（右键：从快捷栏拿下）")
+        .help((solo ? L("让它演「{s}」", ["s": L(s.label)]) : L("发送「{s}」", ["s": L(s.label)])) + L("（右键：从快捷栏拿下）"))
     }
 
 
@@ -1005,7 +1031,7 @@ private struct ComposeView: View {
             if !items.isEmpty { out.append((g.title, items)) }
         }
         let rest = stickers.filter { $0.group.flatMap(StickerGroup.init(rawValue:)) == nil }
-        if !rest.isEmpty { out.append(("其他", rest)) }
+        if !rest.isEmpty { out.append((L("其他"), rest)) }
         return out
     }
 
@@ -1020,7 +1046,7 @@ private struct ComposeView: View {
             onRefit()   // refit the panel to the new height
         } label: {
             HStack(spacing: 4) {
-                Text(prefs.moreExpanded ? "收起更多表情" : "更多表情…")
+                Text(prefs.moreExpanded ? L("收起更多表情") : L("更多表情…"))
                 Image(systemName: prefs.moreExpanded ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
             }
             .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -1031,7 +1057,7 @@ private struct ComposeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .help("全部表情，按心情分组")
+        .help(L("全部表情，按心情分组"))
     }
 
     /// The whole library by emotion inside one scroll area (a ★ marks what is already in 常用).
@@ -1091,13 +1117,13 @@ private struct ComposeView: View {
                     Text("★").font(.system(size: 9)).foregroundStyle(Self.accent).padding(1)
                 }
             }
-            Text(s.label)
+            Text(L(s.label))
                 .font(.system(size: 10, weight: .medium, design: .rounded))
                 .foregroundStyle(Color(white: 0.3))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .stickerNameFit(s.label, minScale: 0.8, twoLines: false)
         }
-        .padding(4)
+        .padding(.vertical, 4)
+        .padding(.horizontal, L10n.language == "zh" ? 4 : 1)
         .frame(maxWidth: .infinity, minHeight: Self.cellHeight, maxHeight: Self.cellHeight)
         .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.85)))
         .contentShape(Rectangle())
@@ -1106,23 +1132,26 @@ private struct ComposeView: View {
         .onLongPressGesture(minimumDuration: 0.6) { toggleQuickBar(s.id) }
         .contextMenu {
             if onBar {
-                Button("从快捷栏拿下") { toggleQuickBar(s.id) }
+                Button(L("从快捷栏拿下")) { toggleQuickBar(s.id) }
             } else if !prefs.barIsFull {
-                Button("放进快捷栏") { toggleQuickBar(s.id) }
+                Button(L("放进快捷栏")) { toggleQuickBar(s.id) }
             } else {
-                Button("快捷栏满了，先拿下一个") {}.disabled(true)
+                Button(L("快捷栏满了，先拿下一个")) {}.disabled(true)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(s.label)
+        .accessibilityLabel(L(s.label))
         .accessibilityAddTraits(.isButton)
-        .help((solo ? "让它演「\(s.label)」" : "发送「\(s.label)」") + "（右键：放进 / 拿下快捷栏）")
+        .help((solo ? L("让它演「{s}」", ["s": L(s.label)]) : L("发送「{s}」", ["s": L(s.label)])) + L("（右键：放进 / 拿下快捷栏）"))
     }
 
-    private func quickButton(_ title: String, filled: Bool, help: String, action: @escaping () -> Void) -> some View {
+    /// "🧍 Remind to stretch" needs 132 pt at 13 pt, the button has 130.
+    private static var remindFontSize: CGFloat { L10n.language == "zh" ? 13 : 12 }
+
+    private func quickButton(_ title: String, filled: Bool, size: CGFloat = 13, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(.system(size: size, weight: .semibold, design: .rounded))
                 .foregroundStyle(filled ? Color.white : Self.accent)
                 .lineLimit(1)
                 .padding(.vertical, 7)

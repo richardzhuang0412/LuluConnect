@@ -5,6 +5,7 @@
 
 import "/js/ui/lang.js";   // first: the language (docs/i18n.md); translate with `import * as i18n from "/js/core/i18n.js"`
 import { setTaProvider } from "/js/core/i18n.js";
+import * as i18n from "/js/core/i18n.js";
 import { createLoungeView } from "/js/ui/lounge/view.js";
 import { broadcastEndpoint } from "/js/ui/lounge/port.js";
 import { loadManifest, url, stickerList, stickerById, thumbEl } from "/js/ui/assets.js";
@@ -14,7 +15,7 @@ const host = document.getElementById("lounge-host");
 async function main() {
   const manifest = await loadManifest();
   const port = broadcastEndpoint("view");
-  if (!port) { host.textContent = "这个窗口打不开客厅（缺少 BroadcastChannel）"; return; }
+  if (!port) { host.textContent = i18n.t("这个窗口打不开客厅（缺少 BroadcastChannel）"); return; }
   // {ta}: the main window's current pair, sent along with each state
   let ta = null;
   setTaProvider(() => ta);
@@ -33,11 +34,11 @@ async function main() {
     if (heard) return;
     const tip = document.createElement("div");
     tip.className = "lg-window-wait";
-    tip.textContent = "还没连上群：在噜噜的「设置 → 群」里建一个群或加入朋友的群。";
+    tip.textContent = i18n.t("还没连上群：在噜噜的「设置 → 群」里建一个群或加入朋友的群。");
     host.prepend(tip);
     const clear = port.onMessage(() => { tip.remove(); clear(); });
   }, 4000);
   addEventListener("pagehide", () => view.destroy(), { once: true });
 }
 
-main().catch((e) => { console.error("[lounge]", e); host.textContent = "客厅打开失败：" + (e?.message ?? e); });
+main().catch((e) => { console.error("[lounge]", e); host.textContent = i18n.t("客厅打开失败：{error}", { error: e?.message ?? e }); });

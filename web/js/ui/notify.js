@@ -4,6 +4,7 @@
 // Windows (Electron): a service-worker notification never hears its click there, so every notification goes to the main
 // process instead (window.luluDesktop.notify, windows/notify.js) with the same buttons; its clicks come back through
 // luluDesktop.onNotification as the same {action, data} the service worker posts. The browser path is unchanged.
+import { t } from "../core/i18n.js";
 
 let reg = null;
 /** The Windows app's bridge when it can show notifications itself (windows/preload.js), else null. */
@@ -48,9 +49,9 @@ export async function requestPermission() {
 export async function notify(kind, { title, body, key, remind, comply, slot, pair, icon: iconURL }) {
   if (permission() !== "granted") return false;
   const own = kind === "own-remind" || kind === "eyedrops" || kind === "pomodoro";
-  const actions = kind === "partner-remind" ? [{ action: "now", title: "马上" }, { action: "later", title: "等会儿" }]
-    : kind === "own-remind" ? [{ action: "done", title: comply || (remind === "water" ? "喝了" : "好的") }, { action: "later", title: "等会儿" }]
-      : kind === "eyedrops" ? [{ action: "done", title: "滴了" }, { action: "later", title: "等会儿" }]
+  const actions = kind === "partner-remind" ? [{ action: "now", title: t("马上") }, { action: "later", title: t("等会儿") }]
+    : kind === "own-remind" ? [{ action: "done", title: comply || (remind === "water" ? t("喝了") : t("好的")) }, { action: "later", title: t("等会儿") }]
+      : kind === "eyedrops" ? [{ action: "done", title: t("滴了") }, { action: "later", title: t("等会儿") }]
         : [];
   const tag = kind === "own-remind" ? "own-" + remind : kind === "eyedrops" ? "eyedrops" : kind === "pomodoro" ? "pomodoro" : key ? "msg-" + key : undefined;
   const requireInteraction = kind !== "message" && kind !== "pomodoro" && kind !== "group";

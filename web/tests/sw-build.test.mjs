@@ -149,7 +149,7 @@ test("sw build: the unbundled source (BUILD_FILES empty) pre-caches only the she
 test("sw: the download mirror (/dl/…) and the download page (/download) are never intercepted", async () => {
   const sw = loadSW(A, site(A));
   await sw.life("install"); await sw.life("activate");
-  for (const p of ["dl/latest.json", "dl/v0.34.0/LuluPet.zip", "dl/", "dl", "download", "download/", "download.html"]) {
+  for (const p of ["dl/latest.json", "dl/v0.34.0/LuluPet.zip", "dl/", "dl", "download", "download/", "download.html", "en/download", "en/download/", "en/download.html"]) {
     assert.equal(sw.handles(p), false, `${p} goes straight to the network`);
   }
   // Range requests were already skipped; the shell still is handled

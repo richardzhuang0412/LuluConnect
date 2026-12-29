@@ -9,6 +9,7 @@
 // Paths are relative to /groups/<routingId>/.
 
 import { CODE_ALPHABET, SECRET_LENGTH, base32lower, hkdfParams, ikm, seal, open } from "./e2e.js";
+import { t, tk } from "./i18n.js";
 
 export const GROUP_PREFIX = "G1";
 export const GROUP_ROUTE_INFO = "lulupet/group-route/v1";
@@ -37,7 +38,7 @@ export const groupAway = (presence, now) => Number.isSafeInteger(presence?.activ
  * everywhere, so change both together.
  */
 export const GROUP_COLORS = Object.freeze(["#ff9f43", "#3d8bfd", "#ef5da8", "#8e6cf1", "#20b486", "#e5534b", "#c9a227", "#17a2b8"]);
-export const GROUP_COLOR_NAMES = Object.freeze(["橙", "蓝", "粉", "紫", "绿", "红", "金", "青"]);
+export const GROUP_COLOR_NAMES = Object.freeze([tk("橙"), tk("蓝"), tk("粉"), tk("紫"), tk("绿"), tk("红"), tk("金"), tk("青")]);
 export const FORMER_COLOR = "#9aa0a6";
 
 /** "g1-abcd ef…" → the 24 secret chars, or null. R1 codes and old 24-char codes are not group codes. */
@@ -81,8 +82,8 @@ export function parseInvite(text) {
 export function inviteText(secret, databaseURL = null) {
   const code = formatGroupCode(secret);
   return databaseURL
-    ? `来噜噜客厅开黑：${code}　数据库 ${databaseURL}（打开噜噜桌宠 → 设置 → 群 → 加入）`
-    : `来噜噜客厅开黑：${code}（打开噜噜桌宠 → 设置 → 群 → 加入）`;
+    ? t("来噜噜客厅开黑：{code}　数据库 {url}（打开噜噜桌宠 → 设置 → 群 → 加入）", { code, url: databaseURL })
+    : t("来噜噜客厅开黑：{code}（打开噜噜桌宠 → 设置 → 群 → 加入）", { code });
 }
 
 /** {routingId, key, aad}: pass it to the seal / open helpers. The key is a non-extractable CryptoKey. */

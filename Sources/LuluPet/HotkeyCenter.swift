@@ -27,8 +27,8 @@ final class HotkeyCenter {
                                          GetApplicationEventTarget(), 0, &ref)
         guard status == noErr, let ref else {
             NSLog("[lulu] hotkey: %@ %@ registration FAILED (OSStatus %d)", action.name, shortcut.display, status)
-            return status == eventHotKeyExistsErr ? "\(shortcut.display) 已经被别的 App 占用了，换一个吧"
-                                                  : "\(shortcut.display) 注册失败（错误 \(status)），换一个试试"
+            return status == eventHotKeyExistsErr ? L("{shortcut} 已经被别的 App 占用了，换一个吧", ["shortcut": shortcut.display])
+                                                  : L("{shortcut} 注册失败（错误 {status}），换一个试试", ["shortcut": shortcut.display, "status": status])
         }
         refs[action] = ref
         NSLog("[lulu] hotkey: %@ %@ registered", action.name, shortcut.display)

@@ -340,29 +340,29 @@ extension UpdateInstaller {
 
 /// Chinese UI strings of the updater (kept here so they are covered by tests).
 public enum UpdateCopy {
-    public static func upToDate(_ v: String?) -> String { "已经是最新版\(v.map { " v\($0)" } ?? "")" }
-    public static func menuLine(_ v: String) -> String { "有新版本 v\(v)" }
-    public static func cardText(_ v: String) -> String { "有新版本 v\(v) · 更新\n点「更新」会自动下载并安装" }
+    public static func upToDate(_ v: String?) -> String { L("已经是最新版{map}", ["map": v.map { " v\($0)" } ?? ""]) }
+    public static func menuLine(_ v: String) -> String { L("有新版本 v{v}", ["v": v]) }
+    public static func cardText(_ v: String) -> String { L("有新版本 v{v} · 更新\n点「更新」会自动下载并安装", ["v": v]) }
     public static func downloading(_ fraction: Double?) -> String {
-        guard let f = fraction else { return "正在下载…" }
-        return "正在下载… \(Int((min(max(f, 0), 1) * 100).rounded()))%"
+        guard let f = fraction else { return L("正在下载…") }
+        return L("正在下载… {rounded}%", ["rounded": Int((min(max(f, 0), 1) * 100).rounded())])
     }
-    public static let verifying = "正在检查新版本…"
+    public static var verifying: String { L("正在检查新版本…") }
     /// Unsigned release, bad / missing signature, or a build without a signing key: refuse.
-    public static let badSignature = "更新包签名不对，已取消（为了安全）"
-    public static let badURL = "更新地址不是官方下载地址，已取消（为了安全）"
-    public static let installing = "正在安装，马上重启…"
-    public static let checkFailed = "检查更新失败了，稍后再试试吧"
+    public static var badSignature: String { L("更新包签名不对，已取消（为了安全）") }
+    public static var badURL: String { L("更新地址不是官方下载地址，已取消（为了安全）") }
+    public static var installing: String { L("正在安装，马上重启…") }
+    public static var checkFailed: String { L("检查更新失败了，稍后再试试吧") }
     /// The releases feed answered 404: the GitHub repo isn't public (yet) or has no release.
-    public static let feedNotFound = "还连不上 GitHub 的发布页（仓库可能还没公开），这次先用安装包更新吧"
-    public static let manualNeeded = "请手动更新"
+    public static var feedNotFound: String { L("还连不上 GitHub 的发布页（仓库可能还没公开），这次先用安装包更新吧") }
+    public static var manualNeeded: String { L("请手动更新") }
     public static func manualBody(_ v: String) -> String {
-        "噜噜桌宠不在「应用程序」文件夹里，没法自动替换自己。请到下载页下载 v\(v)，把「应用程序」里的旧版换成新的。"
+        L("噜噜桌宠不在「应用程序」文件夹里，没法自动替换自己。请到下载页下载 v{v}，把「应用程序」里的旧版换成新的。", ["v": v])
     }
-    public static func confirmTitle(_ v: String) -> String { "更新到 v\(v)？" }
-    public static let confirmBody = "会下载新版本并替换现在的 App，然后自动重启。聊天记录和设置不会丢。"
-    public static func failed(_ reason: String) -> String { "更新没成功：\(reason)" }
+    public static func confirmTitle(_ v: String) -> String { L("更新到 v{v}？", ["v": v]) }
+    public static var confirmBody: String { L("会下载新版本并替换现在的 App，然后自动重启。聊天记录和设置不会丢。") }
+    public static func failed(_ reason: String) -> String { L("更新没成功：{reason}", ["reason": reason]) }
     public static func upgradeHelp(version: String?) -> String {
-        "让 TA 点一下 🍊 菜单里的「检查更新…」，有新版本就能一键更新。如果不行，就把桌面上的 LuluPet-v\(version ?? "X").zip 发给 TA，TA 解压后，把「应用程序」里的旧版噜噜桌宠替换成新的。"
+        L("让 TA 点一下 🍊 菜单里的「检查更新…」，有新版本就能一键更新。如果不行，就把桌面上的 LuluPet-v{version}.zip 发给 TA，TA 解压后，把「应用程序」里的旧版噜噜桌宠替换成新的。", ["version": version ?? "X"])
     }
 }

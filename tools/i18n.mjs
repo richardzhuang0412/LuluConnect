@@ -69,7 +69,21 @@ export function scanSources(root = ROOT) {
       }
     }
   }
+  for (const [key, where] of dataKeys(root)) if (!used.has(key)) used.set(key, where);
   return { used, loose, errors };
+}
+
+/** Names that are data, not literals, translated with t(name) where shown: sticker and outfit names from the asset
+ * manifest, and each sticker's English search words (`<name>@@keywords`, js/core/stickers.js). */
+function dataKeys(root) {
+  const file = "web/assets/manifest.json", path = join(root, file);
+  if (!existsSync(path)) return [];
+  const m = JSON.parse(readFileSync(path, "utf8"));
+  const names = [
+    ...(m.stickers ?? []).flatMap((s) => [s.label, `${s.label}@@keywords`]),
+    ...Object.values(m.characters ?? {}).flatMap((c) => Object.values(c.outfits ?? {}).map((o) => o.label)),
+  ];
+  return names.filter((n) => hasHan(n)).map((n) => [n, file]);
 }
 
 /** A file that says `t("…")` must mean the translation: import `t` from i18n.js and bind no other `t`. Else write

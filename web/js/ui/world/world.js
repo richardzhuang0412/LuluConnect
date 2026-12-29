@@ -33,6 +33,7 @@ import {
 import { decodeReply, replyLine } from "../../core/remind.js";
 import { summarize, summaryParts } from "../../core/away.js";
 import { cardPair } from "../../core/history-view.js";
+import * as i18n from "../../core/i18n.js";
 
 export const SCALE = { min: 0.6, max: 1.6, standard: 1 };
 /** PetScale.rubberBand: beyond the limits the size resists (at most 0.04 past them). */
@@ -61,10 +62,10 @@ export function timeOfDay(hour) {
 }
 /** The card header for a held batch. */
 export function cardTitle(kind, count) {
-  if (kind === "dnd") return `你勿扰的时候，TA 来找过你 ${count} 次～`;
-  if (kind === "focus") return VISITS.focusCardTitle;
-  if (kind === "trip") return VISITS.tripCardTitle;
-  return VISITS.awayCardTitle;
+  if (kind === "dnd") return i18n.t("你勿扰的时候，TA 来找过你 {n} 次～", { n: count });
+  if (kind === "focus") return i18n.t(VISITS.focusCardTitle);
+  if (kind === "trip") return i18n.t(VISITS.tripCardTitle);
+  return i18n.t(VISITS.awayCardTitle);
 }
 
 const CSS_URL = new URL("./world.css", import.meta.url).href;
@@ -127,7 +128,7 @@ export function createWorld(opts = {}) {
 
   // ---- DOM ---------------------------------------------------------------------------------------------------------
   const layer = h(doc0, "div.lw-stage");
-  const element = h(doc0, "div.lw-world", { "aria-label": "噜噜的小世界" }, h(doc0, "div.lw-sky"), h(doc0, "div.lw-ground"), layer);
+  const element = h(doc0, "div.lw-world", { "aria-label": i18n.t("噜噜的小世界") }, h(doc0, "div.lw-sky"), h(doc0, "div.lw-ground"), layer);
   function tickTimeOfDay() {
     const d = new Date();
     element.dataset.tod = timeOfDay(d.getHours() + d.getMinutes() / 60);
@@ -137,12 +138,12 @@ export function createWorld(opts = {}) {
   w.layer = layer;
   const me = new Actor(w, "me");
   w.me = me;
-  me.el.setAttribute("aria-label", "我的宠物");
-  const handle = h(doc0, "div.lw-handle", { title: "拖动改变大小", "aria-hidden": "true" });
+  me.el.setAttribute("aria-label", i18n.t("我的宠物"));
+  const handle = h(doc0, "div.lw-handle", { title: i18n.t("拖动改变大小"), "aria-hidden": "true" });
   me.fx.append(handle);
   layer.append(me.el);
   // Until my pet's first frame is on the canvas (first visit: the sprite sheet is still downloading): a quiet note.
-  const loadingNote = h(doc0, "div.lw-loading-note", "正在赶来…");
+  const loadingNote = h(doc0, "div.lw-loading-note", i18n.t("正在赶来…"));
   layer.append(loadingNote);
   element.classList.add("lw-loading");
   const sizeClip = me.player.onClip;
@@ -185,7 +186,7 @@ export function createWorld(opts = {}) {
   function applyRest() {
     const pose = restPose({ dozing, quiet: restQuiet || !!w.mood.focus, dnd: !!w.mood.dnd });
     me.setRest(pose);
-    me.setSign(w.mood.dnd ? (w.mood.dnd.sign || w.mood.dnd.reason || "🔕 勿扰中") : null);
+    me.setSign(w.mood.dnd ? (w.mood.dnd.sign || w.mood.dnd.reason || i18n.t("🔕 勿扰中")) : null);
     me.setPill(w.mood.focus && w.mood.pomodoroLabel ? w.mood.pomodoroLabel : null);
     refreshPose();
   }
@@ -414,11 +415,11 @@ export function createWorld(opts = {}) {
     const attempt = () => {
       const v = peekVerdict(thinkContext(), scene?.everSeen !== false);
       if (v.verdict === "wait" && !peekWaitExpired(since, Date.now())) {
-        if (!peekWaiting) me.toast(PEEK_WAIT_TOAST, 3000);   // an unread bubble never goes by itself: say what is in the way
+        if (!peekWaiting) me.toast(i18n.t(PEEK_WAIT_TOAST), 3000);   // an unread bubble never goes by itself: say what is in the way
         peekWaiting = true; timers.after(500, attempt); return;
       }
       peekWaiting = false;
-      if (v.verdict === "wait") { me.toast(PEEK_GAVE_UP_TOAST, 3000); return onPeekDone?.("ignored"); }
+      if (v.verdict === "wait") { me.toast(i18n.t(PEEK_GAVE_UP_TOAST), 3000); return onPeekDone?.("ignored"); }
       if (v.verdict === "show") {
         thinker.close();
         const ok = thinker.show({ scene: scene || {}, peek: true, durationMs: THINK.peekDurationMs, anchor: me, done: () => onPeekDone?.("closed") });
@@ -440,7 +441,7 @@ export function createWorld(opts = {}) {
     // still replay as bubbles after it, but a reload no longer counts them again in 「你不在的时候」.
     const item = {
       header: cardTitle(kind, list.length), atHome: kind === "trip",
-      card: { lines: [parts.join(" · ")], preview: collapse ? s.latestText : null, button: "看看", onClick: () => onCompose?.("history", { pair: cardPair(list, null) }) },
+      card: { lines: [parts.join(" · ")], preview: collapse ? s.latestText : null, button: i18n.t("看看"), onClick: () => onCompose?.("history", { pair: cardPair(list, null) }) },
       alsoRead: list,
       onShown: () => { if (!w.suspended && !w.doc.hidden) list.forEach((m) => onRead?.(m)); },
     };

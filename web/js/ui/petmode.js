@@ -10,6 +10,8 @@ import { h } from "./dom.js";
 import { store } from "./store.js";
 
 import { PANEL, COMPACT, COMPACT_ALL, petWindowSize, visitExtra, regrow, besideRect } from "./petwindow-math.js";
+import { t } from "../core/i18n.js";
+import * as i18n from "../core/i18n.js";
 export { layoutFor } from "./petwindow-math.js";
 
 const availOf = (s) => ({ left: s.availLeft ?? 0, top: s.availTop ?? 0, width: s.availWidth, height: s.availHeight });
@@ -125,8 +127,8 @@ export function createPetMode({ world, panel, compose, selectTab, backdrop, scal
     if (!w) return showInline(tab, mode);
     popup = w;
     const doc = w.document;
-    doc.title = "噜噜";
-    doc.documentElement.lang = "zh-CN";
+    doc.title = t("噜噜");
+    doc.documentElement.lang = i18n.getLang() === "en" ? "en" : "zh-CN";
     doc.head.replaceChildren();
     doc.head.append(Object.assign(doc.createElement("meta"), { name: "viewport", content: "width=device-width, initial-scale=1" }));
     cssLink(doc, "css/app.css");

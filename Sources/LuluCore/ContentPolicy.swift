@@ -114,7 +114,7 @@ public enum SeatClash {
     }
 
     /// 冲突提示.
-    public static let message = "配对码好像两边都点了生成（或选了同一边），请一方改成粘贴"
+    public static var message: String { L("配对码好像两边都点了生成（或选了同一边），请一方改成粘贴") }
 }
 
 /// v0.11 decision logic for the seat-clash notice (the channel only does the reading). A read is only taken at

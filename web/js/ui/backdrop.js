@@ -8,9 +8,10 @@
 
 import { store } from "./store.js";
 import { wallpaperSlice, viewOrigin, FITS } from "./wallpaper-math.js";
+import { t, tk } from "../core/i18n.js";
 
-export const KINDS = [{ value: "wallpaper", label: "跟桌面壁纸对齐" }, { value: "solid", label: "纯色" }, { value: "scene", label: "柔和渐变" }];
-export const FIT_LABELS = [{ value: "fill", label: "填充屏幕" }, { value: "fit", label: "适合于屏幕" }, { value: "stretch", label: "拉伸" }, { value: "center", label: "居中" }];
+export const KINDS = [{ value: "wallpaper", label: tk("跟桌面壁纸对齐") }, { value: "solid", label: tk("纯色") }, { value: "scene", label: tk("柔和渐变") }];
+export const FIT_LABELS = [{ value: "fill", label: tk("填充屏幕") }, { value: "fit", label: tk("适合于屏幕") }, { value: "stretch", label: tk("拉伸") }, { value: "center", label: tk("居中") }];
 export const DEFAULT_COLOR = "#e7e3de";
 
 const DB = "lulupet-backdrop", OS = "files", KEY = "wallpaper";
@@ -75,7 +76,7 @@ export function createBackdrop() {
         average = "#" + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join("");
       } catch { /* no OffscreenCanvas */ }
       bmp.close?.();
-    } catch { URL.revokeObjectURL(url); throw new Error("这张图片打不开，换一张试试"); }
+    } catch { URL.revokeObjectURL(url); throw new Error(t("这张图片打不开，换一张试试")); }
     return { url, width, height, average };
   }
 
@@ -91,7 +92,7 @@ export function createBackdrop() {
 
   /** A picked file (image/*): kept locally, used right away. */
   async function setWallpaper(file) {
-    if (!(file instanceof Blob) || !/^image\//.test(file.type)) throw new Error("请选一张图片（jpg / png / heic 转出来的 jpg）");
+    if (!(file instanceof Blob) || !/^image\//.test(file.type)) throw new Error(t("请选一张图片（jpg / png / heic 转出来的 jpg）"));
     const next = await decode(file);
     await idb("readwrite", (os) => os.put(file, KEY));
     if (picture) URL.revokeObjectURL(picture.url);

@@ -4,7 +4,7 @@
 const fs = require("fs");
 
 /** The release gate, as web/js/core/i18n.js ENGLISH_RELEASED (web/tests/i18n.test.mjs checks they agree). */
-const ENGLISH_RELEASED = false;
+const ENGLISH_RELEASED = true;
 
 let lang = "zh";
 let dict = null;
@@ -51,4 +51,7 @@ function t(key, params) {
   });
 }
 
-module.exports = { ENGLISH_RELEASED, init, setLang, setTaProvider, getLang: () => lang, t };
+/** Marks a key for a constant table that is translated where it is shown. */
+const tk = (key) => key;
+
+module.exports = { ENGLISH_RELEASED, init, setLang, setTaProvider, getLang: () => lang, t, tk };

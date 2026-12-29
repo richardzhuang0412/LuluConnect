@@ -6,6 +6,7 @@ import { h, setChildren } from "./dom.js";
 import { selfWarning, shouldPollOld, shouldFreshen, OLD_POLL_MS } from "../core/cutoff.js";
 import { PING_BUTTON, COPY_TEXT_BUTTON, COPY_LINK_BUTTON } from "./upgrade-nudge.js";
 import { createCutoffNotice } from "../net/cutoff-notice.js";
+import { t } from "../core/i18n.js";
 
 /**
  * What the strip shows now. notice() → parsed notice | null · now() → ms · mine() → my version · update() → how to update
@@ -19,15 +20,15 @@ export function cutoffItems({ notice, now, mine, update, pairs, upgrade, refresh
   const list = pairs();
   // my own version only matters where the relay is the one that refuses it: some pair on 噜噜中转
   const self = list.some((p) => p.config?.server === "hosted") ? selfWarning(mine(), n, now()) : null;
-  if (self) out.push({ key: "self", text: self.line, phase: self.phase, button: { title: "更新", run: update } });
+  if (self) out.push({ key: "self", text: self.line, phase: self.phase, button: { title: t("更新@@button"), run: update } });
   for (const pair of list) {
     const w = upgrade.warning(pair, list.length > 1);
     if (!w) continue;
-    const copy = { title: COPY_TEXT_BUTTON, run: () => upgrade.press(pair, "copy") };
-    const address = { title: COPY_LINK_BUTTON, run: () => upgrade.copyLink() };
+    const copy = { title: t(COPY_TEXT_BUTTON), run: () => upgrade.press(pair, "copy") };
+    const address = { title: t(COPY_LINK_BUTTON), run: () => upgrade.copyLink() };
     const stopped = upgrade.unreachable(pair);
     out.push({ key: `pair-${pair.id}`, text: w.line, phase: w.phase,
-      button: stopped ? copy : upgrade.pingable(pair) ? { title: PING_BUTTON, run: () => { upgrade.press(pair, "ping"); refresh(); } } : null,
+      button: stopped ? copy : upgrade.pingable(pair) ? { title: t(PING_BUTTON), run: () => { upgrade.press(pair, "ping"); refresh(); } } : null,
       links: stopped ? [address] : [copy, address] });
   }
   return out;

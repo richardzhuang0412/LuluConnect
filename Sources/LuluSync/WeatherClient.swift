@@ -28,7 +28,7 @@ public struct WeatherClient: Sendable {
     public init(session: URLSession = WeatherClient.sharedSession) { self.session = session }
 
     /// Opens the connection ahead of the first search (the picker appearing); errors ignored.
-    public func warmUp() async { _ = try? await search("上海") }
+    public func warmUp() async { _ = try? await search("上海") }  // i18n-ignore: city name used as a search warm-up
 
     /// Up to 8 matches for a city name (Chinese or English); a blank query makes no request.
     public func search(_ query: String) async throws -> [WeatherPlace] {

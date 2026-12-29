@@ -2,6 +2,7 @@
 // Ids from the wire (outfit / stickerId) are only ever looked up in the manifest, never used to build a path.
 
 import { assetsBase } from "./deps.js";
+import * as i18n from "../core/i18n.js";
 
 let base = "";
 let manifest = null;
@@ -56,7 +57,8 @@ export function outfitIds(character) {
 export const getManifest = () => manifest;
 
 export function outfitLabel(character, outfit) {
-  return manifest?.characters?.[characterOf(character)]?.outfits?.[outfit]?.label ?? "";
+  const label = manifest?.characters?.[characterOf(character)]?.outfits?.[outfit]?.label;
+  return label ? i18n.t(label) : "";
 }
 
 /**

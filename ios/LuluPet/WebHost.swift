@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 import WebKit
+import WidgetKit
 
 /// The one web page of the app (web/index.html at lulupet://app) and its bridge `window.luluDesktop`
 /// (ios/renderer/ios-early.js wraps the `lulu` message handler below into the same interface Windows' preload.js has).
@@ -69,6 +70,8 @@ final class WebHost: NSObject {
             "devRelay": Self.devRelay ?? "",
             "idiom": UIDevice.current.userInterfaceIdiom == .pad ? "pad" : "phone",
             "debug": Self.isDebug,
+            "lang": LuluL10n.lang,   // ios-early.js getPrefsSync
+            "devI18n": LuluL10n.dev,
         ]
         let infoJSON = String(data: (try? JSONSerialization.data(withJSONObject: info)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
         let early = Bundle.main.url(forResource: "ios-early", withExtension: "js", subdirectory: "web/ios").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
@@ -169,7 +172,7 @@ final class WebHost: NSObject {
         controller.view = view
         let url = URL(string: "\(AssetSchemeHandler.origin)/help.html\(hash)")!
         view.load(URLRequest(url: url))
-        controller.title = "帮助"
+        controller.title = LuluL10n.text("help")
         controller.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak controller] _ in
             controller?.dismiss(animated: true)
         })
@@ -230,6 +233,11 @@ extension WebHost: WKScriptMessageHandlerWithReply {
         case "widgetSnapshot":
             WidgetFeed.shared.update(body["snapshot"])
             replyHandler(true, nil)
+        case "setLang":
+            if LuluL10n.set(body["lang"] as? String ?? "zh", dev: body["devI18n"] as? Bool ?? false) {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            replyHandler(true, nil)
         case "takeActions":
             replyHandler(ActionQueue.takeAll().map(\.kind), nil)
         case "log":
@@ -288,7 +296,7 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "好", style: .default) { _ in done.resume() })
+            alert.addAction(UIAlertAction(title: LuluL10n.text("ok"), style: .default) { _ in done.resume() })
             topController().present(alert, animated: true)
         }
     }
@@ -296,8 +304,8 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
         await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in done.resume(returning: false) })
-            alert.addAction(UIAlertAction(title: "好", style: .default) { _ in done.resume(returning: true) })
+            alert.addAction(UIAlertAction(title: LuluL10n.text("cancel"), style: .cancel) { _ in done.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: LuluL10n.text("ok"), style: .default) { _ in done.resume(returning: true) })
             topController().present(alert, animated: true)
         }
     }
@@ -307,8 +315,8 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
         await withCheckedContinuation { (done: CheckedContinuation<String?, Never>) in
             let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
             alert.addTextField { $0.text = defaultText }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in done.resume(returning: nil) })
-            alert.addAction(UIAlertAction(title: "好", style: .default) { [weak alert] _ in done.resume(returning: alert?.textFields?.first?.text ?? "") })
+            alert.addAction(UIAlertAction(title: LuluL10n.text("cancel"), style: .cancel) { _ in done.resume(returning: nil) })
+            alert.addAction(UIAlertAction(title: LuluL10n.text("ok"), style: .default) { [weak alert] _ in done.resume(returning: alert?.textFields?.first?.text ?? "") })
             topController().present(alert, animated: true)
         }
     }

@@ -1,5 +1,6 @@
 // What my pet looks like, as published in presence `pose` (port of PetPose.derive, ThinkPoseLook, ThinkOutfit in
 // Sources/LuluCore/PresenceLook.swift). Parsing an incoming pose word is presence.js `normalizePose`.
+import { t, tk } from "./i18n.js";
 
 export { normalizePose, cleanOutfit } from "./presence.js";
 
@@ -31,10 +32,10 @@ export function thinkPoseLook(pose, hasFocusClip, hasWeatherClip = () => false) 
   }
 }
 
-const SIGNS = { angry: "😤 生气中", busy: "💼 忙碌中", resting: "😴 休息中" };
+const SIGNS = { angry: tk("😤 生气中"), busy: tk("💼 忙碌中"), resting: tk("😴 休息中") };
 /** TA's 勿扰 sign in the bubble: the reason, or 「🔕 勿扰中」. */
 export function dndSign(dnd) {
-  return SIGNS[dnd?.mood] ?? "🔕 勿扰中";
+  return t(SIGNS[dnd?.mood] ?? tk("🔕 勿扰中"));
 }
 
 /** The outfit the bubble draws: TA's published → their last message's → preferred; only names in `available`. */

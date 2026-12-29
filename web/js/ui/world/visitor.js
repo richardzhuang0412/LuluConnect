@@ -14,6 +14,8 @@ import { decodeReply, replyLine, reminderKind, remindBubble } from "../../core/r
 import { UNKNOWN_KIND_PLACEHOLDER, stickerFallbackLabel } from "../../core/message.js";
 import { emits as gasEmits } from "../../core/gas.js";
 import { VisitorQueue, queuesBehindVisitor, VISITOR_MAX_WAIT_MS } from "../../core/visitor-queue.js";
+import { getLang, t } from "../../core/i18n.js";
+import { pingShown } from "../../core/upgrade.js";
 
 const other = (c) => (c === "lumei" ? "lulu" : "lumei");
 const rollOf = (n) => Math.floor(Math.random() * n);
@@ -128,22 +130,22 @@ export class Visits {
   /** The bubble a partner message shows (null for a poke). */
   bubbleItem(msg, onAnswered) {
     const name = this.nameFor(msg);
-    const header = `${name}说：`;
+    const header = t("{name}说：", { name });
     const base = { header, msg };
     switch (msg.kind) {
       case "poke": return null;
-      case "text": return { ...base, text: msg.text ?? "" };
+      case "text": return { ...base, text: pingShown(msg) };
       case "sticker": {
         const s = this.w.catalog.stickerById(msg.stickerId);
-        const tilde = (l) => (l && /[～!！]$/.test(l) ? l : l ? l + "～" : null);
+        const tilde = (l) => (l && (getLang() === "en" || /[～!！]$/.test(l)) ? l : l ? l + "～" : null);
         // A sticker this page doesn't have yet (newer Mac): a soft placeholder with its name from the fallback text.
-        if (!s) return { ...base, sticker: { url: null, caption: tilde(stickerFallbackLabel(msg)) ?? "发来一个新表情～", note: "网页版还没有这个表情" } };
-        return { ...base, sticker: { url: this.w.catalog.url(s.file), caption: tilde(s.label || "") } };
+        if (!s) return { ...base, sticker: { url: null, caption: tilde(stickerFallbackLabel(msg)) ?? t("发来一个新表情～"), note: t("网页版还没有这个表情") } };
+        return { ...base, sticker: { url: this.w.catalog.url(s.file), caption: tilde(t(s.label || "")) } };
       }
-      case "visit": return { ...base, text: VISITS.visitGreeting, autoHide: dwellMs("visit") };
+      case "visit": return { ...base, text: t(VISITS.visitGreeting), autoHide: dwellMs("visit") };
       case "remind": {
         const kind = reminderKind(msg);
-        if (!kind) return msg.ackOf != null ? null : { ...base, text: UNKNOWN_KIND_PLACEHOLDER };
+        if (!kind) return msg.ackOf != null ? null : { ...base, text: t(UNKNOWN_KIND_PLACEHOLDER) };
         const rb = remindBubble(kind, name);
         return {
           ...base, header: rb.header, text: rb.line,
@@ -151,7 +153,7 @@ export class Visits {
           onButton: (i) => onAnswered?.(i === 0 ? "now" : "later"),
         };
       }
-      default: return { ...base, text: UNKNOWN_KIND_PLACEHOLDER };
+      default: return { ...base, text: t(UNKNOWN_KIND_PLACEHOLDER) };
     }
   }
 
@@ -647,9 +649,9 @@ export class Visits {
       case "bounce": {
         const sent = plan.send;
         msg.trip = sent ? "local" : null;
-        if (dnd) this.homeNotice = verdict.bounceLine || (verdict.partnerFocus && !verdict.partnerDND ? VISITS.focusBounceLine : "TA 开了勿扰，先放在 TA 那儿啦");
+        if (dnd) this.homeNotice = verdict.bounceLine || (verdict.partnerFocus && !verdict.partnerDND ? t(VISITS.focusBounceLine) : t("TA 开了勿扰，先放在 TA 那儿啦"));
         else if (sent || this.homeNotice == null) {
-          this.homeNotice = verdict.notPaired ? (sent ? VISITS.notPairedQueuedLine : VISITS.notPairedLine) : (sent ? VISITS.offlineQueuedLine : VISITS.offlineLine);
+          this.homeNotice = t(verdict.notPaired ? (sent ? VISITS.notPairedQueuedLine : VISITS.notPairedLine) : (sent ? VISITS.offlineQueuedLine : VISITS.offlineLine));
         }
         if (!(this.location.bouncing && before === "home")) return Promise.resolve("bounced");
         this.homeX = this.me.x;
@@ -696,7 +698,7 @@ export class Visits {
         // v0.25: the message's own return toast (reactions.json "toast", 「放完就跑 💨」) comes without hearts.
         const m = this.tripMessage;
         const own = m ? returnToast(this.w.catalog.reactions, m.kind, m.stickerId) : null;
-        this.me.toast(own ?? VISITS.deliveredToast);
+        this.me.toast(own ?? t(VISITS.deliveredToast));
         if (!own) this.me.hearts();
         this.w.sound(["goBack"], this.w.myCharacter);
       }
@@ -765,7 +767,7 @@ export class Visits {
       case "comeHome": this.runHome(() => this.nextStep()); break;
       case "showPinned": {
         const b = this.danceEvent?.bubble;
-        if (b) { this.danceEvent.bubble = null; this.w.bubbles.enqueue({ ...b, header: VISITS.pinnedHeader, atHome: true }); }
+        if (b) { this.danceEvent.bubble = null; this.w.bubbles.enqueue({ ...b, header: t(VISITS.pinnedHeader), atHome: true }); }
         this.danceEvent?.done?.("shown");
         this.nextStep();
         break;

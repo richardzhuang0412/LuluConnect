@@ -6,6 +6,7 @@
 import { h } from "./dom.js";
 import { unsentHelp, UNSENT_TEXT, createHelperSlot } from "../core/link.js";
 import { helpTarget, HELP_URL } from "./help.js";
+import * as i18n from "../core/i18n.js";
 
 export { createHelperSlot };
 
@@ -26,13 +27,13 @@ export function unsentHelpEl(trouble, hosted, { cls = "div.unsent-help", publicU
   const { text, link } = unsentHelp(trouble, hosted);
   return h(cls, { role: "note" }, text, link
     ? h("a.unsent-help-link", { href: HELP_URL + "#relay-full", target: "_blank", rel: "noopener",
-      onclick: (e) => { e.preventDefault(); openRelayHelp(e.currentTarget.ownerDocument.defaultView ?? window, { publicURL }); } }, UNSENT_TEXT.busyLink)
+      onclick: (e) => { e.preventDefault(); openRelayHelp(e.currentTarget.ownerDocument.defaultView ?? window, { publicURL }); } }, i18n.t(UNSENT_TEXT.busyLink))
     : null);
 }
 
 /** The 「没发出去 · 重发」 button. */
 export function retryButton(onResend, cls = "button.unsent-retry") {
-  return h(cls, { type: "button", title: "再发一次", onclick: onResend }, UNSENT_TEXT.retry);
+  return h(cls, { type: "button", title: i18n.t("再发一次"), onclick: onResend }, i18n.t(UNSENT_TEXT.retry));
 }
 
 /** A short description of my message for the 传话 strip: “晚上吃啥” / ［表情］抱抱 / ❤️ 爱心 / 💧 叫 TA 喝水 … */
@@ -42,10 +43,10 @@ export function unsentLabel(m) {
     const t = String(m.text ?? "").replace(/\s+/g, " ");
     return `“${t.length > 14 ? t.slice(0, 13) + "…" : t}”`;
   }
-  if (m.kind === "sticker") return `［表情］${m.label ?? m.text?.replace(/^\[表情\]\s*/, "") ?? ""}`;
-  if (m.kind === "poke") return "❤️ 爱心";
-  if (m.kind === "visit") return "🏃 去找 TA";
-  if (m.kind === "remind" && !m.ackOf) return m.remind === "stand" ? "🧍 叫 TA 动动" : "💧 叫 TA 喝水";
-  if (m.ackOf) return "回 TA 的提醒";
-  return "一条消息";
+  if (m.kind === "sticker") return i18n.t("［表情］{label}", { label: i18n.t(m.label ?? m.text?.replace(/^\[表情\]\s*/, "") ?? "") });   // i18n-ignore: the wire prefix
+  if (m.kind === "poke") return i18n.t("❤️ 爱心");
+  if (m.kind === "visit") return i18n.t("🏃 去找 TA");
+  if (m.kind === "remind" && !m.ackOf) return m.remind === "stand" ? i18n.t("🧍 叫 TA 动动") : i18n.t("💧 叫 TA 喝水");
+  if (m.ackOf) return i18n.t("回 TA 的提醒");
+  return i18n.t("一条消息");
 }

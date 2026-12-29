@@ -38,8 +38,8 @@ class Bridge(private val role: String) {
         .put("notifications", Notifier.allowed(app))
         .put("autostart", KeepAlive.autostart(app))
         .put("batteryExempt", KeepAlive.batteryExempt(app))
-        .put("oemBrand", KeepAlive.brand.label)
-        .put("oemSteps", OemGuide.steps(KeepAlive.brand) ?: JSONObject.NULL)
+        .put("oemBrand", KeepAlive.brandName(app))
+        .put("oemSteps", OemGuide.steps(KeepAlive.brand)?.let { L10n.text(app, it) } ?: JSONObject.NULL)
         .put("updateLatest", UpdateCheck.latest(app) ?: JSONObject.NULL)
         .put("update", Updater.statusJson(app))
         .toString()
@@ -85,6 +85,21 @@ class Bridge(private val role: String) {
         }
     }
 
+    // ---- 语言（android-early.js 的 getPrefsSync / setPrefs，见 L10n.kt） ----
+    @JavascriptInterface
+    fun langPrefs(): String = JSONObject().put("lang", L10n.lang(app)).put("devI18n", L10n.dev(app)).toString()
+
+    @JavascriptInterface
+    fun setLang(lang: String, dev: Boolean) {
+        if (lang != "zh" && lang != "en") return
+        if (!L10n.set(app, lang, dev)) return
+        Engine.main.post {
+            app.createChannels()
+            if (LuluService.running) LuluService.send(app, ServiceActions.REFRESH)   // 常驻通知重画
+            Engine.overlayChanged()
+        }
+    }
+
     // ---- 系统 ----
     @JavascriptInterface
     fun openExternal(url: String) { Engine.main.post { Engine.openExternal(url) } }
@@ -101,7 +116,7 @@ class Bridge(private val role: String) {
     fun copyText(text: String): Boolean {
         if (text.length > 10_000) return false
         Engine.main.post {
-            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("噜噜", text))
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(L10n.text(app, R.string.pet_name), text))
         }
         return true
     }

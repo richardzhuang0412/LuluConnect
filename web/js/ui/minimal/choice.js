@@ -2,6 +2,7 @@
 
 import { h, setChildren } from "../dom.js";
 import { minimalPrefs } from "./mode.js";
+import { t } from "../../core/i18n.js";
 
 export function chooseMode(host) {
   return new Promise((resolve) => {
@@ -14,11 +15,11 @@ export function chooseMode(host) {
     const option = (minimal, title, lines) => h("button.choice-opt", { type: "button", dataset: { kind: minimal ? "minimal" : "full" }, onclick: () => pick(minimal) },
       h("span.choice-title", title), lines.map((l) => h("span.choice-line", l)));
     setChildren(host, h("div.choice", { role: "dialog", "aria-labelledby": "choice-h" },
-      h("h1#choice-h.choice-h", "在这台电脑上怎么用？"),
-      h("p.choice-sub", "只影响这台电脑。TA 那边一切照常，随时可以在 设置 里换。"),
+      h("h1#choice-h.choice-h", t("在这台电脑上怎么用？")),
+      h("p.choice-sub", t("只影响这台电脑。TA 那边一切照常，随时可以在 设置 里换。")),
       h("div.choice-opts",
-        option(false, "完整宠物", ["宠物在屏幕上走来走去，会串门、冒气泡", "有动画和小小的提示音"]),
-        option(true, "极简（适合上班）", ["没有宠物和动画，一个安静的小面板", "传话、TA 的提醒、喝水 / 站立 / 眼药水 / 番茄钟", "提醒走系统通知"]))));
+        option(false, t("完整宠物"), [t("宠物在屏幕上走来走去，会串门、冒气泡"), t("有动画和小小的提示音")]),
+        option(true, t("极简（适合上班）"), [t("没有宠物和动画，一个安静的小面板"), t("传话、TA 的提醒、喝水 / 站立 / 眼药水 / 番茄钟"), t("提醒走系统通知")]))));
     document.body.classList.add("choosing");
     host.hidden = false;
     host.querySelector(".choice-opt")?.focus({ preventScroll: true });

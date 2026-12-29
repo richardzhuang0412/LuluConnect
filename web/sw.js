@@ -11,7 +11,7 @@
 //   its CSS / worker / pop-up styles) and drops older ones. The unbundled source (web/ as is, the desktop shells) has
 //   none.
 // - Cross-origin requests (Firebase, Open-Meteo) are never touched. Neither are the download mirror (/dl/…: big files,
-//   Range requests, served by the Worker from R2) and the download page (/download): they always go straight to the
+//   Range requests, served by the Worker from R2) and the download page (/download, /en/download): they always go to the
 //   network, so an installed web app can never answer them with its cached index.html.
 // - Notification buttons: post {type:"lulupet-notification", action, data} to the open page(s); with no page open,
 //   keep the click in Cache Storage and open the page, which takes it (js/ui/notify.js takePending).
@@ -36,7 +36,8 @@ const isBuilt = (path) => path.startsWith(BUILD_DIR);
 const GENERATIONS = new URL("build/.generations", self.registration.scope).href;
 /** The download mirror and the download page: never answered from a cache (see the header). */
 const isDownloads = (path) => path === scopePath + "dl" || path.startsWith(scopePath + "dl/")
-  || path === scopePath + "download" || path === scopePath + "download/" || path === scopePath + "download.html";
+  || path === scopePath + "download" || path === scopePath + "download/" || path === scopePath + "download.html"
+  || path === scopePath + "en/download" || path === scopePath + "en/download/" || path === scopePath + "en/download.html";
 const isHashed = (path) => path.startsWith(scopePath + "assets/") && path !== scopePath + "assets/manifest.json"
   && path !== scopePath + "assets/README.md";
 
@@ -215,19 +216,20 @@ self.addEventListener("notificationclose", (event) => {
 // Safari on iOS shows no action buttons: a tap opens the app, which shows the reminder bubble itself.
 const PUSH_KINDS = ["message", "partner-remind", "eyedrops"];
 
-function pushNotification(p) {
+function pushNotification(p, lang = "zh") {
   const kind = PUSH_KINDS.includes(p?.kind) ? p.kind : "message";
   const text = (v, max, fallback) => (typeof v === "string" && v ? v.slice(0, max) : fallback);
   const id = (v) => (typeof v === "string" && v.length <= 64 ? v : null);
   const icon = new URL("icons/icon-192.png", self.registration.scope).href;
-  const actions = kind === "partner-remind" ? [{ action: "now", title: "马上" }, { action: "later", title: "等会儿" }]
-    : kind === "eyedrops" ? [{ action: "done", title: "滴了" }, { action: "later", title: "等会儿" }] : [];
+  const later = { action: "later", title: swT("等会儿", null, lang) };
+  const actions = kind === "partner-remind" ? [{ action: "now", title: swT("马上", null, lang) }, later]
+    : kind === "eyedrops" ? [{ action: "done", title: swT("滴了", null, lang) }, later] : [];
   const max = typeof self.Notification?.maxActions === "number" ? self.Notification.maxActions : actions.length;
   const tag = text(p?.tag, 80, undefined);
   return {
-    title: text(p?.title, 64, "噜噜桌宠"),
+    title: text(p?.title, 64, swT("噜噜桌宠", null, lang)),
     options: {
-      body: text(p?.body, 160, "有新消息"), icon, badge: icon, tag, actions: actions.slice(0, max),
+      body: text(p?.body, 160, swT("有新消息", null, lang)), icon, badge: icon, tag, actions: actions.slice(0, max),
       silent: p?.silent === true, renotify: !!tag && kind !== "message",
       requireInteraction: kind !== "message",
       data: { kind, key: id(p?.key), remind: id(p?.remind), slot: id(p?.slot), pair: id(p?.pair), push: true },
@@ -239,8 +241,9 @@ self.addEventListener("push", (event) => {
   let p = null;
   try { p = event.data ? event.data.json() : null; } catch { p = null; }
   event.waitUntil((async () => {
-    if (p?.kind === "sealed") p = await openSealedPush(p);
-    const { title, options } = pushNotification(p);
+    const lang = await swLang();
+    if (p?.kind === "sealed") p = await openSealedPush(p, lang);
+    const { title, options } = pushNotification(p, lang);
     await self.registration.showNotification(title, options)
       .catch(() => self.registration.showNotification(title, { body: options.body, icon: options.icon, tag: options.tag, data: options.data }));
   })());
@@ -253,10 +256,10 @@ self.addEventListener("push", (event) => {
 // pair ("pair" = the primary, "pair:<id>" = another pair). The copy below is functions/src/rules.js messagePush
 // (web/tests/push.test.mjs checks they agree).
 const PUSH_DB = "lulupet-push";
-const NAMES = { lulu: "噜噜", lumei: "噜妹" };
+const NAMES = { lulu: true, lumei: true };
 
 // i18n:dict-begin (written by tools/i18n.mjs: the English of every swT() key in this file; do not edit)
-const SW_EN = {};
+const SW_EN = {"TA 回复了你的提醒":"New reply to your reminder","TA 终于喝啦 💧":"{Ta} finally drank some water 💧","TA 终于起来动啦":"{Ta} finally got up to stretch","TA 给你发了一个提醒":"You have a new reminder","TA 给你发了一条消息":"You have a new message","TA 说等会儿再动":"{Ta} said they'll stretch later","TA 说等会儿再喝 ⏰":"{Ta} said they'll drink later ⏰","TA 说马上喝 💧":"{Ta} said they'll drink now 💧","TA 说马上起来动动":"{Ta} said they'll stretch now","{name}叫你喝水啦 💧":"{name} wants you to drink some water 💧","{name}叫你起来动动 🧍":"{name} wants you to get up and stretch 🧍","{name}给你发了一颗爱心 ❤️":"{name} sent you a heart ❤️","{name}说：":"{name} says:","{name}跑来找你玩啦":"{name} came to play","发来一个表情":"Sent a sticker","噜噜":"Lulu","噜噜桌宠":"LuluPet","噜妹":"Lumei","我升级到 v{version} 啦，你也更新一下吧～":"I updated to v{version}. You should update too~","有新消息":"New message","滴了":"Done","等会儿":"Later","马上":"Now"};
 // i18n:dict-end
 
 // i18n:code-begin
@@ -344,8 +347,8 @@ function unb64url(s) {
  * `pair`). The AAD binds the pair's routing id, so each stored pair key is tried until one opens it; that pair's
  * routing id (= its pair id) rides along as `pair`, so a click answers the pair the message came from.
  */
-async function openSealedPush(p) {
-  const fallback = { v: 1, kind: "message", key: p.key, tag: p.tag, title: p.title, body: p.body, silent: p.silent === true };
+async function openSealedPush(p, lang = "zh") {
+  const fallback = { v: 1, kind: "message", key: p.key, tag: p.tag, ...relayLines(p, lang), silent: p.silent === true };
   const env = p.sealed;
   if (!env || typeof env !== "object" || typeof p.key !== "string") return fallback;
   for (const rec of await pushKeyRecords()) {
@@ -356,11 +359,21 @@ async function openSealedPush(p) {
       const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64url(n), additionalData: aad, tagLength: 128 }, rec.key, unb64url(c));
       const msg = JSON.parse(new TextDecoder().decode(pt));
       if (msg?.from !== outer.from || msg?.ts !== outer.ts) return fallback;
-      const copy = sealedCopy(msg);
+      const copy = sealedCopy(msg, lang);
       return copy ? { ...copy, v: 1, key: p.key, tag: p.tag, silent: p.silent === true, pair: rec.routingId } : fallback;
     } catch { /* not this pair's key: try the next */ }
   }
   return fallback;
+}
+
+/** The relay's content-free lines (relay/core/push.js) in this device's language. */
+function relayLines(p, lang) {
+  let { title, body } = p;
+  if (title === "噜噜桌宠") title = swT("噜噜桌宠", null, lang);   // i18n-ignore: matches the relay's text
+  if (body === "TA 给你发了一条消息") body = swT("TA 给你发了一条消息", null, lang);   // i18n-ignore: relay text
+  if (body === "TA 给你发了一个提醒") body = swT("TA 给你发了一个提醒", null, lang);   // i18n-ignore: relay text
+  if (body === "TA 回复了你的提醒") body = swT("TA 回复了你的提醒", null, lang);   // i18n-ignore: relay text
+  return { title, body };
 }
 
 /** Body text: ≤ 80 UTF-16 units (79 + 「…」), never inside a character. */
@@ -375,31 +388,40 @@ function clipPushBody(s) {
 }
 
 /** An opened message → {kind, title, body, remind?} like functions messagePush, or null (nothing to show). */
-function sealedCopy(msg) {
-  const name = NAMES[msg?.character] ?? NAMES[msg?.from];
-  if (!name) return null;
-  const said = `${name}说：`;
+function sealedCopy(msg, lang = "zh") {
+  const who = NAMES[msg?.character] ? msg.character : msg?.from;
+  if (!NAMES[who]) return null;
+  const name = who === "lumei" ? swT("噜妹", null, lang) : swT("噜噜", null, lang);
+  const said = swT("{name}说：", { name }, lang);
   const kinds = ["water", "stand"];
   switch (msg.kind) {
     case "text":
-      return typeof msg.text === "string" && msg.text ? { kind: "message", title: said, body: clipPushBody(msg.text) } : null;
-    case "sticker": {
-      const t = typeof msg.text === "string" && msg.text.startsWith("[表情] ") ? msg.text.slice(5).trim() : "";
-      return { kind: "message", title: said, body: clipPushBody(`［表情］${t}`) };
+      {
+      if (typeof msg.text !== "string" || !msg.text) return null;
+      const v = msg.upgradeTo;
+      const ping = typeof v === "string" && msg.text === `我升级到 v${v} 啦，你也更新一下吧～`;   // i18n-ignore: the ping's wire text
+      return { kind: "message", title: said, body: clipPushBody(ping ? swT("我升级到 v{version} 啦，你也更新一下吧～", { version: v }, lang) : msg.text) };
     }
-    case "poke": return { kind: "message", title: name, body: `${name}给你发了一颗爱心 ❤️` };
-    case "visit": return { kind: "message", title: name, body: `${name}跑来找你玩啦` };
+    case "sticker": {
+      const t = typeof msg.text === "string" && msg.text.startsWith("[表情] ") ? msg.text.slice(5).trim() : "";   // i18n-ignore: wire prefix
+      // English: the label on the wire is Chinese and this worker has no sticker names
+      return { kind: "message", title: said, body: lang === "en" ? swT("发来一个表情", null, lang) : clipPushBody(`［表情］${t}`) };   // i18n-ignore
+    }
+    case "poke": return { kind: "message", title: name, body: swT("{name}给你发了一颗爱心 ❤️", { name }, lang) };
+    case "visit": return { kind: "message", title: name, body: swT("{name}跑来找你玩啦", { name }, lang) };
     case "remind": {
       if (msg.ackOf == null && kinds.includes(msg.remind)) {
-        return { kind: "partner-remind", title: said, body: msg.remind === "water" ? `${name}叫你喝水啦 💧` : `${name}叫你起来动动 🧍`, remind: msg.remind };
+        return { kind: "partner-remind", title: said, body: msg.remind === "water" ? swT("{name}叫你喝水啦 💧", { name }, lang) : swT("{name}叫你起来动动 🧍", { name }, lang), remind: msg.remind };
       }
       if (msg.ackOf == null || typeof msg.remind !== "string") return null;
       let kind = msg.remind, answer = "now", late = msg.late === true;
       if (kind.endsWith(".later")) { kind = kind.slice(0, -6); answer = "later"; late = false; }
       if (!kinds.includes(kind)) return null;
       const w = kind === "water";
-      const body = late ? (w ? "TA 终于喝啦 💧" : "TA 终于起来动啦")
-        : answer === "now" ? (w ? "TA 说马上喝 💧" : "TA 说马上起来动动") : (w ? "TA 说等会儿再喝 ⏰" : "TA 说等会儿再动");
+      let body;
+      if (late) body = w ? swT("TA 终于喝啦 💧", { ta: name }, lang) : swT("TA 终于起来动啦", { ta: name }, lang);
+      else if (answer === "now") body = w ? swT("TA 说马上喝 💧", { ta: name }, lang) : swT("TA 说马上起来动动", { ta: name }, lang);
+      else body = w ? swT("TA 说等会儿再喝 ⏰", { ta: name }, lang) : swT("TA 说等会儿再动", { ta: name }, lang);
       return { kind: "message", title: name, body };
     }
     default:

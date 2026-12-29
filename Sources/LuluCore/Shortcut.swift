@@ -57,8 +57,8 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
 
     /// v0.7: same check against all of the app's other shortcuts (toggle / compose / quit).
     public func problem(conflictingWith others: [Shortcut]) -> String? {
-        if !hasRequiredModifier { return "至少要按住 ⌃、⌥ 或 ⌘ 其中一个哦" }
-        if others.contains(where: { sameKeys(as: $0) }) { return "和另一个快捷键重复了，换一个吧" }
+        if !hasRequiredModifier { return L("至少要按住 ⌃、⌥ 或 ⌘ 其中一个哦") }
+        if others.contains(where: { sameKeys(as: $0) }) { return L("和另一个快捷键重复了，换一个吧") }
         return nil
     }
 
@@ -152,10 +152,10 @@ public enum HideOption: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .fiveMinutes: return "5 分钟"
-        case .thirtyMinutes: return "30 分钟"
-        case .oneHour: return "1 小时"
-        case .untilReopened: return "直到我再打开"
+        case .fiveMinutes: return L("5 分钟")
+        case .thirtyMinutes: return L("30 分钟")
+        case .oneHour: return L("1 小时")
+        case .untilReopened: return L("直到我再打开")
         }
     }
 

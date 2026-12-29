@@ -37,14 +37,14 @@ public final class GroupClient: Sendable {
     /// A sentence for an error of a group request (nil = a passing network problem, retried quietly).
     public static func problem(_ error: Error, server: ServerKind) -> String? {
         guard case FirebaseError.http(let code) = error else {
-            return (error as? FirebaseError) == .badURL ? "群的服务器地址不对" : nil
+            return (error as? FirebaseError) == .badURL ? L("群的服务器地址不对") : nil
         }
         switch (code, server) {
-        case (404, .hosted): return "中转还不支持群（中转版本太旧）"
-        case (404, .firebase): return "找不到这个 Firebase 数据库，检查一下地址"
-        case (401, .firebase), (403, .firebase): return "你们的 Firebase 还没加「群」的规则（见 docs/firebase-setup.md 的 groups 段）"
-        case (401, .hosted), (403, .hosted): return "中转拒绝了这个群（可能换了新群码）"
-        default: return code >= 500 || code == 429 ? nil : "服务器回了 \(code)"   // v0.25.1: 429 = busy, retried quietly
+        case (404, .hosted): return L("中转还不支持群（中转版本太旧）")
+        case (404, .firebase): return L("找不到这个 Firebase 数据库，检查一下地址")
+        case (401, .firebase), (403, .firebase): return L("你们的 Firebase 还没加「群」的规则（见 docs/firebase-setup.md 的 groups 段）")
+        case (401, .hosted), (403, .hosted): return L("中转拒绝了这个群（可能换了新群码）")
+        default: return code >= 500 || code == 429 ? nil : L("服务器回了 {code}", ["code": code])   // v0.25.1: 429 = busy, retried quietly
         }
     }
 

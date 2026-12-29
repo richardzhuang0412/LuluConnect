@@ -1,20 +1,21 @@
 // Recipient picker rules (multi-pair phase 2). Pure: which rows the sheet shows, which one is selected, and when a send
 // to another pair skips the local visit. The item being sent never changes a row (it only sets the title): every pair
 // is selectable, and the 情侣 / 朋友 tag is information only.
+import { t, tk } from "./i18n.js";
 
 /** The sheet only opens when there is a choice to make. */
 export const needsPicker = (count) => count >= 2;
 
 /** item: {kind: "text"|"sticker"|"poke"|"remind"|"visit"} */
 export function pickerTitle(item) {
-  return item?.kind === "visit" ? "去找谁串门？" : "发给谁？";
+  return item?.kind === "visit" ? t("去找谁串门？") : t("发给谁？");
 }
 
 /** cands: [{id, name, character, outfit, online, couple}] -> rows in the same order (couple only sets the tag). */
 export function recipientRows(cands, { current }) {
   return cands.map((c) => ({
     id: c.id, name: c.name, character: c.character, outfit: c.outfit, online: c.online,
-    tag: c.couple ? "情侣" : "朋友",
+    tag: c.couple ? tk("情侣") : tk("朋友"),
     current: c.id === current,
   }));
 }

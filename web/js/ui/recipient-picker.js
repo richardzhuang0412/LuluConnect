@@ -8,6 +8,7 @@ import { h, setChildren } from "./dom.js";
 import { openSheet, closeSheet, setSheetDoc } from "./sheets.js";
 import { outfitThumb } from "./wardrobe.js";
 import { initialPick, movePick, reselect, pickerTitle } from "../core/recipients.js";
+import { t } from "../core/i18n.js";
 
 const THUMB_PX = 40;
 const AVATAR = { lulu: "🍊", lumei: "🎀" };
@@ -94,8 +95,8 @@ export function pickRecipient({ title, rows, pictures = true, doc = null, initia
     p.name.textContent = r.name;
     p.dot.classList.toggle("on", !!r.online);
     p.dot.classList.toggle("off", !r.online);
-    p.dot.setAttribute("aria-label", r.online ? "在线" : "不在线");
-    p.tag.textContent = r.tag;
+    p.dot.setAttribute("aria-label", r.online ? t("在线") : t("不在线"));
+    p.tag.textContent = t(r.tag);
   };
   const renderRows = () => {
     for (const r of shown) { if (!els.has(r.id)) els.set(r.id, makeRow(r)); patchRow(els.get(r.id), r); }
@@ -122,7 +123,7 @@ export function pickRecipient({ title, rows, pictures = true, doc = null, initia
     sheet = openSheet({
       icon: title === pickerTitle({ kind: "visit" }) ? "🏃" : "💌",
       title,
-      body: [list, h("div.rp-hint", globalThis.matchMedia?.("(pointer: coarse)")?.matches ? "点一下就发送" : "回车发送 · Esc 取消")],
+      body: [list, h("div.rp-hint", globalThis.matchMedia?.("(pointer: coarse)")?.matches ? t("点一下就发送") : t("回车发送 · Esc 取消"))],
       onClose: () => { closed = true; if (!ctl.finished()) finish(null); },
     });
   } finally {

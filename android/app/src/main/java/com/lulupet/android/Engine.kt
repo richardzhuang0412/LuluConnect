@@ -161,7 +161,7 @@ object Engine {
 
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
             val a = LuluApp.resumed ?: run { result.cancel(); return true }
-            AlertDialog.Builder(a).setMessage(message).setPositiveButton("好") { _, _ -> result.confirm() }
+            AlertDialog.Builder(a).setMessage(message).setPositiveButton(L10n.text(a, R.string.ok)) { _, _ -> result.confirm() }
                 .setOnCancelListener { result.cancel() }.show()
             return true
         }
@@ -169,8 +169,8 @@ object Engine {
         override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
             val a = LuluApp.resumed ?: run { result.cancel(); return true }
             AlertDialog.Builder(a).setMessage(message)
-                .setPositiveButton("确定") { _, _ -> result.confirm() }
-                .setNegativeButton("取消") { _, _ -> result.cancel() }
+                .setPositiveButton(L10n.text(a, R.string.confirm)) { _, _ -> result.confirm() }
+                .setNegativeButton(L10n.text(a, R.string.cancel)) { _, _ -> result.cancel() }
                 .setOnCancelListener { result.cancel() }.show()
             return true
         }
@@ -179,8 +179,8 @@ object Engine {
             val a = LuluApp.resumed ?: run { result.cancel(); return true }
             val input = EditText(a).apply { setText(defaultValue ?: ""); setSingleLine() }
             AlertDialog.Builder(a).setMessage(message).setView(input)
-                .setPositiveButton("确定") { _, _ -> result.confirm(input.text.toString()) }
-                .setNegativeButton("取消") { _, _ -> result.cancel() }
+                .setPositiveButton(L10n.text(a, R.string.confirm)) { _, _ -> result.confirm(input.text.toString()) }
+                .setNegativeButton(L10n.text(a, R.string.cancel)) { _, _ -> result.cancel() }
                 .setOnCancelListener { result.cancel() }.show()
             return true
         }

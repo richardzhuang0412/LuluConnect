@@ -5,6 +5,7 @@
 
 import { poolPick, NO_COUPLE } from "./reactions.js";
 import { allowsIntimate as policyAllowsIntimate, allowsIntimateAutomatically, effectiveMode } from "./policy.js";
+import { t, tk } from "./i18n.js";
 
 export const RUN_SPEED = 220;
 export const STAND_GAP = 16;
@@ -16,21 +17,21 @@ export const COLLISION_DWELL = 4;
 export const COLLISION_WINNER_AWAY = 12;
 export const COLLISION_LOSER_AWAY = 12;
 
-export const VISIT_GREETING = "来看看你～想你啦";
-export const OFFLINE_LINE = "TA 现在不在哦，等会儿再去找TA吧";
-export const DELIVERED_TOAST = "送到啦 ❤️";
+export const VISIT_GREETING = tk("来看看你～想你啦");
+export const OFFLINE_LINE = tk("TA 现在不在哦，等会儿再去找TA吧");
+export const DELIVERED_TOAST = tk("送到啦 ❤️");
 /** v0.25 prank meeting: the visited pet answers this long after the prank clip starts (Visits.prankReactionDelay). */
 export const PRANK_REACTION_DELAY_MS = 900;
 /** v0.25: a prank meeting ends by itself after this long even if its clip never reports the end (Visits.prankTimeout). */
 export const PRANK_TIMEOUT_MS = 9000;
-export const OFFLINE_QUEUED_LINE = "TA 不在，先放在 TA 那儿啦";
-export const NOT_PAIRED_LINE = "还没和 TA 配对哦～把配对码发给 TA，TA 填好就能串门啦";
-export const NOT_PAIRED_QUEUED_LINE = "还没和 TA 配对哦～消息先存着，TA 配好就能收到";
-export const TRIP_CARD_TITLE = "在TA那边的时候，TA说：";
-export const PINNED_HEADER = "TA 留下的话";
-export const ACK_TITLE = "收到 ❤️";
-export const FOCUS_BOUNCE_LINE = "TA 在专注，先放在 TA 那儿啦";
-export const FOCUS_CARD_TITLE = "你专注的时候，TA来过～";
+export const OFFLINE_QUEUED_LINE = tk("TA 不在，先放在 TA 那儿啦");
+export const NOT_PAIRED_LINE = tk("还没和 TA 配对哦～把配对码发给 TA，TA 填好就能串门啦");
+export const NOT_PAIRED_QUEUED_LINE = tk("还没和 TA 配对哦～消息先存着，TA 配好就能收到");
+export const TRIP_CARD_TITLE = tk("在TA那边的时候，TA说：");
+export const PINNED_HEADER = tk("TA 留下的话");
+export const ACK_TITLE = tk("收到 ❤️");
+export const FOCUS_BOUNCE_LINE = tk("TA 在专注，先放在 TA 那儿啦");
+export const FOCUS_CARD_TITLE = tk("你专注的时候，TA来过～");
 
 // ---- couple clips
 
@@ -38,8 +39,8 @@ export const FOCUS_CARD_TITLE = "你专注的时候，TA来过～";
 export function coupleMove(kind, text = null, label = null) {
   if (kind === "visit") return "hug";
   const words = [text, label].filter((x) => x != null).join(" ");
-  if (words.includes("亲亲") || words.includes("么么哒")) return "kiss";
-  if (words.includes("想你") || words.includes("抱抱")) return "hug";
+  if (words.includes("亲亲") || words.includes("么么哒")) return "kiss";   // i18n-ignore: matches the sticker labels sent on the wire
+  if (words.includes("想你") || words.includes("抱抱")) return "hug";   // i18n-ignore: wire labels
   return "nuzzle";
 }
 
@@ -60,8 +61,8 @@ export function coupleName(pool, preferred, available, last, rand = Math.random)
 /** Text words that pick a couple pool (win over the kind / default pools); null = none. */
 export function keywordCouples(text) {
   if (text == null) return null;
-  if (text.includes("亲亲")) return ["kiss", "kiss_2", "kiss_sit"];
-  if (text.includes("想你") || text.includes("抱抱")) return ["hug", "hug_sit", "nuzzle", "comfort", "hug_bed"];
+  if (text.includes("亲亲")) return ["kiss", "kiss_2", "kiss_sit"];   // i18n-ignore: matches typed words
+  if (text.includes("想你") || text.includes("抱抱")) return ["hug", "hug_sit", "nuzzle", "comfort", "hug_bed"];   // i18n-ignore: typed words
   return null;
 }
 
@@ -276,8 +277,8 @@ export function partnerFocusHolds(focus, partnerOnline, nowMs) {
 /** 「噜妹正在专注 🍅 还剩 12 分钟」. */
 export function partnerFocusLine(name, focus, nowMs) {
   const left = Math.max(1, Math.floor((Math.max(0, focus.until - nowMs) + 59_999) / 60_000));
-  return `${name}正在专注 🍅 还剩 ${left} 分钟`;
+  return t("{name}正在专注 🍅 还剩 {n} 分钟", { name, n: left });
 }
 
 /** 「TA 喝啦 💧」 / 「TA 站起来啦」. */
-export const remindAckLine = (kind) => (kind === "water" ? "TA 喝啦 💧" : "TA 站起来啦");
+export const remindAckLine = (kind) => (kind === "water" ? t("TA 喝啦 💧") : t("TA 站起来啦"));

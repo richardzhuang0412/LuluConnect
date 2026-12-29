@@ -109,6 +109,7 @@
   background: #fff; border: 1px solid var(--lw-line); border-radius: 12px; box-shadow: 0 3px 10px rgba(140, 80, 30, 0.14);
   font-size: 13px; font-weight: 600; text-align: center; animation: lw-toast 2.6s ease forwards;
 }
+html[lang="en"] .lw-toast { max-width: 172px; }   /* two-line English stays clear of the 🍊 button */
 .lw-sign {
   position: absolute; left: 0; transform: translateX(-50%); white-space: nowrap; padding: 2px 9px; border-radius: 999px;
   background: rgba(255, 255, 255, 0.92); border: 1px solid var(--lw-line); font-size: 12px; font-weight: 600; color: var(--lw-ink-2);
@@ -189,6 +190,7 @@
   margin-top: 4px; max-width: 92%; padding: 2px 8px; border-radius: 999px; background: #fff3e6; font-size: 11px; font-weight: 600;
   color: var(--lw-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+html[lang="en"] .lw-think-bar { max-width: 96%; padding: 2px 6px; font-size: 10px; }   /* "Shenzhen ⛅ 21° · 10:12 AM" */
 .lw-think-sign { position: absolute; top: 10px; padding: 1px 7px; border-radius: 999px; background: #fff; border: 1px solid var(--lw-line); font-size: 10.5px; font-weight: 600; }
 .lw-think-tiny { position: absolute; top: 14px; right: 26%; font-size: 13px; font-weight: 800; color: #a8958a; }
 .lw-flourish { position: absolute; inset: 0; pointer-events: none; }

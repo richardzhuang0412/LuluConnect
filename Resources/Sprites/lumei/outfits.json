@@ -77,5 +77,21 @@
  "wedding": {
   "label": "婚纱",
   "since": "0.37"
+ },
+ "caveman": {
+  "label": "原始人兽皮",
+  "since": "0.38"
+ },
+ "ghost": {
+  "label": "白色幽灵斗篷",
+  "since": "0.38"
+ },
+ "penguin": {
+  "label": "企鹅连体衣",
+  "since": "0.38"
+ },
+ "tiger": {
+  "label": "老虎兜帽",
+  "since": "0.38"
  }
 }

@@ -92,6 +92,8 @@ abstract class StageLuluAssets : DefaultTask() {
             if (f.isDirectory || rel.startsWith("tests/") || rel.startsWith("js/ui/dev/") || rel.endsWith(".md") || f.name == ".DS_Store") return@forEach
             f.copyTo(File(web, rel), overwrite = true)
         }
+        // no English download page before its release (scripts/lib/web_build.sh)
+        check(ProcessBuilder("bash", "-c", ". scripts/lib/web_build.sh && web_english_gate \"$1\"", "_", web.path).directory(repoDir.get().asFile).inheritIO().start().waitFor() == 0) { "web_english_gate failed" }
         File(web, "version.json").writeText("{\"version\": \"${version.get()}\"}\n")
         rendererDir.get().asFile.listFiles()!!.filter { it.isFile }.forEach { it.copyTo(File(out, "android/${it.name}"), overwrite = true) }
         // overrides.json: { "/js/…/原文件.js": "仓库里的替身路径" } → assets/overrides/<URL 路径>

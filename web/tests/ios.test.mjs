@@ -3,6 +3,7 @@
 // (web/js/ui/native-snapshot.js), and the page details ios-early.js relies on.
 
 import { test } from "node:test";
+import "./zh.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";

@@ -14,6 +14,11 @@
   let info = {};
   try { info = JSON.parse(native.info()) || {}; } catch { info = {}; }
   const role = info.role === "pet" ? "pet" : "app";
+  // UI text (docs/i18n.md): the page's t(), there once app.js has run (the Chinese until then). Call it as i18n.t("…").
+  const i18n = {
+    t: (key, params) => window.luluI18n?.t(key, params)
+      ?? key.replace(/@@[^@]*$/, "").replace(/\{(\w+)\}/g, (m, n) => params?.[n] ?? m),
+  };
   const root = document.documentElement;
   root.classList.add("and-" + role);
 
@@ -73,11 +78,17 @@
     },
     setInGroup() {},
     setLoungeBadge() {},
+    // 语言：网页版（js/ui/lang.js）告诉原生部分现在用什么（L10n.kt）
+    getPrefsSync() { try { return JSON.parse(native.langPrefs()) || {}; } catch { return {}; } },
+    setPrefs(patch) {
+      if (patch?.lang) native.setLang(String(patch.lang), patch.devI18n === true);
+      return Promise.resolve({});
+    },
   };
 
   // ---- 系统通知：网页版的 notify.js 先看 Notification.permission，这里接到 Android 的通知权限上 ----
   const permissionNow = () => { try { return native.notificationPermission(); } catch { return "default"; } };
-  function AndroidNotification() { throw new TypeError("通知由 App 弹（luluDesktop.notify）"); }
+  function AndroidNotification() { throw new TypeError("通知由 App 弹（luluDesktop.notify）"); }   // i18n-ignore: internal error, never shown
   Object.defineProperty(AndroidNotification, "permission", { get: permissionNow });
   AndroidNotification.requestPermission = () => call((id) => native.requestNotificationPermission(id)).then((v) => (typeof v === "string" ? v : permissionNow()));
   try { Object.defineProperty(window, "Notification", { configurable: true, writable: true, value: AndroidNotification }); } catch { window.Notification = AndroidNotification; }
@@ -329,23 +340,23 @@
     const card = document.querySelector("#parked .parked-card");
     if (!card) return;
     const title = card.querySelector("h1"), hint = card.querySelector("p.muted");
-    if (title) title.textContent = "噜噜正浮在屏幕上";
-    if (hint) hint.textContent = "双击噜噜打开面板 · 长按是菜单 · 拖着它挪地方 · 拖到底部「收起」就藏起来";
+    if (title) title.textContent = i18n.t("噜噜正浮在屏幕上");
+    if (hint) hint.textContent = i18n.t("双击噜噜打开面板 · 长按是菜单 · 拖着它挪地方 · 拖到底部「收起」就藏起来");
     const back = document.getElementById("parked-back");
     if (back) {
-      back.textContent = "收回到 App 里";
+      back.textContent = i18n.t("收回到 App 里");
       // 网页版的「收回来」是请小窗自己关掉；Android 直接让原生关掉悬浮窗（这里的页面随后自己接上）
       back.addEventListener("click", (e) => { e.stopImmediatePropagation(); native.setOverlay(false); }, true);
     }
     const hint2 = document.getElementById("parked-hint");
-    if (hint2) hint2.textContent = "收回以后，噜噜在 App 里，App 在后台时靠通知提醒你。";
+    if (hint2) hint2.textContent = i18n.t("收回以后，噜噜在 App 里，App 在后台时靠通知提醒你。");
     if (!card.querySelector(".and-row")) {
       const row = document.createElement("div");
       row.className = "and-row";
       const open = document.createElement("button");
       open.type = "button";
       open.className = "btn big";
-      open.textContent = "打开面板";
+      open.textContent = i18n.t("打开面板");
       open.onclick = () => native.openPanel("compose");
       row.append(open);
       card.append(row);
@@ -357,57 +368,57 @@
     if (!section) return;
     let st = {};
     try { st = JSON.parse(native.status()) || {}; } catch { st = {}; }
-    const line = (t) => { const p = document.createElement("div"); p.className = "set-note and-line"; p.textContent = t; return p; };
-    const btn = (t, fn, primary) => { const b = document.createElement("button"); b.type = "button"; b.className = primary ? "pill-btn filled" : "pill-btn"; b.textContent = t; b.onclick = fn; return b; };
+    const line = (text) => { const p = document.createElement("div"); p.className = "set-note and-line"; p.textContent = text; return p; };
+    const btn = (text, fn, primary) => { const b = document.createElement("button"); b.type = "button"; b.className = primary ? "pill-btn filled" : "pill-btn"; b.textContent = text; b.onclick = fn; return b; };
     const title = document.createElement("h3"); title.className = "set-title"; title.textContent = "📱 Android";
     const row = document.createElement("div"); row.className = "set-actions and-row";
-    const overlayLine = !st.overlayPermission ? "悬浮窗：还没有「显示在其他应用上层」权限。打开后噜噜可以浮在别的 App 上面。"
-      : st.overlayOn ? "悬浮窗：开着 ✓（噜噜浮在屏幕上；拖到底部「收起」可以先藏起来）" : "悬浮窗：关着（噜噜只在 App 里）";
-    if (st.overlayOn) row.append(btn("收回到 App 里", () => native.setOverlay(false)));
-    else row.append(btn("让噜噜浮在其他应用上", () => native.setOverlay(true), true));
-    const notifLine = st.notifications ? "通知：已允许 ✓（TA 的消息、叫 TA 喝水会弹通知，可以直接点「马上 / 等会儿」）"
-      : "通知：没有允许。允许后，App 在后台时 TA 的消息也会提醒你。";
-    if (!st.notifications) row.append(btn("允许通知", () => native.requestNotificationPermission("0")));
-    row.append(btn("系统里的 App 设置", () => native.openAppSettings()));
+    const overlayLine = !st.overlayPermission ? i18n.t("悬浮窗：还没有「显示在其他应用上层」权限。打开后噜噜可以浮在别的 App 上面。")
+      : st.overlayOn ? i18n.t("悬浮窗：开着 ✓（噜噜浮在屏幕上；拖到底部「收起」可以先藏起来）") : i18n.t("悬浮窗：关着（噜噜只在 App 里）");
+    if (st.overlayOn) row.append(btn(i18n.t("收回到 App 里"), () => native.setOverlay(false)));
+    else row.append(btn(i18n.t("让噜噜浮在其他应用上"), () => native.setOverlay(true), true));
+    const notifLine = st.notifications ? i18n.t("通知：已允许 ✓（TA 的消息、叫 TA 喝水会弹通知，可以直接点「马上 / 等会儿」）")
+      : i18n.t("通知：没有允许。允许后，App 在后台时 TA 的消息也会提醒你。");
+    if (!st.notifications) row.append(btn(i18n.t("允许通知"), () => native.requestNotificationPermission("0")));
+    row.append(btn(i18n.t("系统里的 App 设置"), () => native.openAppSettings()));
 
     // 一直在线：开机自动启动（像 Windows 托盘的「开机自动启动」）、电池白名单、各家手机自己的后台设置
     const auto = document.createElement("label"); auto.className = "set-row check-row and-autostart";
-    const autoLabel = document.createElement("span"); autoLabel.className = "set-label"; autoLabel.textContent = "开机自动启动（重启手机后噜噜自己回来，不用先打开 App）";
+    const autoLabel = document.createElement("span"); autoLabel.className = "set-label"; autoLabel.textContent = i18n.t("开机自动启动（重启手机后噜噜自己回来，不用先打开 App）");
     const autoSwitch = document.createElement("input");
     Object.assign(autoSwitch, { type: "checkbox", className: "switch", checked: !!st.autostart });
-    autoSwitch.setAttribute("role", "switch"); autoSwitch.setAttribute("aria-label", "开机自动启动");
+    autoSwitch.setAttribute("role", "switch"); autoSwitch.setAttribute("aria-label", i18n.t("开机自动启动"));
     autoSwitch.addEventListener("change", () => native.setAutostart(autoSwitch.checked));
     auto.append(autoLabel, autoSwitch);
     const battery = document.createElement("div"); battery.className = "set-actions and-row";
-    const batteryLine = st.batteryExempt ? "电池优化：已关闭 ✓（系统不会为了省电掐断噜噜）"
-      : "电池优化：开着。手机可能为了省电在后台掐断噜噜，TA 的消息会收不到。";
-    if (!st.batteryExempt) battery.append(btn("让噜噜不受电池优化", () => native.requestBatteryExemption(), true));
+    const batteryLine = st.batteryExempt ? i18n.t("电池优化：已关闭 ✓（系统不会为了省电掐断噜噜）")
+      : i18n.t("电池优化：开着。手机可能为了省电在后台掐断噜噜，TA 的消息会收不到。");
+    if (!st.batteryExempt) battery.append(btn(i18n.t("让噜噜不受电池优化"), () => native.requestBatteryExemption(), true));
     const parts = [title];
     if (st.updateLatest) {
       // 新版本（UpdateCheck.kt / Updater.kt）：App 自己下载、检查、调起系统安装界面；保底「手动下载」打开下载页
       const u = st.update || {}, ver = st.updateLatest;
       const up = document.createElement("div"); up.className = "set-actions and-row and-update";
-      const manual = () => btn("手动下载", () => native.openUpdate());
+      const manual = () => btn(i18n.t("手动下载"), () => native.openUpdate());
       if (u.phase === "downloading") {
-        parts.push(line(u.percent >= 0 ? `正在下载 v${ver}… ${u.percent}%` : `正在下载 v${ver}…`));
+        parts.push(line(u.percent >= 0 ? i18n.t("正在下载 v{v}… {pct}%", { v: ver, pct: u.percent }) : i18n.t("正在下载 v{v}…", { v: ver })));
       } else if (u.phase === "verifying") {
-        parts.push(line("下载好了，正在检查安装包是否完整、是不是官方的…"));
+        parts.push(line(i18n.t("下载好了，正在检查安装包是否完整、是不是官方的…")));
       } else if (u.phase === "ready") {
-        up.append(btn(`安装 v${ver}`, () => native.installUpdate(), true), manual());
-        parts.push(up, line("下载好了、检查过了。点「安装」，系统会再问你一次，确认就行；配对和聊天记录都在。"));
+        up.append(btn(i18n.t("安装 v{v}", { v: ver }), () => native.installUpdate(), true), manual());
+        parts.push(up, line(i18n.t("下载好了、检查过了。点「安装」，系统会再问你一次，确认就行；配对和聊天记录都在。")));
       } else if (u.phase === "needPermission") {
-        up.append(btn("去允许", () => native.installUpdate(), true), manual());
-        parts.push(up, line("要先允许「噜噜桌宠」安装应用：在打开的页面里把开关打开，再回到这里，会自动接着装。"));
+        up.append(btn(i18n.t("去允许"), () => native.installUpdate(), true), manual());
+        parts.push(up, line(i18n.t("要先允许「噜噜桌宠」安装应用：在打开的页面里把开关打开，再回到这里，会自动接着装。")));
       } else {
-        up.append(btn(u.phase === "failed" ? `重试更新 v${ver}` : `更新到 v${ver}`, () => native.startUpdate(), true), manual());
+        up.append(btn(u.phase === "failed" ? i18n.t("重试更新 v{v}", { v: ver }) : i18n.t("更新到 v{v}", { v: ver }), () => native.startUpdate(), true), manual());
         parts.push(up);
-        parts.push(line(u.phase === "failed" && u.message ? u.message : "点「更新」自动下载并安装；配对和聊天记录都在。"));
+        parts.push(line(u.phase === "failed" && u.message ? u.message : i18n.t("点「更新」自动下载并安装；配对和聊天记录都在。")));
       }
     }
     parts.push(line(overlayLine), line(notifLine),
-      line("后台：「噜噜在线中」的常驻通知让连接一直在；想完全退出，点那条通知上的「退出」。"), row, auto, line(batteryLine));
+      line(i18n.t("后台：「噜噜在线中」的常驻通知让连接一直在；想完全退出，点那条通知上的「退出」。")), row, auto, line(batteryLine));
     if (st.oemSteps) {
-      battery.append(btn(`打开${st.oemBrand}的后台设置`, () => native.openOemSettings()));
+      battery.append(btn(i18n.t("打开{brand}的后台设置", { brand: st.oemBrand }), () => native.openOemSettings()));
       parts.push(line(`${st.oemSteps}`));
     }
     if (battery.childElementCount) parts.push(battery);

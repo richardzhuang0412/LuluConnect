@@ -16,11 +16,11 @@ public enum PetScale {
     }
 
     /// Menu 大小: 小 / 标准 / 大 (checkmark only when the scale is exactly one of these).
-    public static let presets: [Preset] = [
-        Preset(title: "小", scale: 0.75),
-        Preset(title: "标准", scale: 1.0),
-        Preset(title: "大", scale: 1.3),
-    ]
+    public static var presets: [Preset] { [
+        Preset(title: L("小"), scale: 0.75),
+        Preset(title: L("标准"), scale: 1.0),
+        Preset(title: L("大"), scale: 1.3),
+    ] }
 
     /// Index of the preset `scale` is (within rounding), nil after a free drag to another size.
     public static func presetIndex(for scale: Double) -> Int? {

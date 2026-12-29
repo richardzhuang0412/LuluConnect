@@ -13,6 +13,7 @@ import { toggle } from "./tools-tab.js";
 import { segmented } from "./settings-tab.js";
 import { createPush, fetchRelayPushKey } from "../net/push.js";
 import { PUBLIC_SITE } from "../site.js";
+import { t, tk } from "../core/i18n.js";
 
 let members = [];   // [{pair, push}]: the primary's first, then each pair on the same push sender
 let skipped = [];   // pairs on another push sender
@@ -42,7 +43,7 @@ async function senderOf(pair, fetchKey) {
 const fanOut = {
   support: () => members[0].push.support(),
   status: () => members[0].push.status(),
-  notes: () => skipped.map((p) => `${p.name()}：这一对收不到后台推送（不在同一个服务器上）`),
+  notes: () => skipped.map((p) => t("{name}：这一对收不到后台推送（不在同一个服务器上）", { name: p.name() })),
   async enable(prefs) {
     await members[0].push.enable(prefs);
     await eachExtra((push) => push.enable(extraPrefs(fanOut.status().prefs)));
@@ -98,7 +99,7 @@ export function initPush(pairsList, onReady = () => {}, { make = createPush, fet
         members.push({ pair, push });
       });
       fan = fanOut;
-      if (fan.support() === "ok") fan.refresh().then((r) => { if (r === "lost") toast("手机 / 后台提醒断开了，到 设置 里重新打开", 6000); });
+      if (fan.support() === "ok") fan.refresh().then((r) => { if (r === "lost") toast(t("手机 / 后台提醒断开了，到 设置 里重新打开"), 6000); });
     } catch (e) {
       console.warn("[lulu] push", e);
       members = []; skipped = []; fan = null;
@@ -121,26 +122,26 @@ export async function stopPairPush(pair, { keepSubscription = true, make = creat
   await push.disable({ keepSubscription });
 }
 
-export const PUBLIC_SITE_NOTE = "这个公共网页版收不到手机 / 后台推送：自己的 Firebase 的推送要用你们自己部署的网页版和 Cloud Functions（见 GitHub 上的「网页版」说明）。页面开着时的提醒照常。";
+export const PUBLIC_SITE_NOTE = tk("这个公共网页版收不到手机 / 后台推送：自己的 Firebase 的推送要用你们自己部署的网页版和 Cloud Functions（见 GitHub 上的「网页版」说明）。页面开着时的提醒照常。");
 
 const NOTES = {
-  "no-key": "推送服务还没开通（或者现在连不上中转，过一会儿再打开设置看看）。",
-  app: "App 版本不支持网页推送：App 开着时自己会提醒你。想在手机上收到推送，用 iPhone 的主屏幕网页版或手机浏览器打开网页版。",
-  "ios-install": "iPhone / iPad：先在 Safari 里点 分享 → 「添加到主屏幕」，再从主屏幕打开噜噜，回到这里打开（需要 iOS 16.4 以上）。",
-  unsupported: "这个浏览器不支持推送通知。",
+  "no-key": tk("推送服务还没开通（或者现在连不上中转，过一会儿再打开设置看看）。"),
+  app: tk("App 版本不支持网页推送：App 开着时自己会提醒你。想在手机上收到推送，用 iPhone 的主屏幕网页版或手机浏览器打开网页版。"),
+  "ios-install": tk("iPhone / iPad：先在 Safari 里点 分享 → 「添加到主屏幕」，再从主屏幕打开噜噜，回到这里打开（需要 iOS 16.4 以上）。"),
+  unsupported: tk("这个浏览器不支持推送通知。"),
 };
 
 export function pushSection(rerender) {
   const push = fan;
   if (!push) {
-    return publicSiteNote ? h("section.set-section", h("h3.set-title", "手机 / 后台提醒"), h("div.set-note", PUBLIC_SITE_NOTE)) : null;
+    return publicSiteNote ? h("section.set-section", h("h3.set-title", t("手机 / 后台提醒")), h("div.set-note", t(PUBLIC_SITE_NOTE))) : null;
   }
   const sup = push.support();
   const st = push.status();
   const run = async (fn, ok) => {
     if (busy) return;
     busy = true;
-    try { await fn(); if (ok) toast(ok); } catch (e) { toast(e?.message || "没弄好，稍后再试", 6000); }
+    try { await fn(); if (ok) toast(ok); } catch (e) { toast(e?.message || t("没弄好，稍后再试"), 6000); }
     try { globalThis.dispatchEvent?.(new Event("lulupet-push-changed")); } catch { /* no window */ }   // net/devices.js
     busy = false;
     rerender();
@@ -148,22 +149,22 @@ export function pushSection(rerender) {
   const check = (label, on, onChange) => h("label.set-row.check-row", h("span.set-label", label), toggle(on, label, onChange));
   const pref = (k) => (v) => run(() => push.setPrefs({ [k]: v }));
   const p = st.prefs;
-  return h("section.set-section", h("h3.set-title", "手机 / 后台提醒"),
-    sup !== "ok" ? h("div.set-note", NOTES[sup]) : [
-      check("手机 / 后台也提醒我", st.on, (v) => run(() => (v ? push.enable() : push.disable()), v ? "打开啦：页面关着也能收到 ✓" : "关掉了")),
+  return h("section.set-section", h("h3.set-title", t("手机 / 后台提醒")),
+    sup !== "ok" ? h("div.set-note", t(NOTES[sup])) : [
+      check(t("手机 / 后台也提醒我"), st.on, (v) => run(() => (v ? push.enable() : push.disable()), v ? t("打开啦：页面关着也能收到 ✓") : t("关掉了"))),
       h("div.set-note", st.on
-        ? "这台设备会收到推送，页面关着也行。你在 Mac 或开着的噜噜页面前时不重复提醒。iPhone 上通知没有按钮，点一下就打开噜噜。"
+        ? t("这台设备会收到推送，页面关着也行。你在 Mac 或开着的噜噜页面前时不重复提醒。iPhone 上通知没有按钮，点一下就打开噜噜。")
         : hosted
-          ? "打开后，TA 的消息、TA 叫你喝水，页面关着时也会推到这台设备（手机要先添加到主屏幕）。推送由噜噜中转发出，内容仍然是加密的，只有这台设备能解开。"
-          : "打开后，TA 的消息、TA 叫你喝水，还有眼药水提醒，页面关着时也会推到这台设备（手机要先添加到主屏幕）。"),
+          ? t("打开后，TA 的消息、TA 叫你喝水，页面关着时也会推到这台设备（手机要先添加到主屏幕）。推送由噜噜中转发出，内容仍然是加密的，只有这台设备能解开。")
+          : t("打开后，TA 的消息、TA 叫你喝水，还有眼药水提醒，页面关着时也会推到这台设备（手机要先添加到主屏幕）。")),
       push.notes().map((n) => h("div.set-note", n)),
       st.on ? [
-        check("TA 的消息（文字、表情、爱心）", p.messages, pref("messages")),
-        check("TA 叫我喝水 / 起来动动，和 TA 的回复", p.reminders, pref("reminders")),
-        hosted ? null : check("眼药水（我的设备都不在线时）", p.eyedrops, pref("eyedrops")),
-        check("只在我不在电脑前时推送", p.onlyWhenAway, pref("onlyWhenAway")),
-        h("div.set-row", h("span.set-label", "我开着勿扰 / 专注时"),
-          h("span.set-right", segmented("勿扰时", [{ value: "silent", label: "静音推送" }, { value: "skip", label: "不推送" }], p.dnd, pref("dnd")))),
+        check(t("TA 的消息（文字、表情、爱心）"), p.messages, pref("messages")),
+        check(t("TA 叫我喝水 / 起来动动，和 TA 的回复"), p.reminders, pref("reminders")),
+        hosted ? null : check(t("眼药水（我的设备都不在线时）"), p.eyedrops, pref("eyedrops")),
+        check(t("只在我不在电脑前时推送"), p.onlyWhenAway, pref("onlyWhenAway")),
+        h("div.set-row", h("span.set-label", t("我开着勿扰 / 专注时")),
+          h("span.set-right", segmented(t("勿扰时"), [{ value: "silent", label: t("静音推送") }, { value: "skip", label: t("不推送") }], p.dnd, pref("dnd")))),
       ] : null,
     ]);
 }

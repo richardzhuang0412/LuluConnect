@@ -8,9 +8,12 @@ import { v2, TZ, openHistory, messagesFetcher, decodeReply, replyLine, reminderK
 import { stickerById, thumbEl } from "./assets.js";
 import { store } from "./store.js";
 import { retryButton, unsentHelpEl } from "./unsent.js";
+import { t } from "../core/i18n.js";
+import { clockTime } from "./dom.js";
+import { pingShown } from "../core/upgrade.js";
 
 const PAGE = 100;
-const hhmm = (ts) => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
+const hhmm = (ts) => clockTime(ts);
 
 /** stickerThumbs() = false (极简模式): stickers as 「［表情］名字」 text, no thumbnail atlas download. */
 /** thumbPx < 64: a small thumbnail with 「［表情］名字」 beside it. */
@@ -19,8 +22,8 @@ const hhmm = (ts) => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute:
  * {trouble, hosted} when that line carries the one-per-session helper (ui/unsent.js). */
 export function createHistoryTab({ config, me, partnerName, stickerThumbs = () => true, thumbPx = 64,
   unsent = () => new Set(), onResend = null, helperFor = () => null, dbName = "lulupet", archiveDb = null }) {
-  const list = h("div.history-list", { role: "log", "aria-label": "聊天记录" });
-  const older = h("button.pill-btn.older", { type: "button", hidden: true, onclick: () => loadOlder() }, "更早的 ↑");
+  const list = h("div.history-list", { role: "log", "aria-label": t("聊天记录") });
+  const older = h("button.pill-btn.older", { type: "button", hidden: true, onclick: () => loadOlder() }, t("更早的 ↑"));
   const status = h("div.history-status", { role: "status" });
   const el = h("section.history", older, list, status);
 
@@ -41,23 +44,23 @@ export function createHistoryTab({ config, me, partnerName, stickerThumbs = () =
   function line(m) {
     const mine = m.from === me;
     const name = partnerName();
-    if (m.kind === "text") return { text: m.text ?? "" };
+    if (m.kind === "text") return { text: pingShown(m) };
     if (m.kind === "sticker") {
       const s = stickerById(m.stickerId);
-      if (s && !stickerThumbs()) return { text: `［表情］${s.label}`, stickerText: true };
-      return s ? { sticker: s, text: s.label } : { text: unknownStickerText(m) };
+      if (s && !stickerThumbs()) return { text: t("［表情］{label}", { label: t(s.label) }), stickerText: true };
+      return s ? { sticker: s, text: t(s.label) } : { text: unknownStickerText(m) };
     }
-    if (m.kind === "poke") return { chip: "❤️", text: mine ? "送出一颗爱心" : `${name}送来一颗爱心` };
-    if (m.kind === "visit") return { chip: "🏃", text: mine ? `去找${name}玩` : `${name}来找你玩` };
+    if (m.kind === "poke") return { chip: "❤️", text: mine ? t("送出一颗爱心") : t("{name}送来一颗爱心", { name }) };
+    if (m.kind === "visit") return { chip: "🏃", text: mine ? t("去找{name}玩", { name }) : t("{name}来找你玩", { name }) };
     const k = reminderKind(m);
-    if (k) return { chip: k === "water" ? "💧" : "🧍", text: mine ? (k === "water" ? `叫${name}喝水` : `叫${name}起来动动`) : (k === "water" ? `${name}叫你喝水` : `${name}叫你起来动动`) };
+    if (k) return { chip: k === "water" ? "💧" : "🧍", text: mine ? (k === "water" ? t("叫{name}喝水", { name }) : t("叫{name}起来动动", { name })) : (k === "water" ? t("{name}叫你喝水", { name }) : t("{name}叫你起来动动", { name })) };
     const r = decodeReply(m);
     if (r) {
       const mac = v2.history.remindHistoryLine(m, mine);     // late (终于…) / later (说等会儿) wording from the Mac
       if (mac) { const [chip, ...rest] = mac.split(" "); return { chip, text: rest.join(" ") }; }
-      return { chip: r.kind === "water" ? "💧" : "🧍", text: mine ? replyLine(r).replace(/^TA /, "我") : replyLine(r) };
+      return { chip: r.kind === "water" ? "💧" : "🧍", text: replyLine(r, mine) };
     }
-    return { text: "［新版本消息］", faint: true, unknown: UNKNOWN_KIND };
+    return { text: t("［新版本消息］"), faint: true, unknown: UNKNOWN_KIND };
   }
 
   function row(m) {
@@ -67,12 +70,12 @@ export function createHistoryTab({ config, me, partnerName, stickerThumbs = () =
       ? h("div.h-chip", h("span.h-chip-icon", { "aria-hidden": "true" }, l.chip), l.text)
       : h("div.h-bubble", { class: l.faint ? "faint" : l.stickerText ? "sticker-text" : null },
         l.sticker ? thumbEl(l.sticker, thumbPx) : null,
-        l.sticker ? (thumbPx < 64 ? h("span.h-sticker-label", `［表情］${l.text}`) : null) : l.text);
+        l.sticker ? (thumbPx < 64 ? h("span.h-sticker-label", t("［表情］{label}", { label: l.text })) : null) : l.text);
     const r = h("div.h-row", { class: mine ? "mine" : "theirs", title: hhmm(m.ts) }, body, h("span.h-time", hhmm(m.ts)));
     if (!mine || !failedNow.has(m.id)) return r;
     r.classList.add("failed");
     const help = helperFor(m.id);
-    return [r, h("div.h-unsent", onResend ? retryButton(() => onResend(m.id)) : h("span.unsent-retry", "没发出去"),
+    return [r, h("div.h-unsent", onResend ? retryButton(() => onResend(m.id)) : h("span.unsent-retry", t("没发出去")),
       help ? unsentHelpEl(help.trouble, help.hosted) : null)];
   }
   let failedNow = new Set();
@@ -82,7 +85,7 @@ export function createHistoryTab({ config, me, partnerName, stickerThumbs = () =
     const rows = v2.history.rows(msgs, spans, complete && !localMore, Date.now(), TZ);
     failedNow = new Set(unsent());
     setChildren(list, !msgs.length
-      ? h("div.history-empty", `还没有记录，给${partnerName()}发第一条吧～`)
+      ? h("div.history-empty", t("还没有记录，给{name}发第一条吧～", { name: partnerName() }))
       : rows.map((r) => r.type === "day" ? h("div.h-day", h("span", r.label))
         : r.type === "dnd" ? h("div.h-dnd", h("span", r.label))
           : row(r.message)));
@@ -100,31 +103,31 @@ export function createHistoryTab({ config, me, partnerName, stickerThumbs = () =
       // IndexedDB can hold my own older messages (stream) with TA's in between still on the server.
       const r = await db.olderPage(fetcher, {
         beforeTs: msgs[0].ts, beforeId: msgs[0].id, limit: PAGE,
-        onFetch: () => { status.textContent = "正在读更早的记录…"; },
+        onFetch: () => { status.textContent = t("正在读更早的记录…"); },
       });
       complete = r.complete;
       localMore = r.page.length >= PAGE;
       msgs = r.page.concat(msgs);
       status.textContent = "";
-    } catch { status.textContent = "读不到更早的记录，等会儿再试"; }
+    } catch { status.textContent = t("读不到更早的记录，等会儿再试"); }
     older.disabled = false;
     render(keep);
   }
 
   async function open() {
     await ready;
-    if (!db) { status.textContent = "这个浏览器存不了记录（隐私模式？）"; return; }
+    if (!db) { status.textContent = t("这个浏览器存不了记录（隐私模式？）"); return; }
     if (!opened) {
       opened = true;
       msgs = await db.page({ limit: PAGE });
       render();
     }
-    status.textContent = msgs.length ? "" : "正在读记录…";
+    status.textContent = msgs.length ? "" : t("正在读记录…");
     try {
       const r = await db.backfill(fetcher);
       complete = r.complete;
       status.textContent = "";
-    } catch { status.textContent = "现在连不上，先显示存在这台电脑上的"; }
+    } catch { status.textContent = t("现在连不上，先显示存在这台电脑上的"); }
     msgs = await db.page({ limit: Math.max(PAGE, msgs.length) });
     localMore = msgs.length >= PAGE;
     render();

@@ -23,10 +23,10 @@ public enum DNDMood: String, CaseIterable, Sendable {
     /// Menu title: "😤 生气中" … "🤐 不说原因".
     public var title: String {
         switch self {
-        case .angry: return "😤 生气中"
-        case .busy: return "💼 忙碌中"
-        case .resting: return "😴 休息中"
-        case .unsaid: return "🤐 不说原因"
+        case .angry: return L("😤 生气中")
+        case .busy: return L("💼 忙碌中")
+        case .resting: return L("😴 休息中")
+        case .unsaid: return L("🤐 不说原因")
         }
     }
 
@@ -34,7 +34,7 @@ public enum DNDMood: String, CaseIterable, Sendable {
     public var reason: String? { self == .unsaid ? nil : title }
 
     /// The little sign above my pet: the reason, or "🔕 勿扰中".
-    public var sign: String { reason ?? "🔕 勿扰中" }
+    public var sign: String { reason ?? L("🔕 勿扰中") }
 }
 
 /// How long 勿扰 lasts.
@@ -43,10 +43,10 @@ public enum DNDDuration: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .thirtyMinutes: return "30 分钟"
-        case .oneHour: return "1 小时"
-        case .today: return "今天之内"
-        case .untilOff: return "直到我关掉"
+        case .thirtyMinutes: return L("30 分钟")
+        case .oneHour: return L("1 小时")
+        case .today: return L("今天之内")
+        case .untilOff: return L("直到我关掉")
         }
     }
 
@@ -152,20 +152,20 @@ public struct DNDState: Equatable, Sendable {
 
     /// Menu: "关闭勿扰（15:10 结束）" / "关闭勿扰（手动关闭）" ("24:00" for 今天之内).
     public func offTitle(calendar: Calendar = .current) -> String {
-        "关闭勿扰（\(endLabel(calendar: calendar))）"
+        L("关闭勿扰（{calendar}）", ["calendar": endLabel(calendar: calendar)])
     }
 
     /// Status line: "🔕 我勿扰中（😤 生气中 · 15:10 结束）".
     public func statusLine(calendar: Calendar = .current) -> String {
-        "🔕 我勿扰中（\(mood.reason.map { "\($0) · " } ?? "")\(endLabel(calendar: calendar))）"
+        L("🔕 我勿扰中（{map}{calendar}）", ["map": mood.reason.map { "\($0) · " } ?? "", "calendar": endLabel(calendar: calendar)])
     }
 
     private func endLabel(calendar: Calendar) -> String {
-        guard let until, until > 0 else { return "手动关闭" }
+        guard let until, until > 0 else { return L("手动关闭") }
         let c = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: until))
         // Midnight (今天之内): "24:00" reads better than "00:00".
         let hh = c.hour == 0 && c.minute == 0 ? 24 : c.hour ?? 0
-        return String(format: "%02d:%02d 结束", hh, c.minute ?? 0)
+        return String(format: L("%02d:%02d 结束"), hh, c.minute ?? 0)
     }
 }
 
@@ -186,7 +186,7 @@ public struct DNDSpan: Codable, Equatable, Sendable {
     /// "😤 勿扰中 14:05–15:10" (no reason: "🔕 勿扰中 …").
     public func label(calendar: Calendar = .current) -> String {
         let emoji = DNDMood(rawValue: mood).flatMap { $0 == .unsaid ? nil : $0.emoji } ?? "🔕"
-        return "\(emoji) 勿扰中 \(HistoryTimeline.timeLabel(startMs, calendar: calendar))–\(HistoryTimeline.timeLabel(endMs, calendar: calendar))"
+        return L("{emoji} 勿扰中 {calendar}–{calendar2}", ["emoji": emoji, "calendar": HistoryTimeline.timeLabel(startMs, calendar: calendar), "calendar2": HistoryTimeline.timeLabel(endMs, calendar: calendar)])
     }
 
     /// Log kept in UserDefaults: at most this many spans (oldest dropped).
@@ -200,16 +200,16 @@ public struct DNDSpan: Codable, Equatable, Sendable {
 public enum DND {
     /// Partner's status line: "TA 勿扰中（😤 生气中）" / "TA 勿扰中".
     public static func partnerStatusLine(_ s: DNDStatus) -> String {
-        s.reason.map { "TA 勿扰中（\($0)）" } ?? "TA 勿扰中"
+        s.reason.map { L("TA 勿扰中（{v}）", ["v": $0]) } ?? L("TA 勿扰中")
     }
 
     /// Our pet is back from a partner in 勿扰 (everything was sent and is stored for them).
     public static func bounceLine(_ s: DNDStatus?) -> String {
-        (s?.reason).map { "TA 开了勿扰（\($0)），先放在 TA 那儿啦" } ?? "TA 开了勿扰，先放在 TA 那儿啦"
+        (s?.reason).map { L("TA 开了勿扰（{v}），先放在 TA 那儿啦", ["v": $0]) } ?? L("TA 开了勿扰，先放在 TA 那儿啦")
     }
 
     /// 诚意清单 title when 勿扰 ends.
-    public static func cardTitle(count: Int) -> String { "你勿扰的时候，TA 来找过你 \(count) 次～" }
+    public static func cardTitle(count: Int) -> String { L("你勿扰的时候，TA 来找过你 {n} 次～", ["n": count]) }
 }
 
 /// What a send finds on the partner's side (v0.8): decides the trip (`PetLocation.planSend`).

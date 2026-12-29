@@ -8,13 +8,14 @@
 import { parseGroupCode, storedGroupCode, isSlot, isClaimKey, cleanCharacter, cleanColor, clip, NICK_UI_MAX } from "./group.js";
 import { validateDatabaseURL } from "./config.js";
 import { RELAY_URL } from "./hosted.js";
+import { t } from "./i18n.js";
 
 export const GROUP_STORAGE_KEY = "group";   // under the `lulupet.` prefix
 
 export function cleanProfile(p) {
   const nick = clip(p?.nick, NICK_UI_MAX);
   return {
-    nick: nick || "我",
+    nick: nick || "我",   // i18n-ignore: stored and sent to the group
     character: cleanCharacter(p?.character),
     color: cleanColor(p?.color),
     outfit: typeof p?.outfit === "string" && p.outfit.length <= 64 && !p.outfit.includes("/") ? p.outfit : null,
@@ -23,10 +24,10 @@ export function cleanProfile(p) {
 
 /** → {ok: true, config} | {ok: false, reason}. */
 export function validateGroupConfig(raw, { relayURL = () => RELAY_URL } = {}) {
-  if (!raw || typeof raw !== "object") return { ok: false, reason: "还没有加入群" };
+  if (!raw || typeof raw !== "object") return { ok: false, reason: t("还没有加入群") };
   const secret = parseGroupCode(raw.code ?? "");
-  if (!secret) return { ok: false, reason: "群码应为 G1- 开头，后面 24 位" };
-  if (!isSlot(raw.slot) || !isClaimKey(raw.k)) return { ok: false, reason: "群设置不完整" };
+  if (!secret) return { ok: false, reason: t("群码应为 G1- 开头，后面 24 位") };
+  if (!isSlot(raw.slot) || !isClaimKey(raw.k)) return { ok: false, reason: t("群设置不完整") };
   let server = "hosted", databaseURL;
   if (raw.server === "firebase") {
     const db = validateDatabaseURL(raw.databaseURL);
@@ -48,16 +49,16 @@ export function storedGroupConfig(c) {
 export function groupErrorReason(err, server) {
   if (!err || typeof err !== "object") return null;
   if (err.kind === "http") {
-    if (err.status === 404) return server === "firebase" ? "数据库地址有误 (HTTP 404)" : "中转还不支持群（等噜噜中转升级后再试）";
+    if (err.status === 404) return server === "firebase" ? t("数据库地址有误 (HTTP 404)") : t("中转还不支持群（等噜噜中转升级后再试）");
     if (err.status === 401 || err.status === 403) {
-      return server === "firebase" ? "数据库规则里还没有群（groups）那一段，按 Firebase 配置教程补上" : `中转拒绝了这个请求 (HTTP ${err.status})`;
+      return server === "firebase" ? t("数据库规则里还没有群（groups）那一段，按 Firebase 配置教程补上") : t("中转拒绝了这个请求 (HTTP {code})", { code: err.status });
     }
-    if (err.status === 400) return server === "firebase" ? "数据库规则缺少群消息的 ts 索引 (HTTP 400)" : "请求格式不对 (HTTP 400)";
-    if (err.status === 429) return "请求太频繁，稍后再试";
+    if (err.status === 400) return server === "firebase" ? t("数据库规则缺少群消息的 ts 索引 (HTTP 400)") : t("请求格式不对 (HTTP 400)");
+    if (err.status === 429) return t("请求太频繁，稍后再试");
     return null;
   }
-  if (err.kind === "cancelled") return server === "firebase" ? "数据库规则拒绝访问群" : "中转拒绝访问";
-  if (err.kind === "badURL") return "数据库地址格式有误";
+  if (err.kind === "cancelled") return server === "firebase" ? t("数据库规则拒绝访问群") : t("中转拒绝访问");
+  if (err.kind === "badURL") return t("数据库地址格式有误");
   return null;
 }
 
@@ -65,6 +66,6 @@ export function groupErrorReason(err, server) {
 export function groupFeedReason(reason, server) {
   const m = /HTTP (\d{3})/.exec(String(reason ?? ""));
   if (m) return groupErrorReason({ kind: "http", status: Number(m[1]) }, server) ?? reason;
-  if (/拒绝访问/.test(String(reason))) return groupErrorReason({ kind: "cancelled" }, server);
+  if (/拒绝访问/.test(String(reason)) || reason === t("数据库规则拒绝访问")) return groupErrorReason({ kind: "cancelled" }, server);
   return reason;
 }

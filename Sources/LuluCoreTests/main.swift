@@ -1263,8 +1263,8 @@ do {
     check(trialOutfits(.lulu).isEmpty && trialOutfits(.lumei).isEmpty && cat.trials(for: .lulu).isEmpty && cat.trials(for: .lumei).isEmpty,
           "no trial outfits left (\(trialOutfits(.lulu).sorted()) \(trialOutfits(.lumei).sorted()))")
     check(lumei.first == "lace" && lulu.first == "classic", "shipped preferred outfits: lace / classic")
-    check(lumei.count == 22 && lulu.count == 29 && lumei.count + lulu.count == 51 && !lumei.contains("bow"),
-          "shipped outfits: 22 噜妹 (no bow) + 29 噜噜 (\(lumei.count) + \(lulu.count))")
+    check(lumei.count == 26 && lulu.count == 29 && lumei.count + lulu.count == 55 && !lumei.contains("bow"),
+          "shipped outfits: 26 噜妹 (no bow) + 29 噜噜 (\(lumei.count) + \(lulu.count))")
     check(Array(lulu.prefix(11)) == ["classic", "bear", "panda", "bee", "cherry", "xingshi", "pajama", "caishen", "xmastree", "dog", "yellowhat"]
           && Array(lumei.prefix(11)) == ["lace", "xiaoxiang", "maid", "bluedress", "lion", "bonnet", "angel", "pinkbow", "pinkhood", "strawberry", "lilac"],
           "the new outfits come after the existing ones (\(lulu) \(lumei))")
@@ -1283,7 +1283,9 @@ do {
         (.lumei, "tutu", []), (.lumei, "sunhat", []), (.lulu, "knitset", []),
         // v0.37: the six 噜妹 outfits from video captures, held to the same rules
         (.lumei, "whitesweater", []), (.lumei, "bunnyhood", []), (.lumei, "furcoat", []), (.lumei, "dino", []), (.lumei, "queen", []),
-        (.lumei, "wedding", [])]
+        (.lumei, "wedding", []),
+        // v0.38: four more
+        (.lumei, "caveman", []), (.lumei, "ghost", []), (.lumei, "penguin", []), (.lumei, "tiger", [])]
     for (ch, o, sources) in trialA {
         let tag = "\(ch.rawValue)/\(o)"
         check((ch == .lumei ? lumei : lulu).contains(o), "batch A: \(tag) is shipped")
@@ -1325,8 +1327,8 @@ do {
     check(cat.regularOutfits(for: .lulu) == lulu && cat.regularOutfits(for: .lumei) == lumei,
           "SpriteCatalog.regularOutfits (the app's rotation pool) = every outfit")
     let newOutfits = Set(lumei.dropFirst(9).map { "lumei/\($0)" } + lulu.dropFirst(11).map { "lulu/\($0)" })
-    check(newOutfits == checkedNew && newOutfits.count == 7 + 6 + 18,
-          "outfits since v0.28: 13 噜妹 + 18 噜噜, each role-checked (unchecked: \(newOutfits.subtracting(checkedNew).sorted()), missing: \(checkedNew.subtracting(newOutfits).sorted()))")
+    check(newOutfits == checkedNew && newOutfits.count == 7 + 6 + 4 + 18,
+          "outfits since v0.28: 17 噜妹 + 18 噜噜, each role-checked (unchecked: \(newOutfits.subtracting(checkedNew).sorted()), missing: \(checkedNew.subtracting(newOutfits).sorted()))")
     check(Set(cat.seasons(for: .lulu).values).allSatisfy { OutfitSeason(rawValue: $0) != nil }, "shipped seasons are known")
     let fm = FileManager.default
     var missing: [String] = []

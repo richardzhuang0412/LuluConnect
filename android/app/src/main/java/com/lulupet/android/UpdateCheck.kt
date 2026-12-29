@@ -164,10 +164,10 @@ object UpdateCheck {
         val n = NotificationCompat.Builder(c, LuluApp.CH_UPDATES)
             .setSmallIcon(R.drawable.ic_stat_lulu)
             .setColor(0xFFF08A24.toInt())
-            .setContentTitle("噜噜桌宠有新版本")
-            .setContentText("v$version 已发布，点「更新」自动下载并安装（装上后配对和记录都在）。")
+            .setContentTitle(L10n.text(c, R.string.update_new_title))
+            .setContentText(L10n.text(c, R.string.update_new_text, version))
             .setContentIntent(open)
-            .addAction(0, "更新", go)
+            .addAction(0, L10n.text(c, R.string.update_action), go)
             .setAutoCancel(true)
             .build()
         try { NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, n) } catch (e: SecurityException) { Log.w(TAG, "notify", e) }

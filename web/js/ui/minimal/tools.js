@@ -4,11 +4,12 @@
 import { h, setChildren, toast } from "../dom.js";
 import { toggle, stepper } from "../tools-tab.js";
 import { clock, toolBits } from "./logic.js";
+import * as i18n from "../../core/i18n.js";
 
 export function createMiniTools({ pomodoro, reminders, eyedrops, onSettingsChange, openMore }) {
   const list = h("div.mi-tool-list");
   const el = h("div.mi-tools-body", list,
-    h("div.mi-tools-foot", h("button.mi-link", { type: "button", onclick: () => openMore() }, "更多设置（番茄时长、眼药水时间）")));
+    h("div.mi-tools-foot", h("button.mi-link", { type: "button", onclick: () => openMore() }, i18n.t("更多设置（番茄时长、眼药水时间）"))));
 
   const row = (cls, ...children) => h("div.mi-tool" + cls, children);
   const name = (text) => h("span.mi-tool-name", text);
@@ -18,39 +19,39 @@ export function createMiniTools({ pomodoro, reminders, eyedrops, onSettingsChang
     const idle = p.phase === "idle";
     const btn = (label, fn, primary = false) => h(primary ? "button.mi-btn.primary.small" : "button.mi-btn.small", { type: "button", onclick: () => { fn(); render(); } }, label);
     return row(".pomo",
-      h("div.mi-tool-line", name("🍅 番茄钟"),
+      h("div.mi-tool-line", name(i18n.t("🍅 番茄钟")),
         idle ? h("span.mi-tool-meta", pomodoro.durations()) : h("span.mi-clock", { "aria-label": pomodoro.stateLine() }, clock(pomodoro.remaining()))),
       h("div.mi-tool-line",
-        h("span.mi-tool-sub", idle ? "没在专注" : pomodoro.stateLine()),
+        h("span.mi-tool-sub", idle ? i18n.t("没在专注") : pomodoro.stateLine()),
         h("span.mi-tool-btns",
-          idle ? btn("开始专注", pomodoro.start, true) : [
-            btn(pomodoro.isPaused() ? "继续" : "暂停", pomodoro.pauseResume, true),
-            p.phase !== "focus" ? btn("跳过休息", pomodoro.skipBreak) : null,
-            btn("结束", pomodoro.stop)])));
+          idle ? btn(i18n.t("开始专注"), pomodoro.start, true) : [
+            btn(pomodoro.isPaused() ? i18n.t("继续") : i18n.t("暂停"), pomodoro.pauseResume, true),
+            p.phase !== "focus" ? btn(i18n.t("跳过休息"), pomodoro.skipBreak) : null,
+            btn(i18n.t("结束"), pomodoro.stop)])));
   }
 
   function remindRow(kind) {
     const s = reminders.settings();
     const on = s[kind + "Enabled"];
     const minutes = Math.round(s[kind + "Interval"] / 60);
-    const label = kind === "water" ? "💧 喝水提醒" : "🧍 站立提醒";
+    const label = kind === "water" ? i18n.t("💧 喝水提醒") : i18n.t("🧍 站立提醒");
     const save = (next) => { reminders.update(next); onSettingsChange(); render(); };
     return row("." + kind,
       h("div.mi-tool-line", name(label), toggle(on, label, (v) => save({ ...s, [kind + "Enabled"]: v }))),
       on ? h("div.mi-tool-line",
         h("span.mi-tool-sub", liveLine(kind)),
-        stepper(minutes, { min: 5, max: 180, step: 5, label: `${label}间隔（分钟）`, format: (v) => `每 ${v} 分` },
+        stepper(minutes, { min: 5, max: 180, step: 5, label: i18n.t("{label}间隔（分钟）", { label }), format: (v) => i18n.t("每 {n} 分", { n: v }) },
           (v) => save({ ...s, [kind + "Interval"]: v * 60 }))) : null);
   }
 
   function liveLine(kind) {
     const st = reminders.status(kind);
-    const tail = kind === "water" ? ` · 今天 ${reminders.cups()} 杯` : "";
+    const tail = kind === "water" ? i18n.t(" · 今天 {n} 杯", { n: reminders.cups() }) : "";
     if (!st) return "";
-    if (st.phase === "showing") return "正在提醒" + tail;
-    if (st.phase === "away") return "离开电脑，回来再计时" + tail;
-    if (st.phase === "snoozed") return `${Math.max(1, Math.ceil(st.left / 60))} 分钟后再提醒` + tail;
-    return `还差 ${Math.max(1, Math.ceil((st.left ?? 0) / 60))} 分钟` + tail;
+    if (st.phase === "showing") return i18n.t("正在提醒") + tail;
+    if (st.phase === "away") return i18n.t("离开电脑，回来再计时") + tail;
+    if (st.phase === "snoozed") return i18n.t("{n} 分钟后再提醒", { n: Math.max(1, Math.ceil(st.left / 60)) }) + tail;
+    return i18n.t("还差 {n} 分钟", { n: Math.max(1, Math.ceil((st.left ?? 0) / 60)) }) + tail;
   }
 
   /** The slot 「滴了」 marks: the one being reminded, else the latest past one not checked in yet. */
@@ -65,12 +66,12 @@ export function createMiniTools({ pomodoro, reminders, eyedrops, onSettingsChang
   function eyeRow() {
     const s = eyedrops.settings();
     const p = eyedrops.progress();
-    const label = "👁️ 眼药水";
+    const label = i18n.t("👁️ 眼药水");
     const mark = { done: "✓", showing: "!", upcoming: "", missed: "–", unconfirmed: "–" };
     const slot = s.enabled ? dueSlot() : null;
     return row(".eye",
-      h("div.mi-tool-line", name(label), s.enabled ? h("span.mi-tool-meta", `今天 ${p.done}/${p.total}`) : null,
-        toggle(s.enabled, "眼药水提醒", (v) => {
+      h("div.mi-tool-line", name(label), s.enabled ? h("span.mi-tool-meta", i18n.t("今天 {done}/{total}", { done: p.done, total: p.total })) : null,
+        toggle(s.enabled, i18n.t("眼药水提醒"), (v) => {
           const times = s.times.length ? s.times : eyedrops.suggested(eyedrops.defaultCount);
           const ok = eyedrops.validate(times);
           if (!ok.ok) { toast(ok.error); return; }
@@ -78,11 +79,11 @@ export function createMiniTools({ pomodoro, reminders, eyedrops, onSettingsChang
           render();
         })),
       s.enabled ? h("div.mi-tool-line",
-        h("span.mi-dots", { role: "list", "aria-label": "今天的眼药水" }, p.slots.map((d) =>
-          h("span.mi-dot-slot", { role: "listitem", dataset: { state: d.state }, title: `${d.time}${d.state === "done" ? " 滴了" : d.state === "upcoming" ? " 还没到" : d.state === "showing" ? " 该滴了" : " 没打卡"}` },
+        h("span.mi-dots", { role: "list", "aria-label": i18n.t("今天的眼药水") }, p.slots.map((d) =>
+          h("span.mi-dot-slot", { role: "listitem", dataset: { state: d.state }, title: `${d.time} ${d.state === "done" ? i18n.t("滴了") : d.state === "upcoming" ? i18n.t("还没到") : d.state === "showing" ? i18n.t("该滴了") : i18n.t("没打卡")}` },
             h("span.mi-dot-mark", { "aria-hidden": "true" }, mark[d.state] ?? ""), d.time))),
-        h("button.mi-btn.small" + (eyedrops.showing() ? ".primary" : ""), { type: "button", disabled: !slot, title: slot ? "记一次「滴了」" : "现在没有要打卡的",
-          onclick: () => { if (slot) { eyedrops.markDone(slot); render(); } } }, "滴了")) : null);
+        h("button.mi-btn.small" + (eyedrops.showing() ? ".primary" : ""), { type: "button", disabled: !slot, title: slot ? i18n.t("记一次「滴了」") : i18n.t("现在没有要打卡的"),
+          onclick: () => { if (slot) { eyedrops.markDone(slot); render(); } } }, i18n.t("滴了"))) : null);
   }
 
   function render() {

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as i18n from "../js/core/i18n.js";
 
 const SRC = readFileSync(join(resolve(dirname(fileURLToPath(import.meta.url)), "../../windows/renderer"), "desktop-early.js"), "utf8");
 const from = SRC.indexOf("  function asksWho()");
@@ -18,8 +19,8 @@ function setup(pairs) {
   const handlers = { click: [], keydown: [] };
   const doc = { body: { dataset: {} }, addEventListener: (t, fn) => handlers[t].push(fn) };
   const win = { __luluPairs: () => Array.from({ length: pairs }, (_, i) => ({ id: "p" + i })) };
-  const attach = new Function("window", "showPanelToast", "isPartnerCurrentlyOnline", "isPartnerNeverPaired",
-    SRC.slice(from, to) + "\nreturn attachComposeFeedback;")(win, (_d, line) => toasts.push(line), () => true, () => false);
+  const attach = new Function("i18n", "window", "showPanelToast", "isPartnerCurrentlyOnline", "isPartnerNeverPaired",
+    SRC.slice(from, to) + "\nreturn attachComposeFeedback;")(i18n, win, (_d, line) => toasts.push(line), () => true, () => false);
   attach(doc);
   const target = (sel, extra = {}) => ({ closest: (s) => (s === sel ? { disabled: false, textContent: "❤️ 爱心", querySelector: () => ({ textContent: "晚安" }) } : null), ...extra });
   return {

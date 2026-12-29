@@ -11,6 +11,11 @@ import { ENGLISH_RELEASED, getLang, resolveLang, setDictionary, setLang, setTaPr
 import { applyI18n, bootLang } from "../js/ui/lang.js";
 import en from "../js/i18n/en.js";
 import * as F from "../js/core/feedback.js";
+import * as W from "../js/core/weather.js";
+import * as P from "../js/core/pomodoro.js";
+import { bubbleCopy } from "../js/core/eyedrops.js";
+import { SEAT_NAME } from "../js/core/seat-pick.js";
+import { miPlaceholder, partnerNotice, shownName } from "../js/ui/minimal/logic.js";
 import { REPLY_NOTICE } from "../js/core/feedback-threads.js";
 import { check, compareBaseline, generate, parseBaseline, readDictionaries, shadowed } from "../../tools/i18n.mjs";
 import { literals, htmlLiterals } from "../../tools/i18n/scan.mjs";
@@ -50,14 +55,12 @@ test("i18n vectors: the web's t(), the Electron main process's and the service w
   } finally { setTaProvider(null); main.setTaProvider(null); main.setLang("zh"); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("i18n: English stays hidden everywhere until released", () => {
+test("i18n: every client has the same release gate", () => {
   assert.equal(main.ENGLISH_RELEASED, ENGLISH_RELEASED);
   const swift = readFileSync(new URL("../../Sources/LuluCore/L10n.swift", import.meta.url), "utf8");
   assert.equal(/englishReleased = (true|false)/.exec(swift)[1], String(ENGLISH_RELEASED));
-  if (!ENGLISH_RELEASED) {
-    assert.equal(main.setLang("en"), "zh", "the main process has the same gate");
-    assert.equal(main.setLang("en", true), "en", "developer flag");
-  }
+  assert.equal(main.setLang("en"), ENGLISH_RELEASED ? "en" : "zh", "the main process has the same gate");
+  assert.equal(main.setLang("en", true), "en", "developer flag");
   main.setLang("zh");
 });
 
@@ -67,28 +70,36 @@ test("i18n: default is Chinese; existing installs stay Chinese, new installs fol
   for (const c of V.resolve) assert.deepEqual(resolveLang(c), { lang: c.lang, choice: c.store }, JSON.stringify(c));
 });
 
-test("i18n: the page's boot is hidden until released; the developer flag turns the rules on", () => {
+test("i18n: the page's boot: a stored choice counts, existing installs stay Chinese, new ones follow the system", () => {
   const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const data = new Map([["lulupet.uiLang", "en"]]);
   const hadWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const hadNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const sent = [];
-  let prefs = { lang: "en", devI18n: true };
+  let prefs = { lang: "zh", devI18n: false };
   Object.defineProperty(globalThis, "window", { configurable: true, value: { luluDesktop: {
     getPrefsSync: () => prefs, setPrefs: (p) => { sent.push(p); prefs = { ...prefs, ...p }; } } } });
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) } });
   try {
-    assert.equal(bootLang(), "zh", "a stored choice does nothing while hidden");
-    assert.deepEqual(sent, [{ lang: "zh", devI18n: false }], "and the main process is told Chinese");
-    assert.equal(window.luluI18n.t("发送"), "发送", "classic scripts reach t()");
-    data.set("lulupet.devI18n", "1");
-    assert.equal(bootLang(), "en");
-    data.delete("lulupet.uiLang");
-    data.set("lulupet.config", "{}");
-    assert.equal(bootLang(), "zh", "an existing install stays Chinese");
-    assert.equal(data.get("lulupet.uiLang"), "zh");
+    assert.equal(bootLang(), "en", "a stored choice counts");
+    assert.deepEqual(sent, [{ lang: "en", devI18n: false }], "and the main process is told");
+    assert.equal(window.luluI18n.t("发送"), "Send", "classic scripts reach t()");
+    for (const key of ["lulupet.config", "lulupet.whatsNewSeen"]) {
+      data.clear();
+      data.set(key, "{}");
+      assert.equal(bootLang(), "zh", `an existing install stays Chinese (${key})`);
+      assert.equal(data.get("lulupet.uiLang"), "zh", "and stays so from then on");
+    }
+    data.clear();
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["en-US"] } });
+    assert.equal(bootLang(), "en", "a new install follows the system");
+    assert.equal(data.get("lulupet.uiLang"), "system");
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["zh-TW", "en-US"] } });
+    assert.equal(bootLang(), "zh");
   } finally {
     if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage;
     if (hadWindow) Object.defineProperty(globalThis, "window", hadWindow); else delete globalThis.window;
+    if (hadNavigator) Object.defineProperty(globalThis, "navigator", hadNavigator); else delete globalThis.navigator;
     setLang("zh");
   }
 });
@@ -110,14 +121,23 @@ test("i18n: the feedback form in English, and unchanged in Chinese", () => {
     assert.equal(F.CATEGORIES[1].label, "💡 Idea");
     assert.equal(F.MESSAGES.tooLong, "2000 characters max");
     assert.equal(t(REPLY_NOTICE), "The author replied to your feedback 💬");
-    assert.match(F.CATEGORIES[0].placeholder, /after I chose to visit your partner,/);
-    setTaProvider(() => ({ name: "Mei" }));
-    assert.match(F.CATEGORIES[0].placeholder, /after I chose to visit Mei,/);
-    setTaProvider(null);
+    assert.match(F.CATEGORIES[0].placeholder, /after I clicked “Visit”,/);
     assert.match(F.sentAlongLine("web", "0.29.0"), /^Also sent: platform and version \(Web 0\.29\.0\),/);
     assert.equal(F.buildFeedbackPayload({ category: "bug", text: "x", platform: "web", version: "1.0.0" }).lang, "en");
   });
   assert.equal(F.buildFeedbackPayload({ category: "bug", text: "x", platform: "web", version: "1.0.0" }).lang, "zh");
+});
+
+test("i18n: weather, reminders, the seat and minimal mode in English, and unchanged in Chinese", () => {
+  const all = () => [W.label("partlyCloudy"), t(W.UNAVAILABLE_TEXT), P.menuTitle("water", 3600), P.pomodoroDurations(P.DEFAULT_CONFIG),
+    t(SEAT_NAME.lulu), shownName("小美", true), miPlaceholder(1, "小美")];
+  assert.deepEqual(all(), ["多云", "暂时拿不到天气", "喝水提醒 💧（每用电脑 60 分钟）", "25 分钟专注 / 5 分钟休息", "噜噜座", "TA", "说点什么… Enter 发送"]);
+  inLanguage("en", en, () => {
+    assert.deepEqual(all(), ["Partly cloudy", "No weather", "Water reminder 💧 (every 60 min of use)", "25 min focus / 5 min break",
+      "Lulu's seat", "Friend", "Say something… Enter to send"]);
+    assert.doesNotMatch(JSON.stringify(bubbleCopy("2026-12-28/1000", 2, 4, 1_200_000)), /[\u4e00-\u9fff]/);
+    assert.doesNotMatch(JSON.stringify(partnerNotice("text", { name: "Mei", line: "hi" }, { hideContent: true })), /[\u4e00-\u9fff]/);
+  });
 });
 
 test("i18n: dictionary checks (duplicates, conflicts, placeholders, plurals, TA)", () => {

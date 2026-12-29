@@ -41,13 +41,13 @@ final class PairsSettingsModel: ObservableObject {
         guard let row = rows.first(where: { $0.id == id }) else { return }
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
         field.stringValue = row.alias ?? ""
-        field.placeholderString = "最多 \(PairsState.aliasMaxLength) 个字，空着就用角色名"
+        field.placeholderString = L("最多 {aliasMaxLength} 个字，空着就用角色名", ["aliasMaxLength": PairsState.aliasMaxLength])
         let a = NSAlert()
-        a.messageText = "给\(row.name)改备注"
-        a.informativeText = "备注只在这台电脑上显示。"
+        a.messageText = L("给{name}改备注", ["name": row.name])
+        a.informativeText = L("备注只在这台电脑上显示。")
         a.accessoryView = field
-        a.addButton(withTitle: "好")
-        a.addButton(withTitle: "取消")
+        a.addButton(withTitle: L("好"))
+        a.addButton(withTitle: L("取消"))
         a.window.initialFirstResponder = field
         NSApp.activate()
         guard a.runModal() == .alertFirstButtonReturn else { return }
@@ -62,7 +62,7 @@ struct PairsSettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if model.rows.isEmpty {
-                Text("还没有配对。添加一个，就能和 TA 互相串门、传话。")
+                Text(L("还没有配对。添加一个，就能和 TA 互相串门、传话。"))
                     .font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -74,15 +74,15 @@ struct PairsSettingsPage: View {
                 }
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .textBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.25)))
-                Text("打勾的是当前配对：传话、串门和菜单栏都跟着它；别的配对的消息照样会收到。")
+                Text(L("打勾的是当前配对：传话、串门和菜单栏都跟着它；别的配对的消息照样会收到。"))
                     .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button("添加配对…") { model.add() }
+                Button(L("添加配对…")) { model.add() }
                     .disabled(!model.canAdd)
                 if !model.canAdd {
-                    Text("最多 \(PairsState.maxPairs) 个配对")
+                    Text(L("最多 {maxPairs} 个配对", ["maxPairs": PairsState.maxPairs]))
                         .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -105,19 +105,19 @@ struct PairsSettingsPage: View {
                 HStack(spacing: 6) {
                     Text(row.name).font(.system(size: 13, weight: .semibold, design: .rounded))
                     if row.online == true {
-                        Circle().fill(Color.green).frame(width: 7, height: 7).help("在线")
+                        Circle().fill(Color.green).frame(width: 7, height: 7).help(L("在线"))
                     }
                 }
-                Text(([row.modeTitle, row.serverTitle] + (row.isPrimary ? ["主配对"] : [])).joined(separator: " · "))
+                Text(([row.modeTitle, row.serverTitle] + (row.isPrimary ? [L("主配对")] : [])).joined(separator: " · "))
                     .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: L10n.language == "zh", vertical: L10n.language != "zh")   // English: the second line may wrap, the buttons keep their titles
             Spacer(minLength: 6)
             if !row.isCurrent {
-                Button("设为当前") { model.makeCurrent(row.id) }.controlSize(.small)
+                Button(L("设为当前@@row")) { model.makeCurrent(row.id) }.controlSize(.small)
             }
-            Button("改备注…") { model.rename(row.id) }.controlSize(.small)
-            Button("解除…") { model.remove(row.id) }.controlSize(.small)
+            Button(L("改备注…")) { model.rename(row.id) }.controlSize(.small)
+            Button(L("解除…")) { model.remove(row.id) }.controlSize(.small)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

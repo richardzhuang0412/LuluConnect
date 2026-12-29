@@ -100,33 +100,33 @@ import LuluCore
     func toggleQuickBar(_ id: String) {
         if isOnBar(id) {
             setBar(StickerPanel.removed(id, from: quickBar))
-            say("已从快捷栏拿下")
+            say(L("已从快捷栏拿下"))
         } else if !barIsFull {
             setBar(quickBar + [id])
-            say("已放进快捷栏 ★")
+            say(L("已放进快捷栏 ★"))
         }
     }
 
     /// Settings: click a sticker below the bar. A full bar swaps out the last slot shown. Returns the message.
     @discardableResult
     func equip(_ id: String, visible: [String], label: (String) -> String) -> String {
-        if isOnBar(id) { return "「\(label(id))」已经在快捷栏里了" }
+        if isOnBar(id) { return L("「{id}」已经在快捷栏里了", ["id": label(id)]) }
         let r = StickerPanel.equipped(id, in: quickBar, visible: visible)
         setBar(r.list)
-        if let old = r.replaced { return "快捷栏满了，已换掉最后一格「\(label(old))」" }
-        return "已装上「\(label(id))」"
+        if let old = r.replaced { return L("快捷栏满了，已换掉最后一格「{old}」", ["old": label(old)]) }
+        return L("已装上「{id}」", ["id": label(id)])
     }
 
     func unequip(_ id: String) { setBar(StickerPanel.removed(id, from: quickBar)) }
     /// v0.15.3 drag & drop onto a quick-bar slot. Returns the message for the page.
     func drop(_ id: String, onto slot: Int, visible: [String], label: (String) -> String) -> String {
-        guard StickerPanel.canDrop(id, visible: visible) else { return "这不是表情，没有装上" }
+        guard StickerPanel.canDrop(id, visible: visible) else { return L("这不是表情，没有装上") }
         let wasOn = isOnBar(id)
         let r = StickerPanel.dropped(id, onto: slot, in: quickBar, visible: visible)
         setBar(r.list)
-        if wasOn { return "已把「\(label(id))」挪到第 \(min(slot, r.list.count - 1) + 1) 格" }
-        if let old = r.replaced { return "「\(label(id))」换下了「\(label(old))」" }
-        return "已装上「\(label(id))」"
+        if wasOn { return L("已把「{id}」挪到第 {listCount} 格", ["id": label(id), "listCount": min(slot, r.list.count - 1) + 1]) }
+        if let old = r.replaced { return L("「{id}」换下了「{old}」", ["id": label(id), "old": label(old)]) }
+        return L("已装上「{id}」", ["id": label(id)])
     }
     func move(_ id: String, by delta: Int, visible: [String]) { setBar(StickerPanel.moved(id, by: delta, in: quickBar, visible: visible)) }
     func recommend(visible: [String]) {

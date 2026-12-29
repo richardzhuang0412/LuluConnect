@@ -296,6 +296,54 @@
         {"gif": "costume_lumei_wedding_idle_01", "speed": 0.6}
       ]
     },
+    "caveman": {
+      "label": "原始人兽皮",
+      "since": "0.38",
+      "idle": {"gif": "costume_lumei_caveman_idle_01"},
+      "quiet": {"gif": "costume_lumei_caveman_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_caveman_react_01"},
+      "happy": {"gif": "costume_lumei_caveman_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_caveman_idle_01"}
+      ]
+    },
+    "ghost": {
+      "label": "白色幽灵斗篷",
+      "since": "0.38",
+      "idle": {"gif": "costume_lumei_ghost_idle_01"},
+      "quiet": {"gif": "costume_lumei_ghost_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_ghost_react_01"},
+      "happy": {"gif": "costume_lumei_ghost_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_ghost_idle_01"}
+      ]
+    },
+    "penguin": {
+      "label": "企鹅连体衣",
+      "since": "0.38",
+      "idle": {"gif": "costume_lumei_penguin_idle_01"},
+      "quiet": {"gif": "costume_lumei_penguin_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_penguin_react_01"},
+      "happy": {"gif": "costume_lumei_penguin_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_penguin_idle_01"}
+      ]
+    },
+    "tiger": {
+      "label": "老虎兜帽",
+      "since": "0.38",
+      "idle": {"gif": "costume_lumei_tiger_idle_01", "scale": 0.87, "headroom": 0.15},
+      "quiet": {"gif": "costume_lumei_tiger_idle_01", "frame": 0, "scale": 0.87, "headroom": 0.15},
+      "react": {"gif": "costume_lumei_tiger_react_01", "scale": 0.83, "headroom": 0.2},
+      "happy": {"gif": "costume_lumei_tiger_idle_01", "scale": 0.87, "headroom": 0.15},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_tiger_idle_01", "scale": 0.87, "headroom": 0.15}
+      ]
+    },
     "weather": {
       "rain": [{"gif": "wx_LR02", "scale": 0.85}, {"gif": "wx_LR04", "scale": 1.15}],
       "hot": [{"gif": "lumei_icecream_01", "scale": 0.8}],

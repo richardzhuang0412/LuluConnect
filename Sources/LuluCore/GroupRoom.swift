@@ -216,9 +216,9 @@ public enum GroupSeat {
 /// The emote bar (relay/spec/group-room.json `emotes`): the action token on the wire, the bubble shown over the
 /// sender's pet in every room, and the button's label.
 public enum RoomEmote {
-    public static let all: [(emote: String, emoji: String, label: String)] = [
-        ("happy", "🎉", "开心"), ("wave", "👋", "打招呼"), ("react", "😆", "哈哈"), ("quiet", "🤫", "嘘"), ("sleep", "💤", "困了"),
-    ]
+    public static var all: [(emote: String, emoji: String, label: String)] { [
+        ("happy", "🎉", L("开心")), ("wave", "👋", L("打招呼")), ("react", "😆", L("哈哈")), ("quiet", "🤫", L("嘘")), ("sleep", "💤", L("困了")),
+    ] }
 
     public static func emoji(_ emote: String) -> String { all.first { $0.emote == emote }?.emoji ?? "✨" }
 }
@@ -275,20 +275,20 @@ public enum GroupLogLine {
         let at = m.to.flatMap { members[$0]?.nick }.map { "@\($0) " } ?? ""
         switch m.kind {
         case .text: return at + (m.text ?? "")
-        case .sticker: return at + (m.stickerId.flatMap(stickerLabel).map { "[表情] \($0)" } ?? "[表情]")
-        case .poke: return m.to.flatMap { members[$0]?.nick }.map { "戳了戳 \($0)" } ?? "戳了戳大家"
-        case .gather: return "喊大家开黑！🎮"
+        case .sticker: return at + (m.stickerId.flatMap(stickerLabel).map { L("[表情] {v}", ["v": $0]) } ?? L("[表情]"))
+        case .poke: return m.to.flatMap { members[$0]?.nick }.map { L("戳了戳 {v}", ["v": $0]) } ?? L("戳了戳大家")
+        case .gather: return L("喊大家开黑！🎮")
         case .gatherReply:
             switch m.answer {
-            case .in: return "来了 ✓"
-            case .later: return "等我 5 分钟"
-            case .out: return "这次不了"
+            case .in: return L("来了 ✓")
+            case .later: return L("等我 5 分钟")
+            case .out: return L("这次不了")
             case nil: return nil
             }
-        case .join: return "加入了群"
-        case .leave: return "退出了这个群"
-        case .rename: return "把群名改成了「\(m.name ?? "")」"
-        case .recode: return "换了新群码，这个群要关了"
+        case .join: return L("加入了群")
+        case .leave: return L("退出了这个群")
+        case .rename: return L("把群名改成了「{name}」", ["name": m.name ?? ""])
+        case .recode: return L("换了新群码，这个群要关了")
         case .emote, .unknown: return nil
         }
     }
@@ -307,15 +307,15 @@ public enum GroupCue {
     public static func atMe(_ m: GroupMessage, stickerLabel: (String) -> String?) -> String? {
         let body: String
         switch m.kind {
-        case .text: body = " @了你：" + (m.text ?? "")
-        case .sticker: body = " @了你：" + (m.stickerId.flatMap(stickerLabel).map { "[表情] \($0)" } ?? "[表情]")
-        case .poke: body = " 戳了戳你 👉"
+        case .text: body = L(" @了你：") + (m.text ?? "")
+        case .sticker: body = L(" @了你：") + (m.stickerId.flatMap(stickerLabel).map { L("[表情] {v}", ["v": $0]) } ?? L("[表情]"))
+        case .poke: body = L(" 戳了戳你 👉")
         default: return nil
         }
         return clip(m.nick + body)
     }
 
-    public static func gather(nick: String) -> String { clip("\(nick)喊大家开黑！🎮") }
+    public static func gather(nick: String) -> String { clip(L("{nick}喊大家开黑！🎮", ["nick": nick])) }
 
     static func clip(_ s: String) -> String { s.count > maxChars ? String(s.prefix(maxChars - 1)) + "…" : s }
 }

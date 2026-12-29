@@ -52,7 +52,7 @@ struct CitySection: View {
     var body: some View {
         CityPicker(place: model.place, syncedPlace: model.place, search: access.search, onChange: access.set)
         Toggle(isOn: Binding(get: { model.auto }, set: { access.setAuto($0) })) {
-            Text("使用我现在的位置").font(.system(size: 12, design: .rounded))
+            Text(L("使用我现在的位置")).font(.system(size: 12, design: .rounded))
         }
         .toggleStyle(.checkbox)
         if let line = statusLine {
@@ -61,25 +61,25 @@ struct CitySection: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if model.status == .denied {
-            Button("打开系统设置", action: access.openLocationSettings).controlSize(.small)
+            Button(L("打开系统设置"), action: access.openLocationSettings).controlSize(.small)
         }
         if paired {
-            Text(access.partnerPlace.map { "TA 的城市：📍 " + $0.pickerTitle } ?? "TA 还没设置城市")
+            Text(access.partnerPlace.map { L("TA 的城市：📍 ") + $0.pickerTitle } ?? L("TA 还没设置城市"))
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(access.partnerPlace == nil ? Color.secondary : Color(white: 0.2))
                 .lineLimit(1)
         }
-        Text("用来显示天气：TA 能看到你那边的天气和当地时间，只分享城市，不分享精确位置")
+        Text(L("用来显示天气：TA 能看到你那边的天气和当地时间，只分享城市，不分享精确位置"))
             .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private var statusLine: String? {
         switch model.status {
-        case .locating: return "正在定位…"
-        case .denied: return "定位没打开：系统设置 → 隐私与安全性 → 定位服务 里允许噜噜桌宠"
-        case .failed: return "暂时定位不到，先用现在的城市"
-        case .idle: return model.auto ? "城市会跟着你所在的位置自动更新（手动选城市会关掉它）" : nil
+        case .locating: return L("正在定位…")
+        case .denied: return L("定位没打开：系统设置 → 隐私与安全性 → 定位服务 里允许噜噜桌宠")
+        case .failed: return L("暂时定位不到，先用现在的城市")
+        case .idle: return model.auto ? L("城市会跟着你所在的位置自动更新（手动选城市会关掉它）") : nil
         }
     }
 }
@@ -126,17 +126,17 @@ struct CityPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(place.map { "📍 " + $0.pickerTitle } ?? "还没设置城市")
+                Text(place.map { "📍 " + $0.pickerTitle } ?? L("还没设置城市"))
                     .font(.system(size: 12, weight: place == nil ? .regular : .semibold, design: .rounded))
                     .foregroundStyle(place == nil ? Color.secondary : Color(white: 0.2))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if place != nil {
                     if !changing {
-                        Button("更改") { changing = true; searchFocused = true }
+                        Button(L("更改")) { changing = true; searchFocused = true }
                             .controlSize(.small)
                     }
-                    Button("清除") {
+                    Button(L("清除")) {
                         place = nil
                         changing = true
                         onChange(nil)
@@ -146,13 +146,13 @@ struct CityPicker: View {
             }
             if changing {
                 HStack(spacing: 6) {
-                    TextField("搜索城市（中文或英文）", text: $query)
+                    TextField(L("搜索城市（中文或英文）"), text: $query)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12))
                         .focused($searchFocused)
                         .onExitCommand(perform: cancel)
                     if place != nil {
-                        Button("取消", action: cancel).controlSize(.small)
+                        Button(L("取消"), action: cancel).controlSize(.small)
                     }
                 }
             }
@@ -226,22 +226,22 @@ struct CityPicker: View {
         guard !q.isEmpty else { results = []; status = nil; return }
         if let hit = Self.cache[q] {
             results = hit
-            status = hit.isEmpty ? "没有找到「\(q)」" : nil
+            status = hit.isEmpty ? L("没有找到「{q}」", ["q": q]) : nil
             return
         }
         // Debounce: a newer keystroke cancels this task during the sleep.
         do { try await Task.sleep(nanoseconds: Self.debounce) } catch { return }
-        if results.isEmpty { status = "搜索中…" }
+        if results.isEmpty { status = L("搜索中…") }
         do {
             let found = try await search(q)
             guard !Task.isCancelled else { return }
             Self.cache[q] = found
             results = found
-            status = found.isEmpty ? "没有找到「\(q)」" : nil
+            status = found.isEmpty ? L("没有找到「{q}」", ["q": q]) : nil
         } catch {
             guard !Task.isCancelled else { return }
             results = []
-            status = "暂时搜不到城市，稍后再试"
+            status = L("暂时搜不到城市，稍后再试")
         }
     }
 }

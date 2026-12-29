@@ -20,6 +20,7 @@ import { validateDatabaseURL } from "../../core/config.js";
 import { loungeLinkNote } from "../../core/link.js";
 import { url as assetURL, getManifest, stickerList, stickerById, thumbEl, outfitIds, outfitLabel } from "../assets.js";
 import { lookPicker } from "../wardrobe.js";
+import * as i18n from "../../core/i18n.js";
 
 const KEY = "lulupet." + GROUP_STORAGE_KEY;
 const readRaw = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
@@ -140,13 +141,14 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
         // 勿扰 / 专注, or (Windows) a fullscreen app in front: only the badge, the room does not pop up
         const fullscreen = await fullscreenNow();
         const quiet = isQuiet() || fullscreen;
-        notifyGroup(`🎮 ${msg.nick} 喊大家开黑！`, "点这里打开客厅", msg.id);
+        notifyGroup(i18n.t("🎮 {nick} 喊大家开黑！", { nick: msg.nick }), i18n.t("点这里打开客厅"), msg.id);
         if (!quiet) openRoom({ gather: true });
         else bump();
-        toast(`🎮 ${msg.nick} 喊大家开黑！${quiet ? (fullscreen ? "（全屏中，客厅里看）" : "（勿扰中，客厅里看）") : ""}`);
+        const nick = msg.nick;
+        toast(!quiet ? i18n.t("🎮 {nick} 喊大家开黑！", { nick }) : fullscreen ? i18n.t("🎮 {nick} 喊大家开黑！（全屏中，客厅里看）", { nick }) : i18n.t("🎮 {nick} 喊大家开黑！（勿扰中，客厅里看）", { nick }));
       },
       onActivity: (line) => {
-        if (line.toMe) notifyGroup(`🏠 ${line.nick} @了你`, line.text, line.id);
+        if (line.toMe) notifyGroup(i18n.t("🏠 {nick} @了你", { nick: line.nick }), line.text, line.id);
         if (!controller?.roomOpen) bump(line);
       },
       onRoomOpen: (open) => { if (open) { badge = 0; onBadge(0); } summaryChanged(); },
@@ -197,20 +199,20 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
     tabView?.destroy(); tabView = null;
     if (!config || !controller) {
       setChildren(pane, h("div.lounge", h("div.lg-empty",
-        h("div", "🏠 客厅是群里大家的公共空间：每个人的宠物都在里面，位置大家同步看到。"),
-        h("div", "2–8 个朋友，用噜噜中转或者自己的 Firebase。"),
-        h("button.lg-btn.primary", { type: "button", onclick: () => openSettings() }, "去设置里建群 / 加入群"))));
+        h("div", i18n.t("🏠 客厅是群里大家的公共空间：每个人的宠物都在里面，位置大家同步看到。")),
+        h("div", i18n.t("2–8 个朋友，用噜噜中转或者自己的 Firebase。")),
+        h("button.lg-btn.primary", { type: "button", onclick: () => openSettings() }, i18n.t("去设置里建群 / 加入群")))));
       return;
     }
     if (loungeInOwnWindow(desktop)) {   // Windows: the 客厅 is its own framed window
       setChildren(pane, h("div.lounge", h("div.lg-empty",
-        h("div", "客厅在单独的窗口里（托盘 🍊 →「打开客厅」也行）。"),
-        h("button.lg-btn.primary", { type: "button", onclick: () => desktop.openLounge?.() }, "🏠 打开客厅"))));
+        h("div", i18n.t("客厅在单独的窗口里（托盘 🍊 →「打开客厅」也行）。")),
+        h("button.lg-btn.primary", { type: "button", onclick: () => desktop.openLounge?.() }, i18n.t("🏠 打开客厅")))));
       return;
     }
     if (pip) {
-      setChildren(pane, h("div.lounge", h("div.lg-popped", "客厅在置顶小窗里",
-        h("div", h("button.lg-btn", { type: "button", onclick: () => pip?.close() }, "收回到这里")))));
+      setChildren(pane, h("div.lounge", h("div.lg-popped", i18n.t("客厅在置顶小窗里"),
+        h("div", h("button.lg-btn", { type: "button", onclick: () => pip?.close() }, i18n.t("收回到这里"))))));
       return;
     }
     if (!paneShown()) { setChildren(pane); return; }   // only drawn while shown (roomOpen = really looking at it)
@@ -228,12 +230,12 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
     if (!controller || !pipOK()) return false;
     let w;
     try { w = await window.documentPictureInPicture.requestWindow({ width: 540, height: 360 }); } catch {
-      if (!quiet) toast("小窗没打开：要在 Chrome 116 以上点按钮打开");
+      if (!quiet) toast(i18n.t("小窗没打开：要在 Chrome 116 以上点按钮打开"));
       return false;
     }
     const doc = w.document;
-    doc.title = "噜噜客厅";
-    doc.documentElement.lang = "zh-CN";
+    doc.title = i18n.t("噜噜客厅");
+    doc.documentElement.lang = i18n.getLang() === "en" ? "en" : "zh-CN";
     doc.head.append(Object.assign(doc.createElement("link"), { rel: "stylesheet", href: new URL("css/lounge.css", location.href).href }));
     doc.body.classList.add("lg-pip");
     const [a, b] = localPair();
@@ -252,27 +254,27 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
   let busy = false;
 
   function settingsSection(rerender) {
-    const section = (...c) => h("section.set-section", h("h3.set-title", "群"), c);
+    const section = (...c) => h("section.set-section", h("h3.set-title", i18n.t("群")), c);
     const note = (t) => h("div.set-note", t);
     const row = (label, ...right) => h("div.set-row", h("span.set-label", label), h("span.set-right", right));
     const act = (label, fn, cls = "pill-btn") => h(`button.${cls}`, { type: "button", disabled: busy, onclick: async () => {
       busy = true; rerender();
       try { await fn(); } catch (e) { toast(errText(e)); } finally { busy = false; rerender(); }
     } }, label);
-    const errText = (e) => (e instanceof GroupFullError ? e.message : groupErrorReason(e, form === "create" ? createBackend.server : config?.server ?? joinBackend()) ?? e?.message ?? "没成功，稍后再试");
+    const errText = (e) => (e instanceof GroupFullError ? e.message : groupErrorReason(e, form === "create" ? createBackend.server : config?.server ?? joinBackend()) ?? e?.message ?? i18n.t("没成功，稍后再试"));
 
     if (!config) {
-      if (form === "create") return section(note("建一个群：最多 8 人。建好后把邀请文字发到微信群。"), profileForm(), groupNameField(), backendPicker(), h("div.set-actions",
-        act("建好了", async () => {
+      if (form === "create") return section(note(i18n.t("建一个群：最多 8 人。建好后把邀请文字发到微信群。")), profileForm(), groupNameField(), backendPicker(), h("div.set-actions",
+        act(i18n.t("建好了"), async () => {
           const c = await createGroup({ server: createBackend.server, databaseURL: backendURL(createBackend), name: draft.name, profile: draft.profile });
           persist(c); form = null; justCreated = true; await start();
-        }, "btn.primary"), h("button.btn", { type: "button", onclick: () => { form = null; rerender(); } }, "取消")));
+        }, "btn.primary"), h("button.btn", { type: "button", onclick: () => { form = null; rerender(); } }, i18n.t("取消"))));
       if (form === "join") return section(...joinForm(rerender, act));
       return section(
-        note("和朋友一起：客厅里大家的宠物都在，位置实时同步；可以一起「开黑集合」。和两人配对互不影响。"),
+        note(i18n.t("和朋友一起：客厅里大家的宠物都在，位置实时同步；可以一起「开黑集合」。和两人配对互不影响。")),
         h("div.set-actions",
-          h("button.pill-btn.filled", { type: "button", onclick: () => { form = "create"; draft = newDraft(); rerender(); } }, "建一个群"),
-          h("button.pill-btn", { type: "button", onclick: () => { form = "join"; joinState = null; draft = newDraft(); rerender(); } }, "加入一个群")));
+          h("button.pill-btn.filled", { type: "button", onclick: () => { form = "create"; draft = newDraft(); rerender(); } }, i18n.t("建一个群")),
+          h("button.pill-btn", { type: "button", onclick: () => { form = "join"; joinState = null; draft = newDraft(); rerender(); } }, i18n.t("加入一个群"))));
     }
 
     const st = channel?.state;
@@ -282,49 +284,49 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
     const shown = revealed ? formatGroupCode(config.secret) : maskGroupCode(config.secret);
     const invite = inviteText(config.secret, config.server === "firebase" ? config.databaseURL : null);
     const out = [
-      justCreated ? note("建好啦！把下面的邀请文字发给朋友（微信群里就行）。") : null,
-      row("群名", channel?.meta?.name?.name ?? "（没起名）", act("改名", async () => {
-        const n = window.prompt(`新群名（最多 ${GROUP_NAME_UI_MAX} 个字）`, channel?.meta?.name?.name ?? "");
+      justCreated ? note(i18n.t("建好啦！把下面的邀请文字发给朋友（微信群里就行）。")) : null,
+      row(i18n.t("群名"), channel?.meta?.name?.name ?? i18n.t("（没起名）"), act(i18n.t("改名"), async () => {
+        const n = window.prompt(i18n.t("新群名（最多 {n} 个字）", { n: GROUP_NAME_UI_MAX }), channel?.meta?.name?.name ?? "");
         if (n != null && n.trim()) await channel.rename(n);
       }, "btn.small")),
-      row("群码", h("code.code-masked", shown),
-        h("button.btn.small", { type: "button", onclick: () => { revealed = !revealed; rerender(); } }, revealed ? "隐藏" : "显示"),
-        h("button.btn.small", { type: "button", onclick: async () => { try { await copyText(invite); toast("邀请文字复制好啦"); } catch { toast("没复制上，稍后再试"); } } }, "复制邀请")),
-      row("放在", config.server === "firebase" ? `自己的 Firebase（${config.databaseURL.replace(/^https?:\/\//, "")}）` : "噜噜中转（端到端加密）"),
-      st && st !== "connected" ? note(reason ?? ({ connecting: "连接中…", polling: "慢速同步中", offline: loungeLinkNote(channel?.trouble ?? "unreachable"), elsewhere: "在这台电脑的另一个标签页里连着" }[st] ?? st)) : null,
-      channel?.yielding ? note("你的另一台设备正在用：客厅里你的宠物跟着那台走（在这里拖一下宠物就换到这台）") : null,
-      h("div.set-note", "成员（", String(members.length), " / 8）"),
+      row(i18n.t("群码"), h("code.code-masked", shown),
+        h("button.btn.small", { type: "button", onclick: () => { revealed = !revealed; rerender(); } }, revealed ? i18n.t("隐藏") : i18n.t("显示")),
+        h("button.btn.small", { type: "button", onclick: async () => { try { await copyText(invite); toast(i18n.t("邀请文字复制好啦")); } catch { toast(i18n.t("没复制上，稍后再试")); } } }, i18n.t("复制邀请"))),
+      row(i18n.t("放在"), config.server === "firebase" ? i18n.t("自己的 Firebase（{host}）", { host: config.databaseURL.replace(/^https?:\/\//, "") }) : i18n.t("噜噜中转（端到端加密）")),
+      st && st !== "connected" ? note(reason ?? ({ connecting: i18n.t("连接中…"), polling: i18n.t("慢速同步中"), offline: loungeLinkNote(channel?.trouble ?? "unreachable"), elsewhere: i18n.t("在这台电脑的另一个标签页里连着") }[st] ?? st)) : null,
+      channel?.yielding ? note(i18n.t("你的另一台设备正在用：客厅里你的宠物跟着那台走（在这里拖一下宠物就换到这台）")) : null,
+      h("div.set-note", i18n.t("成员（{n} / 8）", { n: members.length })),
       h("div.lg-members", members.sort((a, b) => a.slot.localeCompare(b.slot)).map((m) => {
         const dot = h("i.lg-mdot");
         dot.style.background = colorOf(m.color);
         const on = groupOnline(channel.presence[m.slot]?.lastSeen, now);
-        return h("div.lg-member", dot, m.nick, m.slot === config.slot ? "（我）" : "", h("span.set-note", on ? " 在线" : " 不在"));
+        return h("div.lg-member", dot, m.nick, m.slot === config.slot ? i18n.t("（我）") : "", h("span.set-note", " ", on ? i18n.t("在线") : i18n.t("不在")));
       })),
-      h("div.set-note", "我在群里的样子"),
+      h("div.set-note", i18n.t("我在群里的样子")),
       profileForm(),
-      h("div.set-actions", act("保存我的样子", async () => { await channel.updateProfile(draft.profile); persist({ ...config, profile: draft.profile }); toast("改好啦"); })),
+      h("div.set-actions", act(i18n.t("保存我的样子"), async () => { await channel.updateProfile(draft.profile); persist({ ...config, profile: draft.profile }); toast(i18n.t("改好啦")); })),
       h("div.set-actions",
-        act("换新群码（移出某人）", async () => {
-          if (!window.confirm("换新群码 = 建一个新群（新码、新钥匙）。旧群会关掉，旧码的人只看到「这个群换码了」。\n\n新码请私下发给要留下的人（每人要重新粘一次）。确定？")) return;
+        act(i18n.t("换新群码（移出某人）"), async () => {
+          if (!window.confirm(i18n.t("换新群码 = 建一个新群（新码、新钥匙）。旧群会关掉，旧码的人只看到「这个群换码了」。") + "\n\n" + i18n.t("新码请私下发给要留下的人（每人要重新粘一次）。确定？"))) return;
           const name = channel?.meta?.name?.name ?? null;
           const c = await createGroup({ server: config.server, databaseURL: config.databaseURL, name, profile: config.profile });
           await channel.closeForRecode();
           await deleteGroupLog().catch(() => {});
           persist(c); justCreated = true; revealed = false; await start();
         }),
-        act("退出这个群", async () => {
-          if (!window.confirm("退出后你在客厅里就没了；你发过的消息还留在群里（显示成灰色名字）。确定退出？")) return;
+        act(i18n.t("退出这个群"), async () => {
+          if (!window.confirm(i18n.t("退出后你在客厅里就没了；你发过的消息还留在群里（显示成灰色名字）。确定退出？"))) return;
           await channel.leave();
           await deleteGroupLog().catch(() => {});
           persist(null); stop(); renderPane(); changed();
         }),
-        act("删除我们的群数据", async () => {
-          if (!window.confirm("会删掉服务器上这个群的全部消息、成员和位置——对所有人都删了，不能恢复。确定删除？")) return;
+        act(i18n.t("删除我们的群数据"), async () => {
+          if (!window.confirm(i18n.t("会删掉服务器上这个群的全部消息、成员和位置——对所有人都删了，不能恢复。确定删除？"))) return;
           await channel.deleteGroup();
           await deleteGroupLog().catch(() => {});
           persist(null); stop(); renderPane(); changed();
         }, "btn.danger")),
-      note("群消息端到端加密（中转和 Firebase 都只看到密文）。保留 1 年。一个浏览器同时可以有配对和一个群。"),
+      note(i18n.t("群消息端到端加密（中转和 Firebase 都只看到密文）。保留 1 年。一个浏览器同时可以有配对和一个群。")),
     ];
     return section(...out);
   }
@@ -350,32 +352,32 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
   const profileForm = () => profileFields(draft.profile);
 
   function groupNameField() {
-    return h("div.set-row", h("span.set-label", "群名（可选）"), h("span.set-right",
-      h("input.set-input", { type: "text", maxlength: String(GROUP_NAME_UI_MAX), placeholder: "比如：周五开黑小分队", "aria-label": "群名", value: draft.name, oninput: (e) => { draft.name = e.target.value; } })));
+    return h("div.set-row", h("span.set-label", i18n.t("群名（可选）")), h("span.set-right",
+      h("input.set-input", { type: "text", maxlength: String(GROUP_NAME_UI_MAX), placeholder: i18n.t("比如：周五开黑小分队"), "aria-label": i18n.t("群名"), value: draft.name, oninput: (e) => { draft.name = e.target.value; } })));
   }
 
   function backendPicker() {
-    const url = h("input.set-input", { type: "url", placeholder: "https://<项目>.firebaseio.com", value: createBackend.databaseURL, hidden: createBackend.server !== "firebase",
-      "aria-label": "Firebase 数据库地址", oninput: (e) => { createBackend.databaseURL = e.target.value; } });
-    const seg = h("span.segmented", { role: "radiogroup", "aria-label": "放在哪" }, [["hosted", "噜噜中转"], ["firebase", "自己的 Firebase"]].map(([v, label]) =>
+    const url = h("input.set-input", { type: "url", placeholder: i18n.t("https://<项目>.firebaseio.com"), value: createBackend.databaseURL, hidden: createBackend.server !== "firebase",
+      "aria-label": i18n.t("Firebase 数据库地址"), oninput: (e) => { createBackend.databaseURL = e.target.value; } });
+    const seg = h("span.segmented", { role: "radiogroup", "aria-label": i18n.t("放在哪") }, [["hosted", i18n.t("噜噜中转")], ["firebase", i18n.t("自己的 Firebase")]].map(([v, label]) =>
       h("button.seg", { type: "button", role: "radio", "aria-checked": String(createBackend.server === v), onclick: (e) => {
         createBackend.server = v; url.hidden = v !== "firebase";
         for (const b of e.target.parentElement.children) b.setAttribute("aria-checked", String(b === e.target));
       } }, label)));
-    return h("div", h("div.set-row", h("span.set-label", "放在"), h("span.set-right", seg)), url,
-      h("div.set-note", "自己的 Firebase：数据库规则里要有群（groups）那一段，见 Firebase 配置教程。"));
+    return h("div", h("div.set-row", h("span.set-label", i18n.t("放在")), h("span.set-right", seg)), url,
+      h("div.set-note", i18n.t("自己的 Firebase：数据库规则里要有群（groups）那一段，见 Firebase 配置教程。")));
   }
 
   function joinForm(rerender, act) {
-    const cancel = h("button.btn", { type: "button", onclick: () => { form = null; joinState = null; rerender(); } }, "取消");
+    const cancel = h("button.btn", { type: "button", onclick: () => { form = null; joinState = null; rerender(); } }, i18n.t("取消"));
     if (!joinState?.peek) {
       // what is typed survives a re-render of the settings tab (kept in joinState.draftText / draftDb until 「看看这个群」)
       const keep = (k) => (e) => { joinState = { ...joinState, [k]: e.target.value }; };
-      const text = h("textarea.set-input", { rows: "2", placeholder: "把朋友发的邀请文字（G1- 开头的群码）粘贴到这里", "aria-label": "群码",
+      const text = h("textarea.set-input", { rows: "2", placeholder: i18n.t("把朋友发的邀请文字（G1- 开头的群码）粘贴到这里"), "aria-label": i18n.t("群码"),
         oninput: keep("draftText") }, joinState?.draftText ?? joinState?.text ?? "");   // a textarea's value is its text, not an attribute
-      const db = h("input.set-input", { type: "url", placeholder: "自己的 Firebase 群才填：https://<项目>.firebaseio.com", "aria-label": "Firebase 数据库地址",
+      const db = h("input.set-input", { type: "url", placeholder: i18n.t("自己的 Firebase 群才填：https://<项目>.firebaseio.com"), "aria-label": i18n.t("Firebase 数据库地址"),
         value: joinState?.draftDb ?? joinState?.databaseURL ?? "", oninput: keep("draftDb") });
-      return [h("div.set-note", "加入朋友的群"), text, db, h("div.set-actions", act("看看这个群", async () => {
+      return [h("div.set-note", i18n.t("加入朋友的群")), text, db, h("div.set-actions", act(i18n.t("看看这个群"), async () => {
         // (kept on a failed look: the text stays, and the error names the right server)
         joinState = { text: text.value, databaseURL: db.value.trim() || parseInvite(text.value)?.databaseURL || null };
         joinState = { text: text.value, ...await peekInvite(text.value, db.value) };
@@ -384,19 +386,19 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
     }
     const { peek } = joinState;
     const list = Object.values(peek.members);
-    const join = (asSlot) => act(asSlot ? `我是 ${peek.members[asSlot].nick}` : "我是新成员，加入", async () => {
+    const join = (asSlot) => act(asSlot ? i18n.t("我是 {name}", { name: peek.members[asSlot].nick }) : i18n.t("我是新成员，加入"), async () => {
       const c = await joinInvite(joinState, draft.profile, asSlot);
       config = c; form = null; joinState = null; await start();
     }, asSlot ? "btn.small" : "btn.primary");
     const sameLook = list.filter((m) => m.character === draft.profile.character && m.outfit === draft.profile.outfit).length;
     return [
-      h("div.set-note", `「${peek.name ?? "没起名的群"}」 · ${list.length} / 8 人：${list.map((m) => m.nick).join("、") || "还没人"}`),
-      list.length >= 8 ? h("div.set-note", "这个群满了（最多 8 人）") : null,
-      list.length ? h("div.set-note", "已经在群里（这是我的另一台设备）：") : null,
+      h("div.set-note", i18n.t("「{group}」 · {n} / 8 人：{names}", { group: peek.name ?? i18n.t("没起名的群"), n: list.length, names: list.map((m) => m.nick).join(i18n.getLang() === "en" ? ", " : "、") || i18n.t("还没人") })),
+      list.length >= 8 ? h("div.set-note", i18n.t("这个群满了（最多 8 人）")) : null,
+      list.length ? h("div.set-note", i18n.t("已经在群里（这是我的另一台设备）：")) : null,
       list.length ? h("div.set-actions", list.map((m) => join(m.slot))) : null,
-      list.length < 8 ? h("div.set-note", "新成员：") : null,
+      list.length < 8 ? h("div.set-note", i18n.t("新成员：")) : null,
       list.length < 8 ? profileForm() : null,
-      sameLook >= 1 ? h("div.set-note", "已经有同样造型的宠物啦，要不要换个造型？") : null,
+      sameLook >= 1 ? h("div.set-note", i18n.t("已经有同样造型的宠物啦，要不要换个造型？")) : null,
       h("div.set-actions", list.length < 8 ? join(null) : null, cancel),
     ];
   }
@@ -437,12 +439,12 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
  */
 export async function peekInvite(text, dbText = "") {
   const inv = parseInvite(text);
-  if (!inv) throw new Error("没找到群码：应为 G1- 开头，后面 24 位");
+  if (!inv) throw new Error(i18n.t("没找到群码：应为 G1- 开头，后面 24 位"));
   const dbURL = (String(dbText ?? "").trim() || inv.databaseURL || "").trim();
   let url = relayURL();
   if (dbURL) { const v = validateDatabaseURL(dbURL); if (!v.ok) throw new Error(v.reason); url = v.url; }
   const peek = await peekGroup({ databaseURL: url, secret: inv.secret });
-  if (peek.closed) throw new Error("这个群换了新群码，问问朋友要新码");
+  if (peek.closed) throw new Error(i18n.t("这个群换了新群码，问问朋友要新码"));
   return { secret: inv.secret, databaseURL: dbURL ? url : null, url, peek };
 }
 
@@ -464,21 +466,21 @@ export function freshProfile(taken = {}, look = {}) {
  * character and outfit above it).
  */
 export function profileFields(p, { look = true } = {}) {
-  const nick = h("input.set-input", { type: "text", maxlength: String(NICK_UI_MAX), value: p.nick, placeholder: `昵称（最多 ${NICK_UI_MAX} 个字）`,
-    "aria-label": "昵称", oninput: (e) => { p.nick = e.target.value; } });
-  const chars = h("span.segmented", { role: "radiogroup", "aria-label": "角色" }, ["lulu", "lumei"].map((c) =>
+  const nick = h("input.set-input", { type: "text", maxlength: String(NICK_UI_MAX), value: p.nick, placeholder: i18n.t("昵称（最多 {n} 个字）", { n: NICK_UI_MAX }),
+    "aria-label": i18n.t("昵称"), oninput: (e) => { p.nick = e.target.value; } });
+  const chars = h("span.segmented", { role: "radiogroup", "aria-label": i18n.t("角色") }, ["lulu", "lumei"].map((c) =>
     h("button.seg", { type: "button", role: "radio", "aria-checked": String(p.character === c), onclick: (e) => {
       p.character = c; p.outfit = null;
       for (const b of e.target.parentElement.children) b.setAttribute("aria-checked", String(b === e.target));
       fillOutfits();
-    } }, c === "lumei" ? "噜妹" : "噜噜")));
-  const swatches = h("span.lg-swatches", { role: "radiogroup", "aria-label": "颜色" }, GROUP_COLORS.map((col, i) => {
-    const b = h("button.lg-swatch", { type: "button", role: "radio", title: GROUP_COLOR_NAMES[i], "aria-label": GROUP_COLOR_NAMES[i], "aria-checked": String(p.color === i),
+    } }, c === "lumei" ? i18n.t("噜妹") : i18n.t("噜噜"))));
+  const swatches = h("span.lg-swatches", { role: "radiogroup", "aria-label": i18n.t("颜色") }, GROUP_COLORS.map((col, i) => {
+    const b = h("button.lg-swatch", { type: "button", role: "radio", title: i18n.t(GROUP_COLOR_NAMES[i]), "aria-label": i18n.t(GROUP_COLOR_NAMES[i]), "aria-checked": String(p.color === i),
       onclick: () => { p.color = i; for (const x of swatches.children) x.setAttribute("aria-checked", String(x === b)); } });
     b.style.background = col;
     return b;
   }));
-  const outfit = h("select.lg-to", { "aria-label": "造型", onchange: (e) => { p.outfit = e.target.value || null; look_.update(); } });
+  const outfit = h("select.lg-to", { "aria-label": i18n.t("造型@@one"), onchange: (e) => { p.outfit = e.target.value || null; look_.update(); } });
   const sortedIds = () => { const all = outfitIds(p.character); return [...all.filter((o) => !o.trial), ...all.filter((o) => o.trial)].map((o) => o.id); };
   // v0.30: 「看看样子」 — the same choice as pictures (loaded only when opened)
   const look_ = lookPicker({ character: () => p.character, ids: sortedIds, value: () => p.outfit,
@@ -486,16 +488,16 @@ export function profileFields(p, { look = true } = {}) {
   function fillOutfits() {
     // v0.28 trial outfits last, marked 试玩 (like the Mac's group settings)
     const all = outfitIds(p.character), sorted = [...all.filter((o) => !o.trial), ...all.filter((o) => o.trial)];
-    setChildren(outfit, sorted.map((o) => h("option", { value: o.id }, (outfitLabel(p.character, o.id) || o.id) + (o.trial ? "（试玩）" : ""))));
+    setChildren(outfit, sorted.map((o) => h("option", { value: o.id }, (outfitLabel(p.character, o.id) || o.id) + (o.trial ? i18n.t("（试玩）") : ""))));
     outfit.value = p.outfit ?? outfitIds(p.character)[0]?.id ?? "";
     if (!p.outfit) p.outfit = outfit.value || null;
     look_.update();
   }
   if (look) fillOutfits();
   return h("div.lg-profile",
-    h("div.set-row", h("span.set-label", "昵称"), h("span.set-right", nick)),
-    look ? h("div.set-row", h("span.set-label", "角色"), h("span.set-right", chars)) : null,
-    h("div.set-row", h("span.set-label", "颜色"), h("span.set-right", swatches)),
-    look ? h("div.set-row", h("span.set-label", "造型"), h("span.set-right", outfit, look_.button)) : null,
+    h("div.set-row", h("span.set-label", i18n.t("昵称")), h("span.set-right", nick)),
+    look ? h("div.set-row", h("span.set-label", i18n.t("角色")), h("span.set-right", chars)) : null,
+    h("div.set-row", h("span.set-label", i18n.t("颜色")), h("span.set-right", swatches)),
+    look ? h("div.set-row", h("span.set-label", i18n.t("造型@@one")), h("span.set-right", outfit, look_.button)) : null,
     look ? look_.grid : null);
 }

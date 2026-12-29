@@ -129,7 +129,7 @@ private struct NoticeView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("关闭")
+                    .help(L("关闭"))
                 }
             }
             Text(message)

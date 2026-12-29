@@ -1262,4 +1262,9 @@ Mac 从 v0.11.2 / v0.15.5 起会提示「TA 还在用 vX · 📣 叫 TA 升级�
 
 - 噜妹 16 → 22 套：`whitesweater` `bunnyhood` `furcoat` `dino` `queen` `wedding`，`since` 0.37，普通造型（不限季节、参加自动换装、衣橱里带「新」），排在原来的造型后面。
 - **老版本收到这些造型名**（TA 穿着它串门、发消息、在群里）：和第 33 节一样。串门 `OutfitRules.visitorOutfit` / 网页 `visitorOutfit` 退回本机记的 TA 造型或默认造型，群里 `GroupController` / 网页 `catalog.outfitOf` 只用本机有的造型。不会崩、不会空白。
-- 同一批试做过、没有选上的 12 套（`sailor` `tiger` `ghost` `penguin` `caveman` `bee` `mummy` `santa` `sheep` `rapunzel` `courtbride` `sunflower`，都是噜妹）从未发版，已从素材和生成文件里去掉（分支历史里还有）。
+- 同一批试做过、没有选上的 12 套（`sailor` `tiger` `ghost` `penguin` `caveman` `bee` `mummy` `santa` `sheep` `rapunzel` `courtbride` `sunflower`，都是噜妹）在 0.37 没有发，已从素材和生成文件里去掉（分支历史里还有）。
+
+## 54. 噜妹再加四套造型（全部客户端，只多造型名，线上格式不变，**未发版**，计划 0.38.0）
+
+- 噜妹 22 → 26 套：`caveman` `ghost` `penguin` `tiger`（第 53 节里没选上的四套，重新采帧、重新抠图），`since` 0.38，普通造型，排在 `wedding` 后面。衣橱里的「新」因此从 0.37 的六套移到这四套。
+- 老版本收到这些造型名：和第 53 节一样。

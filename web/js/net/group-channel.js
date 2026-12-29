@@ -28,6 +28,7 @@ import { createGroupDb } from "./group-db.js";
 import { createLocalStore } from "./store.js";
 import { PresenceStream } from "./presence-stream.js";
 import { createScheduler } from "./scheduler.js";
+import * as i18n from "../core/i18n.js";
 
 export const GROUP_LOCK_NAME = "lulupet-group";
 export const GROUP_TIMING = Object.freeze({
@@ -49,8 +50,8 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const OUTBOX_MAX = 30;
 const BASE_FIELDS = new Set(["id", "from", "k", "nick", "kind", "ts", "v", "character", "outfit", "color"]);
 const SYSTEM_REFRESH = new Set(["join", "leave", "rename", "recode"]);
-export const REMOVED_REASON = "你已经不在这个群里了（在别的设备上退出了，或者这个位置换了人）";
-export const DELETED_REASON = "这个群已经被删掉了（有人点了「删除我们的群数据」）";
+export const REMOVED_REASON = i18n.tk("你已经不在这个群里了（在别的设备上退出了，或者这个位置换了人）");
+export const DELETED_REASON = i18n.tk("这个群已经被删掉了（有人点了「删除我们的群数据」）");
 
 export class GroupChannel extends EventTarget {
   constructor({ config, deviceId, store, log = null, fetch, EventSource, WebSocket, scheduler, timing = {}, lock = true,
@@ -316,7 +317,7 @@ export class GroupChannel extends EventTarget {
     const mine = this.members[this.slot];
     if (!mine || mine.k !== this.k) {
       // No members at all = 「删除我们的群数据」 (the whole group went); otherwise my record went or was replaced.
-      this.setState("removed", Object.keys(this.members).length ? REMOVED_REASON : DELETED_REASON);
+      this.setState("removed", i18n.t(Object.keys(this.members).length ? REMOVED_REASON : DELETED_REASON));
       this.halt();
     } else if (mine.nick !== this.profile.nick || mine.character !== this.profile.character || mine.color !== this.profile.color
       || (mine.outfit ?? null) !== (this.profile.outfit ?? null)) {
@@ -337,7 +338,7 @@ export class GroupChannel extends EventTarget {
     this.meta = { name: v?.name ?? null, closed: v?.closed ?? null };
     this.emit("meta", { meta: { ...this.meta } });
     if (this.meta.closed) {
-      this.setState("closed", "这个群换了新群码，问问朋友要新码");
+      this.setState("closed", i18n.t("这个群换了新群码，问问朋友要新码"));
       this.halt();
     }
   }
@@ -649,7 +650,7 @@ export async function peekGroup({ databaseURL, secret }, deps = {}) {
 }
 
 export class GroupFullError extends Error {
-  constructor() { super("这个群满了（最多 8 人）"); this.name = "GroupFullError"; }
+  constructor() { super(i18n.t("这个群满了（最多 8 人）")); this.name = "GroupFullError"; }
 }
 
 /**
@@ -665,7 +666,7 @@ export async function joinGroup({ server = "hosted", databaseURL, secret, profil
   let slot = null, k = null;
   if (asSlot) {
     const m = await db.get(`members/${asSlot}`, { timeoutMs: 10_000 });
-    if (!m) throw new Error("这个位置没有人");
+    if (!m) throw new Error(i18n.t("这个位置没有人"));
     slot = asSlot; k = m.k;
     Object.assign(p, cleanProfile(m));
   } else {

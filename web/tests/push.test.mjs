@@ -1,5 +1,6 @@
 // Web Push client (js/net/push.js) and the service worker's 'push' / notificationclick (sw.js).
 import { test } from "node:test";
+import "./zh.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -373,6 +374,21 @@ test("sw: the notification copy of an opened message equals functions/src/rules.
     if (!fn) { assert.equal(sw, null, JSON.stringify(msg)); continue; }
     const want = { kind: fn.payload.kind, title: fn.payload.title, body: fn.payload.body, ...(fn.payload.remind ? { remind: fn.payload.remind } : {}) };
     assert.deepEqual(JSON.parse(JSON.stringify(sw)), want, JSON.stringify(msg));
+  }
+});
+
+test("sw: English copy names the sender; the relay's lines name nobody", async () => {
+  const { ctx } = await loadHostedSW();
+  const ack = (remind, more = {}) => ctx.sealedCopy({ from: "lulu", kind: "remind", remind, ackOf: "r1", ts: 1, v: 1, ...more }, "en");
+  for (const c of [ack("water"), ack("stand"), ack("water.later"), ack("stand.later"), ack("water", { late: true }), ack("stand", { late: true })]) {
+    assert.match(c.body, /^Lulu /);
+    assert.doesNotMatch(c.body, /partner/i);
+  }
+  for (const body of ["TA 给你发了一条消息", "TA 给你发了一个提醒", "TA 回复了你的提醒"]) {
+    const line = ctx.relayLines({ title: "噜噜桌宠", body }, "en");
+    assert.equal(line.title, "LuluPet");
+    assert.doesNotMatch(line.body, /partner|[\u4e00-\u9fff]/i);
+    assert.equal(ctx.relayLines({ title: "噜噜桌宠", body }, "zh").body, body);
   }
 });
 

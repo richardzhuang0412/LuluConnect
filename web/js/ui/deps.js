@@ -27,6 +27,7 @@ import { createWorld } from "./world/world.js";
 import { createSound } from "./world/sound.js";
 import { fetchCurrent } from "../net/weather-client.js";
 import { createLocalStore } from "../net/store.js";
+import * as i18n from "../core/i18n.js";
 export { createScheduler } from "../net/scheduler.js";
 export { createToolsSync } from "../net/tools-sync.js";
 export { openHistory, messagesFetcher, deleteHistory, moveHistory } from "../net/history-db.js";
@@ -60,7 +61,7 @@ export const SEATS = message.SEATS;
 export const UNKNOWN_KIND = message.UNKNOWN_KIND_PLACEHOLDER;
 export const clampText = (s) => message.clampText(s);
 /** A sticker this page has no picture for: its name from the message's fallback text (「［表情］么么哒」), never the raw id. */
-export const unknownStickerText = (msg) => { const l = message.stickerFallbackLabel(msg); return l ? `［表情］${l}` : "［新表情］"; };
+export const unknownStickerText = (msg) => { const l = message.stickerFallbackLabel(msg); return l ? i18n.t("［表情］{label}", { label: l }) : i18n.t("［新表情］"); };
 export const stickerFallbackLabel = (msg) => message.stickerFallbackLabel(msg);
 
 /** Firebase key of a decoded message. */
@@ -83,7 +84,7 @@ export const build = {
 
 /** {kind:"water"|"stand", answer:"now"|"later", late} or null. */
 export const decodeReply = (m) => remind.decodeReply(m);
-export const replyLine = (r) => remind.replyLine(r);
+export const replyLine = (r, mine) => remind.replyLine(r, mine);
 /** TA's reminder (not a reply) still answerable 马上 / 等会儿 (≤ 2 h old). */
 export const isReplyable = (m, now) => remind.isReplyable(m, now);
 /** "water" | "stand" | null for TA's reminder. */
@@ -118,7 +119,7 @@ export const weatherText = {
   // W1 works in seconds; weather-client's fetchedAt is ms.
   ageLabel: (fetchedAtMs, nowMs) => weather.ageLabel(fetchedAtMs / 1000, nowMs / 1000),
   isStale: (fetchedAtMs, nowMs) => weather.isStale(fetchedAtMs / 1000, nowMs / 1000),
-  unavailable: weather.UNAVAILABLE_TEXT,
+  get unavailable() { return i18n.t(weather.UNAVAILABLE_TEXT); },
 };
 /** {…parseForecast(), fetchedAt (ms)}; 10 s timeout. */
 export const fetchWeather = (place) => fetchCurrent(place, { timeoutMs: 10_000 });

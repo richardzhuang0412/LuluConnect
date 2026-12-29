@@ -18,6 +18,7 @@
 import { createPairDb, isHostedConfig } from "./pair-db.js";
 import { VAPID_PUBLIC_KEY } from "./vapid.js";
 import { savePairKey, clearPairKey } from "./push-keys.js";
+import { t } from "../core/i18n.js";
 
 export const KEY_PREFIX = 16;
 export const DEFAULT_PREFS = Object.freeze({ messages: true, reminders: true, eyedrops: true, onlyWhenAway: true, dnd: "silent" });
@@ -135,8 +136,8 @@ export function createPush({ config, deviceId, store, fetch, key = VAPID_PUBLIC_
   let watching = false;
 
   async function registration() {
-    if (!nav?.serviceWorker) throw new Error("这个浏览器不支持推送");
-    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("后台服务还没准备好，刷新页面再试")), 10_000));
+    if (!nav?.serviceWorker) throw new Error(t("这个浏览器不支持推送"));
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error(t("后台服务还没准备好，刷新页面再试"))), 10_000));
     return Promise.race([nav.serviceWorker.ready, timeout]);
   }
 
@@ -170,7 +171,7 @@ export function createPush({ config, deviceId, store, fetch, key = VAPID_PUBLIC_
     async enable(prefs = DEFAULT_PREFS) {
       if (Notification.permission !== "granted") {
         const p = await Notification.requestPermission().catch(() => Notification.permission);
-        if (p !== "granted") throw new Error(p === "denied" ? "通知被拒绝了：在系统 / 浏览器设置里允许这个网站的通知" : "没有允许通知");
+        if (p !== "granted") throw new Error(p === "denied" ? t("通知被拒绝了：在系统 / 浏览器设置里允许这个网站的通知") : t("没有允许通知"));
       }
       const reg = await registration();
       let sub = await reg.pushManager.getSubscription();

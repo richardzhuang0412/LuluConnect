@@ -43,35 +43,35 @@ public enum LinkTrouble: String, Equatable, Sendable {
     /// The status line (menu, pet notice) while the pair / group can't reach its server.
     public func statusLine(hosted: Bool) -> String {
         switch self {
-        case .offline: return "未连接：网络断开，正在重试"
-        case .busy where hosted: return "噜噜中转现在太挤了，正在等它空出来"
-        default: return hosted ? "连不上噜噜中转，正在重试" : "连不上数据库，正在重试"
+        case .offline: return L("未连接：网络断开，正在重试")
+        case .busy where hosted: return L("噜噜中转现在太挤了，正在等它空出来")
+        default: return hosted ? L("连不上噜噜中转，正在重试") : L("连不上数据库，正在重试")
         }
     }
 
     /// TA's badge (compose card) while we can't reach the server, instead of a stale 🟢 在线.
     public func badge(hosted: Bool) -> PartnerBadge.Badge {
-        self == .offline ? .init(dot: "⚠️", text: "网络断开") : .init(dot: "⚠️", text: hosted ? "连不上中转" : "连不上数据库")
+        self == .offline ? .init(dot: "⚠️", text: L("网络断开")) : .init(dot: "⚠️", text: hosted ? L("连不上中转") : L("连不上数据库"))
     }
 
     /// The 客厅's short note after 「N 人在 · 」.
     public var loungeNote: String {
         switch self {
-        case .offline: return "断网了，重连中"
-        case .busy: return "中转太挤了，等它空出来"
-        case .unreachable: return "连不上服务器，重连中"
+        case .offline: return L("断网了，重连中")
+        case .busy: return L("中转太挤了，等它空出来")
+        case .unreachable: return L("连不上服务器，重连中")
         }
     }
 }
 
 /// 「没发出去 · 重发」 and the one-line helper next to it.
 public enum UnsentHelp {
-    public static let retry = "没发出去 · 重发"
-    public static let busy = "噜噜中转现在太挤了，这条没发出去。可以过一会儿点重发；想一直稳定，可以 10 分钟建一个自己的免费数据库 → "
-    public static let busyLink = "怎么建"
-    public static let offline = "网络断开了，这条没发出去。连上网后点重发"
-    public static let own = "连不上数据库，这条没发出去。过一会儿点重发"
-    public static let refused = "这条没发出去（服务器不收），可以改一改再发"
+    public static var retry: String { L("没发出去 · 重发") }
+    public static var busy: String { L("噜噜中转现在太挤了，这条没发出去。可以过一会儿点重发；想一直稳定，可以 10 分钟建一个自己的免费数据库 → ") }
+    public static var busyLink: String { L("怎么建") }
+    public static var offline: String { L("网络断开了，这条没发出去。连上网后点重发") }
+    public static var own: String { L("连不上数据库，这条没发出去。过一会儿点重发") }
+    public static var refused: String { L("这条没发出去（服务器不收），可以改一改再发") }
     /// Help page section 「噜噜中转现在太挤了」.
     public static let helpURL = URL(string: "https://app.richzlulupet.com/help#relay-full")!
 

@@ -8,26 +8,29 @@ import { shouldNotice, canPing, alreadySent, partnerOlder, pingPartial, noticeLi
 import { partnerTooOld } from "../core/hosted.js";
 import { partnerWarning, oldSeenWarning, partnerSeatOf, oldPartnerText, DOWNLOAD_ADDRESS } from "../core/cutoff.js";
 import { copyText } from "./dom.js";
+import { t, tk } from "../core/i18n.js";
+import { fill } from "../core/i18n.js";
 
 export const NOTICED_KEY = "upgradeNoticedFor";
 export const SENT_KEY = "upgradePingSent";
 export const CUTOFF_NOTICED_KEY = "cutoffNoticedFor";   // "<TA version> <soon|over>": the cutoff notice is shown again when the day passes
-export const PING_BUTTON = "📣 叫 TA 升级";
-export const SENT_TOAST = "已经叫 TA 升级啦";
-export const COPY_TEXT_BUTTON = "复制提醒给 TA";   // the same words, to send another way (WeChat etc.)
-export const UPDATED_TOAST = "TA 已经更新啦，不用发了";
-export const STALE_TOAST = "现在不用发了";
-export const LATER_TOAST = "发出去了，TA 更新后才能收到";
-export const MAYBE_LATER_TOAST = "发出去了，TA 要是还是旧版，更新后才能收到";   // only the relay's marker says TA is old
-export const COPY_LINK_BUTTON = "复制下载地址";
-export const COPIED_TEXT_TOAST = "复制好了，用微信等发给 TA 吧";
-export const COPIED_LINK_TOAST = "下载地址复制好了";
-export const COPY_FAILED_TOAST = `复制不了，请手动记下：${DOWNLOAD_ADDRESS}`;
+export const PING_BUTTON = tk("📣 叫 TA 升级");
+export const SENT_TOAST = tk("已经叫 TA 升级啦");
+export const COPY_TEXT_BUTTON = tk("复制提醒给 TA");   // the same words, to send another way (WeChat etc.)
+export const UPDATED_TOAST = tk("TA 已经更新啦，不用发了");
+export const STALE_TOAST = tk("现在不用发了");
+export const LATER_TOAST = tk("发出去了，TA 更新后才能收到");
+export const MAYBE_LATER_TOAST = tk("发出去了，TA 要是还是旧版，更新后才能收到");   // only the relay's marker says TA is old
+export const COPY_LINK_BUTTON = tk("复制下载地址");
+export const COPIED_TEXT_TOAST = tk("复制好了，用微信等发给 TA 吧");
+export const COPIED_LINK_TOAST = tk("下载地址复制好了");
+const COPY_FAILED = tk("复制不了，请手动记下：{address}");
+export const COPY_FAILED_TOAST = fill(COPY_FAILED, { address: DOWNLOAD_ADDRESS });
 
 /** 待设置's row under 「TA 的版本比你旧」 (`up` = status()): once the stop applies to TA it says TA will lose the connection. */
 export function todoDetail(up) {
-  if (up.state === "copy" && up.cutoff && up.version != null) return `TA 还在用 v${up.version}，已被停用，TA 更新后才能收到消息。复制提醒，用微信等发给 TA`;
-  return up.cutoff ?? `TA 还在用 v${up.version}。让 TA 也升级，就能一起用上新功能`;
+  if (up.state === "copy" && up.cutoff && up.version != null) return t("TA 还在用 v{version}，已被停用，TA 更新后才能收到消息。复制提醒，用微信等发给 TA", { version: up.version });
+  return up.cutoff ?? t("TA 还在用 v{version}。让 TA 也升级，就能一起用上新功能", { version: up.version });
 }
 
 /**
@@ -61,7 +64,7 @@ export function createUpgradeNudge({ mine, show, send, quiet = () => false, toas
   const unreachable = (pair) => { const w = warning(pair); return w?.phase === "over" && w.version != null; };
 
   const copyWith = (words, done) => Promise.resolve().then(() => copy(words)).then(
-    () => { toast(done); return true; }, () => { toast(COPY_FAILED_TOAST, 10_000); return false; });
+    () => { toast(t(done)); return true; }, () => { toast(t(COPY_FAILED, { address: DOWNLOAD_ADDRESS }), 10_000); return false; });
   /** Copies the sentence for a stopped partner (to send by WeChat etc.). */
   function copySentence(pair) {
     const c = cutoff(), w = warning(pair);
@@ -75,7 +78,7 @@ export function createUpgradeNudge({ mine, show, send, quiet = () => false, toas
   function press(pair, kind) {
     if (!warning(pair)) {
       const c = cutoff(), v = parseAppVersion(pair.st.partner?.app);
-      toast(v && c?.notice && compareVersions(v, c.notice.min) >= 0 ? UPDATED_TOAST : STALE_TOAST);
+      toast(v && c?.notice && compareVersions(v, c.notice.min) >= 0 ? t(UPDATED_TOAST) : t(STALE_TOAST));
       return false;
     }
     return kind === "copy" ? copySentence(pair) : ping(pair, { shown: true });
@@ -108,7 +111,7 @@ export function createUpgradeNudge({ mine, show, send, quiet = () => false, toas
       waiting.set(pair.id, key);
       const me = mine();
       const kind = !unreachable(pair) && parseAppVersion(me) && !alreadySent(me, pair.store.get(SENT_KEY)) ? "ping" : "copy";
-      Promise.resolve(show({ pair, version: w.version, line: w.line, button: kind === "copy" ? COPY_TEXT_BUTTON : PING_BUTTON,
+      Promise.resolve(show({ pair, version: w.version, line: w.line, button: t(kind === "copy" ? COPY_TEXT_BUTTON : PING_BUTTON),
         onShown: () => pair.store.set(CUTOFF_NOTICED_KEY, key) }))
         .then((i) => { if (i === 0) press(pair, kind); }, () => {})
         // closed without ever being shown (hidden, 勿扰): the next re-check may queue it again
@@ -131,13 +134,13 @@ export function createUpgradeNudge({ mine, show, send, quiet = () => false, toas
   function ping(pair, { shown = false } = {}) {
     const me = mine(), c = cutoff(), w = warning(pair);
     if (shown) {
-      if (alreadySent(me, pair.store.get(SENT_KEY))) { toast(SENT_TOAST); return true; }
+      if (alreadySent(me, pair.store.get(SENT_KEY))) { toast(t(SENT_TOAST)); return true; }
     } else if (unreachable(pair) || (!canPing(me, pair.st.partner?.app, pair.store.get(SENT_KEY)) && !pingable(pair))) return false;
     const partial = pingPartial(me, w ? oldPartnerText(c.notice, w.phase, w.version != null) : null);
     if (!partial) return false;
     pair.store.set(SENT_KEY, parseAppVersion(me).join("."));
     send(partial, pair);
-    toast(w?.phase !== "over" ? SENT_TOAST : w.version != null ? LATER_TOAST : MAYBE_LATER_TOAST);
+    toast(t(w?.phase !== "over" ? SENT_TOAST : w.version != null ? LATER_TOAST : MAYBE_LATER_TOAST));
     return true;
   }
 

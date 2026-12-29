@@ -8,6 +8,7 @@ import { stickerList, thumbEl, defaultFavorites } from "./assets.js";
 import { stickerRules, clampText } from "./deps.js";
 import { store } from "./store.js";
 import { retryButton, unsentHelpEl, unsentLabel } from "./unsent.js";
+import * as i18n from "../core/i18n.js";
 
 const MAX = 500;
 
@@ -30,12 +31,12 @@ export function quickBar() {
       const bar = stored();
       if (bar.includes(s.id)) {
         store.set("stickerQuickBar", stickerRules.removed(s.id, bar));
-        return `「${s.label}」从快捷栏拿下了`;
+        return i18n.t("「{label}」从快捷栏拿下了", { label: i18n.t(s.label) });
       }
       const { list, replaced } = stickerRules.equipped(s.id, bar, visible);
       store.set("stickerQuickBar", list);
       const old = replaced && stickerList().find((x) => x.id === replaced);
-      return old ? `快捷栏满了，「${old.label}」换成了「${s.label}」` : `「${s.label}」放进快捷栏了`;
+      return old ? i18n.t("快捷栏满了，「{old}」换成了「{label}」", { old: i18n.t(old.label), label: i18n.t(s.label) }) : i18n.t("「{label}」放进快捷栏了", { label: i18n.t(s.label) });
     },
   };
 }
@@ -47,7 +48,7 @@ export function quickBar() {
  */
 export function stickerSearch({ onInput, onEnter, onEscape, cls = "sticker-search" }) {
   const bar = quickBar();
-  const input = h("input", { type: "search", placeholder: "搜表情：名字或拼音，如 bb", "aria-label": "搜表情（名字或拼音）",
+  const input = h("input", { type: "search", placeholder: i18n.t("搜表情：名字或拼音，如 bb"), "aria-label": i18n.t("搜表情（名字或拼音）"),
     enterkeyhint: "send", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
   input.addEventListener("input", () => onInput());
   input.addEventListener("keydown", (e) => {
@@ -83,8 +84,8 @@ export function createCompose({ send, act, onExpand, onText }) {
 
   const coarse = matchMedia("(pointer: coarse)").matches;
   const hint = h("div.compose-hint", { hidden: true, role: "status" });
-  const quick = h("div.quickbar", { role: "list", "aria-label": "快捷栏" });
-  const moreBtn = h("button.link.more", { type: "button", "aria-expanded": "false", onclick: () => toggleMore() }, "全部表情 ›");
+  const quick = h("div.quickbar", { role: "list", "aria-label": i18n.t("快捷栏") });
+  const moreBtn = h("button.link.more", { type: "button", "aria-expanded": "false", onclick: () => toggleMore() }, i18n.t("全部表情 ›"));
   const search = stickerSearch({
     onInput: () => renderAll(),
     onEnter: () => { const first = search.active() && search.results(visibleIds(), demoted())[0]; if (first) sendSticker(first); },
@@ -92,28 +93,28 @@ export function createCompose({ send, act, onExpand, onText }) {
   });
   const allList = h("div.all-list");
   const all = h("div.all-stickers", { hidden: true }, search.el, allList);
-  const text = h("textarea.compose-text", { rows: "2", placeholder: "想对TA说点什么…", "aria-label": "想对TA说点什么", maxlength: "2000" });
+  const text = h("textarea.compose-text", { rows: "2", placeholder: i18n.t("想对TA说点什么…"), "aria-label": i18n.t("想对TA说点什么"), maxlength: "2000" });
   const counter = h("span.counter", "0/500");
-  const sendBtn = h("button.btn.primary.send", { type: "button", disabled: true, onclick: () => sendText() }, "发送");
+  const sendBtn = h("button.btn.primary.send", { type: "button", disabled: true, onclick: () => sendText() }, i18n.t("发送"));
   const actBtn = (label, title, kind, cls = "") => h("button.mini-act" + cls, { type: "button", title, "aria-label": title, dataset: { act: kind }, onclick: () => act(kind) }, label);
 
   // Like the Mac compose window: text first, the 8 favourites with their names, a row of small actions, the full grid on demand.
   // `.compact` (PiP / the small 传话 popup) hides the hints and the 去找TA / 偷看 extras.
   const unsentBox = h("div.compose-unsent", { hidden: true, role: "status" });   // v0.26 「没发出去 · 重发」
-  const el = h("section.compose", { "aria-label": "传话" },
+  const el = h("section.compose", { "aria-label": i18n.t("传话") },
     unsentBox,
     hint,
     h("div.text-box", text, h("div.text-foot",
-      coarse ? null : h("span.enter-hint", "Enter 发送 · Shift+Enter 换行"), counter, sendBtn)),
+      coarse ? null : h("span.enter-hint", i18n.t("Enter 发送 · Shift+Enter 换行")), counter, sendBtn)),
     quick,
     h("div.mini-row",
-      actBtn("❤️ 爱心", "给TA发一颗爱心", "heart", ".heart"),
-      actBtn("💧 喝水", "让 TA 的宠物跑过去叫 TA 喝水", "water"),
-      actBtn("🧍 动动", "让 TA 的宠物跑过去叫 TA 起来动动", "stand"),
-      actBtn("🏃 去找TA", "跑去TA的桌面串门（TA不在线时会跑回来）", "visit", ".extra"),
-      actBtn("👀 偷看", "马上看看 TA 这会儿在干嘛（TA 不会知道哦）", "peek", ".extra"),
+      actBtn(i18n.t("❤️ 爱心"), i18n.t("给TA发一颗爱心"), "heart", ".heart"),
+      actBtn(i18n.t("💧 喝水"), i18n.t("让 TA 的宠物跑过去叫 TA 喝水"), "water"),
+      actBtn(i18n.t("🧍 动动"), i18n.t("让 TA 的宠物跑过去叫 TA 起来动动"), "stand"),
+      actBtn(i18n.t("🏃 去找TA"), i18n.t("跑去TA的桌面串门（TA不在线时会跑回来）"), "visit", ".extra"),
+      actBtn(i18n.t("👀 偷看"), i18n.t("马上看看 TA 这会儿在干嘛（TA 不会知道哦）"), "peek", ".extra"),
       moreBtn),
-    h("div.bar-hint", coarse ? "长按表情：放进 / 拿下快捷栏" : "右键表情：放进 / 拿下快捷栏"),
+    h("div.bar-hint", coarse ? i18n.t("长按表情：放进 / 拿下快捷栏") : i18n.t("右键表情：放进 / 拿下快捷栏")),
     all);
 
   const length = () => text.value.length;   // UTF-16 units, like the Firebase rule
@@ -155,9 +156,9 @@ export function createCompose({ send, act, onExpand, onText }) {
   }
 
   function stickerButton(s, onBar) {
-    const b = h("button.sticker", { type: "button", title: `发送「${s.label}」` + (onBar ? "（右键：从快捷栏拿下）" : "（右键：放进 / 拿下快捷栏）"),
-      "aria-label": `发送「${s.label}」`, role: onBar ? "listitem" : null, onclick: () => sendSticker(s) },
-    thumbEl(s, onBar ? 32 : 40, document), h("span.sticker-label", s.label));
+    const b = h("button.sticker", { type: "button", title: onBar ? i18n.t("发送「{label}」（右键：从快捷栏拿下）", { label: i18n.t(s.label) }) : i18n.t("发送「{label}」（右键：放进 / 拿下快捷栏）", { label: i18n.t(s.label) }),
+      "aria-label": i18n.t("发送「{label}」", { label: i18n.t(s.label) }), role: onBar ? "listitem" : null, onclick: () => sendSticker(s) },
+    thumbEl(s, onBar ? 32 : 40, document), h("span.sticker-label", i18n.t(s.label)));
     b.addEventListener("contextmenu", (e) => { e.preventDefault(); toast(bar.toggle(s, visibleIds())); render(); });
     return b;
   }
@@ -167,7 +168,7 @@ export function createCompose({ send, act, onExpand, onText }) {
     if (next === expanded) return;
     expanded = next;
     all.hidden = !expanded;
-    moreBtn.textContent = expanded ? "收起 ‹" : "全部表情 ›";
+    moreBtn.textContent = expanded ? i18n.t("收起 ‹") : i18n.t("全部表情 ›");
     moreBtn.setAttribute("aria-expanded", String(expanded));
     if (expanded) renderAll();
     else if (search.query()) search.clear();
@@ -188,14 +189,14 @@ export function createCompose({ send, act, onExpand, onText }) {
     if (search.active()) {   // 搜表情: one flat grid, best match first; Enter sends the first
       const hits = search.results(ids, demoted());
       setChildren(allList, hits.length
-        ? [h("div.group-title", `找到 ${hits.length} 个` + (coarse ? "" : " · 回车发送第一个")), h("div.sticker-grid", hits.map(tile))]
-        : h("div.search-empty", "没找到，换个词试试"));
+        ? [h("div.group-title", coarse ? i18n.t("找到 {n} 个", { n: hits.length }) : i18n.t("找到 {n} 个 · 回车发送第一个", { n: hits.length })), h("div.sticker-grid", hits.map(tile))]
+        : h("div.search-empty", i18n.t("没找到，换个词试试")));
       return;
     }
     const byId = new Map(stickerList().map((s) => [s.id, s]));
     const list = ids.map((id) => byId.get(id)).filter(Boolean);   // panel order (friend: intimate ones last in each group)
     setChildren(allList, stickerRules.grouped(list).map(({ title, stickers }) =>
-      h("div.sticker-group", h("div.group-title", title), h("div.sticker-grid", stickers.map(tile)))));
+      h("div.sticker-group", h("div.group-title", i18n.t(title)), h("div.sticker-grid", stickers.map(tile)))));
   }
 
   function render() {
@@ -222,7 +223,7 @@ export function createCompose({ send, act, onExpand, onText }) {
     },
     /** name: 噜噜 / 噜妹; note: 「TA 开了勿扰，消息会先放在 TA 那儿」 or null. */
     setPartner(name, note) {
-      text.placeholder = `想对${name}说点什么…`;
+      text.placeholder = name === "TA" ? i18n.t("想对TA说点什么…") : i18n.t("想对{name}说点什么…", { name });
       hint.hidden = !note;
       hint.textContent = note || "";
     },
@@ -236,7 +237,7 @@ export function createCompose({ send, act, onExpand, onText }) {
       setChildren(unsentBox, shown.map(({ msg, help }) => h("div.unsent-line",
         h("span.unsent-what", unsentLabel(msg)), " ", retryButton(() => onResend(msg.id)),
         help ? unsentHelpEl(help.trouble, help.hosted) : null)),
-      (items || []).length > 2 ? h("div.unsent-more", `还有 ${items.length - 2} 条没发出去，在「记录」里`) : null);
+      (items || []).length > 2 ? h("div.unsent-more", i18n.t("还有 {n} 条没发出去，在「记录」里", { n: items.length - 2 })) : null);
     },
     /** A sticker my seat sent from elsewhere (the channel's `own` event); counted once per message key. */
     countSent(id, key) {

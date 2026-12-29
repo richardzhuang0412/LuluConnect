@@ -130,7 +130,7 @@ public enum Wardrobe {
     /// Window / menu title.
     public static let title = "造型衣橱"
     /// 🍊 → 选择造型 top row and the 设置 button.
-    public static let openMenuTitle = "打开造型衣橱…"
+    public static var openMenuTitle: String { L("打开造型衣橱…") }
 
     /// The cards by section (empty sections left out), each section in preference order.
     public static func sections(_ input: WardrobeInput, on date: Date, calendar: Calendar = OutfitSeason.calendar) -> [(WardrobeSection, [WardrobeCard])] {

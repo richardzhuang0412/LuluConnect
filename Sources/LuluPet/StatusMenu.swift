@@ -54,23 +54,23 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     let menu = NSMenu()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let statusLine = NSMenuItem(title: "未设置", action: nil, keyEquivalent: "")
-    private let outfitItem = NSMenuItem(title: "换个造型", action: #selector(changeOutfit), keyEquivalent: "")
-    private let pinItem = NSMenuItem(title: "固定这套造型", action: #selector(togglePin), keyEquivalent: "")
-    private let outfitBackItem = NSMenuItem(title: "换回上一个", action: #selector(outfitBack), keyEquivalent: "")
-    let chooseOutfitItem = NSMenuItem(title: "选择造型", action: nil, keyEquivalent: "")
+    private let statusLine = NSMenuItem(title: L("未设置"), action: nil, keyEquivalent: "")
+    private let outfitItem = NSMenuItem(title: L("换个造型"), action: #selector(changeOutfit), keyEquivalent: "")
+    private let pinItem = NSMenuItem(title: L("固定这套造型"), action: #selector(togglePin), keyEquivalent: "")
+    private let outfitBackItem = NSMenuItem(title: L("换回上一个"), action: #selector(outfitBack), keyEquivalent: "")
+    let chooseOutfitItem = NSMenuItem(title: L("选择造型"), action: nil, keyEquivalent: "")
     /// Multi-pair: 「和谁玩」 (only with ≥ 2 pairs): pick the current pair, or add one.
-    private let pairsItem = NSMenuItem(title: "和谁玩", action: nil, keyEquivalent: "")
+    private let pairsItem = NSMenuItem(title: L("和谁玩"), action: nil, keyEquivalent: "")
     private var pairRows: [PairMenuRow] = []
     var onSelectPair: ((String) -> Void)?
     var onAddPair: (() -> Void)?
-    private let goVisitItem = NSMenuItem(title: "去找TA 🏃", action: #selector(goVisit), keyEquivalent: "")
-    private let peekItem = NSMenuItem(title: "偷看 TA 👀", action: #selector(peek), keyEquivalent: "")
-    private let composeItem = NSMenuItem(title: "传话…", action: #selector(compose), keyEquivalent: "")
+    private let goVisitItem = NSMenuItem(title: L("去找TA 🏃"), action: #selector(goVisit), keyEquivalent: "")
+    private let peekItem = NSMenuItem(title: L("偷看 TA 👀"), action: #selector(peek), keyEquivalent: "")
+    private let composeItem = NSMenuItem(title: L("传话…"), action: #selector(compose), keyEquivalent: "")
     /// groups P1: 「🏠 客厅」「🎮 开黑集合」 while in a group; 「群…」 always (create / join).
-    private let loungeItem = NSMenuItem(title: "🏠 客厅", action: #selector(lounge), keyEquivalent: "")
-    private let gatherItem = NSMenuItem(title: "🎮 开黑集合", action: #selector(gather), keyEquivalent: "")
-    private let groupSettingsItem = NSMenuItem(title: "群…", action: #selector(groupSettings), keyEquivalent: "")
+    private let loungeItem = NSMenuItem(title: L("🏠 客厅"), action: #selector(lounge), keyEquivalent: "")
+    private let gatherItem = NSMenuItem(title: L("🎮 开黑集合"), action: #selector(gather), keyEquivalent: "")
+    private let groupSettingsItem = NSMenuItem(title: L("群…"), action: #selector(groupSettings), keyEquivalent: "")
     var onLounge: (() -> Void)?
     var onGather: (() -> Void)?
     var onGroupSettings: (() -> Void)?
@@ -78,33 +78,33 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func setGroup(_ inGroup: Bool) {
         loungeItem.isHidden = !inGroup
         gatherItem.isHidden = !inGroup
-        groupSettingsItem.title = inGroup ? "群设置…" : "群…"
+        groupSettingsItem.title = inGroup ? L("群设置…") : L("群…")
     }
 
     @objc private func lounge() { onLounge?() }
     @objc private func gather() { onGather?() }
     @objc private func groupSettings() { onGroupSettings?() }
-    private let hideItem = NSMenuItem(title: "隐藏", action: nil, keyEquivalent: "")
-    private let showItem = NSMenuItem(title: "显示", action: #selector(show), keyEquivalent: "")
+    private let hideItem = NSMenuItem(title: L("隐藏"), action: nil, keyEquivalent: "")
+    private let showItem = NSMenuItem(title: L("显示"), action: #selector(show), keyEquivalent: "")
     private var hideOptionItems: [HideOption: NSMenuItem] = [:]
-    let soundItem = NSMenuItem(title: "声音", action: nil, keyEquivalent: "")
-    private let soundOnItem = NSMenuItem(title: "开", action: #selector(soundOn), keyEquivalent: "")
-    private let soundOffItem = NSMenuItem(title: "关", action: #selector(soundOff), keyEquivalent: "")
+    let soundItem = NSMenuItem(title: L("声音"), action: nil, keyEquivalent: "")
+    private let soundOnItem = NSMenuItem(title: L("开"), action: #selector(soundOn), keyEquivalent: "")
+    private let soundOffItem = NSMenuItem(title: L("关"), action: #selector(soundOff), keyEquivalent: "")
     private var volumeItems: [NSMenuItem] = []
-    private let bgmItem = NSMenuItem(title: "背景音乐", action: #selector(toggleBGM), keyEquivalent: "")
-    let sizeItem = NSMenuItem(title: "大小", action: nil, keyEquivalent: "")
+    private let bgmItem = NSMenuItem(title: L("背景音乐"), action: #selector(toggleBGM), keyEquivalent: "")
+    let sizeItem = NSMenuItem(title: L("大小"), action: nil, keyEquivalent: "")
     private var sizeItems: [NSMenuItem] = []
-    private let sizeResetItem = NSMenuItem(title: "恢复默认大小", action: #selector(resetScale), keyEquivalent: "")
+    private let sizeResetItem = NSMenuItem(title: L("恢复默认大小"), action: #selector(resetScale), keyEquivalent: "")
     private var unseen = 0
     // v0.8 勿扰模式
-    let dndItem = NSMenuItem(title: "勿扰模式", action: nil, keyEquivalent: "")
+    let dndItem = NSMenuItem(title: L("勿扰模式"), action: nil, keyEquivalent: "")
     private let dndLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     /// v0.11.2: "有新版本 v0.12.0（TA 已升级）" / "TA 还在用 v0.11.1" under the status line; hidden when nothing to say.
     private let versionLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let copyTextItem = NSMenuItem(title: "复制提醒给 TA", action: nil, keyEquivalent: "")
-    private let copyLinkItem = NSMenuItem(title: "复制下载地址", action: nil, keyEquivalent: "")
+    private let copyTextItem = NSMenuItem(title: L("复制提醒给 TA"), action: nil, keyEquivalent: "")
+    private let copyLinkItem = NSMenuItem(title: L("复制下载地址"), action: nil, keyEquivalent: "")
     private var pingIsCutoff = false   // what the clickable line was about when it was drawn
-    private let dndOffItem = NSMenuItem(title: "关闭勿扰", action: #selector(dndOff), keyEquivalent: "")
+    private let dndOffItem = NSMenuItem(title: L("关闭勿扰"), action: #selector(dndOff), keyEquivalent: "")
     private let dndOffSeparator = NSMenuItem.separator()
     private var dndMoodItems: [DNDMood: NSMenuItem] = [:]
     private var dndDurationItems: [NSMenuItem] = []
@@ -114,29 +114,29 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var partnerFocus: FocusStatus?
     private var partnerFocusName = "TA"
     // v0.10 小工具
-    let pomodoroItem = NSMenuItem(title: "番茄钟", action: nil, keyEquivalent: "")
+    let pomodoroItem = NSMenuItem(title: L("番茄钟"), action: nil, keyEquivalent: "")
     private let pomodoroLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let pomodoroStartItem = NSMenuItem(title: "开始专注", action: #selector(pomodoroStart), keyEquivalent: "")
-    private let pomodoroPauseItem = NSMenuItem(title: "暂停", action: #selector(pomodoroPause), keyEquivalent: "")
-    private let pomodoroSkipItem = NSMenuItem(title: "跳过休息", action: #selector(pomodoroSkip), keyEquivalent: "")
-    private let pomodoroStopItem = NSMenuItem(title: "结束", action: #selector(pomodoroStop), keyEquivalent: "")
-    let remindItem = NSMenuItem(title: "提醒", action: nil, keyEquivalent: "")
-    private let waterItem = NSMenuItem(title: "喝水提醒 💧", action: #selector(toggleWater), keyEquivalent: "")
-    private let standItem = NSMenuItem(title: "站立提醒 🧍", action: #selector(toggleStand), keyEquivalent: "")
+    private let pomodoroStartItem = NSMenuItem(title: L("开始专注"), action: #selector(pomodoroStart), keyEquivalent: "")
+    private let pomodoroPauseItem = NSMenuItem(title: L("暂停"), action: #selector(pomodoroPause), keyEquivalent: "")
+    private let pomodoroSkipItem = NSMenuItem(title: L("跳过休息"), action: #selector(pomodoroSkip), keyEquivalent: "")
+    private let pomodoroStopItem = NSMenuItem(title: L("结束"), action: #selector(pomodoroStop), keyEquivalent: "")
+    let remindItem = NSMenuItem(title: L("提醒"), action: nil, keyEquivalent: "")
+    private let waterItem = NSMenuItem(title: L("喝水提醒 💧"), action: #selector(toggleWater), keyEquivalent: "")
+    private let standItem = NSMenuItem(title: L("站立提醒 🧍"), action: #selector(toggleStand), keyEquivalent: "")
     private let pomodoroHintLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let remindHintLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let pomodoroHelpItem = NSMenuItem(title: "这是什么？", action: #selector(toolsHelp), keyEquivalent: "")
-    private let remindHelpItem = NSMenuItem(title: "这是什么？", action: #selector(toolsHelp), keyEquivalent: "")
-    private let cupsItem = NSMenuItem(title: "今天喝了 0 杯", action: nil, keyEquivalent: "")
-    private let eyedropsItem = NSMenuItem(title: "👁️ 眼药水", action: #selector(openEyedrops), keyEquivalent: "")
+    private let pomodoroHelpItem = NSMenuItem(title: L("这是什么？"), action: #selector(toolsHelp), keyEquivalent: "")
+    private let remindHelpItem = NSMenuItem(title: L("这是什么？"), action: #selector(toolsHelp), keyEquivalent: "")
+    private let cupsItem = NSMenuItem(title: L("今天喝了 0 杯"), action: nil, keyEquivalent: "")
+    private let eyedropsItem = NSMenuItem(title: L("👁️ 眼药水"), action: #selector(openEyedrops), keyEquivalent: "")
     /// Its key equivalent only shows the global ⌃⌥Q (v0.6.5: no ⌘Q).
     // v0.13 更新日志… + 待设置（N） (only while N > 0)
-    private let setupTodosItem = NSMenuItem(title: "待设置", action: #selector(openSetupTodos), keyEquivalent: "")
-    private let checkUpdateItem = NSMenuItem(title: "检查更新…", action: #selector(checkUpdate), keyEquivalent: "")
+    private let setupTodosItem = NSMenuItem(title: L("待设置"), action: #selector(openSetupTodos), keyEquivalent: "")
+    private let checkUpdateItem = NSMenuItem(title: L("检查更新…"), action: #selector(checkUpdate), keyEquivalent: "")
     private let updateLine = NSMenuItem(title: "", action: #selector(updateTapped), keyEquivalent: "")
-    private let whatsNewItem = NSMenuItem(title: "更新日志…", action: #selector(openWhatsNew), keyEquivalent: "")
-    let feedbackItem = NSMenuItem(title: "意见反馈…", action: #selector(openFeedback), keyEquivalent: "")
-    private let quitItem = NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+    private let whatsNewItem = NSMenuItem(title: L("更新日志…"), action: #selector(openWhatsNew), keyEquivalent: "")
+    let feedbackItem = NSMenuItem(title: L("意见反馈…"), action: #selector(openFeedback), keyEquivalent: "")
+    private let quitItem = NSMenuItem(title: L("退出"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
 
     private var connection: PairChannel.ConnectionState?
     private var partnerOnline: Bool?
@@ -150,7 +150,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         super.init()
         if Offscreen.enabled { statusItem.isVisible = false }   // test instance: no 🍊 in the menu bar
         statusItem.button?.title = "🍊"
-        statusItem.button?.toolTip = "噜噜桌宠"
+        statusItem.button?.toolTip = L("噜噜桌宠")
         menu.autoenablesItems = false
         menu.delegate = self
 
@@ -175,6 +175,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(showItem)
         composeItem.target = self
         menu.addItem(composeItem)
+        pairsItem.identifier = NSUserInterfaceItemIdentifier("pairs")
         pairsItem.isHidden = true
         menu.addItem(pairsItem)
         goVisitItem.target = self
@@ -215,7 +216,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             soundMenu.addItem(item)
         }
         soundMenu.addItem(.separator())
-        let volumeHeader = NSMenuItem(title: "音量", action: nil, keyEquivalent: "")
+        let volumeHeader = NSMenuItem(title: L("音量"), action: nil, keyEquivalent: "")
         volumeHeader.isEnabled = false
         soundMenu.addItem(volumeHeader)
         for (i, preset) in SoundDefaults.presets.enumerated() {
@@ -244,7 +245,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         sizeMenu.addItem(.separator())
         sizeResetItem.target = self
         sizeMenu.addItem(sizeResetItem)
-        let hint = NSMenuItem(title: "也可以拖桌宠右下角的小圆点", action: nil, keyEquivalent: "")   // the name is filled in by `setScale`
+        let hint = NSMenuItem(title: L("也可以拖桌宠右下角的小圆点"), action: nil, keyEquivalent: "")   // the name is filled in by `setScale`
         hint.isEnabled = false
         sizeMenu.addItem(hint)
         sizeItem.submenu = sizeMenu
@@ -261,7 +262,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(chooseOutfitItem)
         pinItem.target = self
         menu.addItem(pinItem)
-        let settings = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: L("设置…"), action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
         setupTodosItem.target = self
@@ -314,16 +315,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         r.addItem(cupsItem)
         eyedropsItem.target = self
         eyedropsItem.isHidden = true
-        eyedropsItem.toolTip = "眼药水提醒：点一下打开小工具"
+        eyedropsItem.toolTip = L("眼药水提醒：点一下打开小工具")
         r.addItem(eyedropsItem)
         r.addItem(.separator())
-        remindHintLine.attributedTitle = Self.smallNote("开着后，你累计用电脑满间隔，宠物就来提醒；离开 5 分钟以上重新计时")
+        remindHintLine.attributedTitle = Self.smallNote(L("开着后，你累计用电脑满间隔，宠物就来提醒；离开 5 分钟以上重新计时"))
         remindHintLine.isEnabled = false
         r.addItem(remindHintLine)
         remindHelpItem.target = self
         r.addItem(remindHelpItem)
         remindItem.submenu = r
-        remindItem.toolTip = "喝水 / 站立提醒：只算你在用电脑的时间"
+        remindItem.toolTip = L("喝水 / 站立提醒：只算你在用电脑的时间")
         setReminders(water: false, stand: false, cups: 0, waterInterval: 3600, standInterval: 2700)
         remindItem.image = NSImage(systemSymbolName: "bell.badge", accessibilityDescription: nil)
         setPomodoro(.idle, now: Date().timeIntervalSince1970)
@@ -334,18 +335,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let left = state.remaining(now: now).map { max(1, Int(($0 / 60).rounded(.up))) }
         let phase: String
         switch state.phase {
-        case .idle: phase = "没有在计时"
-        case .focus: phase = "专注中"
-        case .shortBreak, .longBreak: phase = "休息中"
+        case .idle: phase = L("没有在计时")
+        case .focus: phase = L("专注中")
+        case .shortBreak, .longBreak: phase = L("休息中")
         }
+        let index = state.completedFocus + (state.phase == .focus ? 1 : 0)
+        let values: [String: Any] = ["phase": phase, "left": left ?? 0, "index": index]
         pomodoroLine.title = state.phase == .idle ? phase
-            : "\(phase)\(state.isPaused ? "（已暂停）" : "")，还剩 \(left ?? 0) 分钟 · 第 \(state.completedFocus + (state.phase == .focus ? 1 : 0)) 个"
-        pomodoroStartItem.title = state.phase == .focus ? "重新开始专注" : "开始专注"
-        pomodoroPauseItem.title = state.isPaused ? "继续" : "暂停"
+            : state.isPaused ? L("{phase}（已暂停），还剩 {left} 分钟 · 第 {index} 个", values)
+            : L("{phase}，还剩 {left} 分钟 · 第 {index} 个", values)
+        pomodoroStartItem.title = state.phase == .focus ? L("重新开始专注") : L("开始专注")
+        pomodoroPauseItem.title = state.isPaused ? L("继续") : L("暂停")
         pomodoroPauseItem.isEnabled = state.phase != .idle
         pomodoroSkipItem.isEnabled = state.phase == .shortBreak || state.phase == .longBreak
         pomodoroStopItem.isEnabled = state.phase != .idle
-        pomodoroItem.title = state.phase == .idle ? "番茄钟" : "番茄钟（\(phase)）"
+        pomodoroItem.title = state.phase == .idle ? L("番茄钟") : L("番茄钟（{phase}）", ["phase": phase])
     }
 
     /// v0.10: 提醒 submenu: the two switches and today's cups.
@@ -356,7 +360,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         standItem.title = ToolsCopy.menuTitle(.stand, interval: standInterval)
         waterItem.toolTip = ToolsCopy.explanation(.water, interval: waterInterval)
         standItem.toolTip = ToolsCopy.explanation(.stand, interval: standInterval)
-        cupsItem.title = "今天喝了 \(cups) 杯"
+        cupsItem.title = L("今天喝了 {cups} 杯", ["cups": cups])
     }
 
     /// v0.18: 「👁️ 眼药水 2/4」 (today's check-ins); nil hides the row (eye drops off).
@@ -385,7 +389,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         dndOffItem.image = NSImage(systemSymbolName: "bell", accessibilityDescription: nil)
         m.addItem(dndOffItem)
         m.addItem(dndOffSeparator)
-        let moodHeader = NSMenuItem(title: "心情", action: nil, keyEquivalent: "")
+        let moodHeader = NSMenuItem(title: L("心情"), action: nil, keyEquivalent: "")
         moodHeader.isEnabled = false
         m.addItem(moodHeader)
         for mood in DNDMood.allCases {
@@ -397,7 +401,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             dndMoodItems[mood] = item
         }
         m.addItem(.separator())
-        let startHeader = NSMenuItem(title: "开启", action: nil, keyEquivalent: "")
+        let startHeader = NSMenuItem(title: L("开启"), action: nil, keyEquivalent: "")
         startHeader.isEnabled = false
         m.addItem(startHeader)
         for d in DNDDuration.allCases {
@@ -422,7 +426,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         dndLine.isHidden = !dndOn
         dndLine.title = state.statusLine()
         dndItem.state = dndOn ? .on : .off
-        dndItem.title = dndOn ? "勿扰模式（开）" : "勿扰模式"
+        dndItem.title = dndOn ? L("勿扰模式（开）") : L("勿扰模式")
         dndItem.image = NSImage(systemSymbolName: dndOn ? "moon.fill" : "moon", accessibilityDescription: nil)
         render()
     }
@@ -496,7 +500,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         topSeparator.isHidden = on   // (the 勿扰 line, when on, sits at the very top)
         goVisitItem.isHidden = on
         peekItem.isHidden = on
-        composeItem.title = on ? "表情…" : "传话…"
+        composeItem.title = on ? L("表情…") : L("传话…")
         render()
     }
 
@@ -518,11 +522,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             sub.addItem(item)
         }
         sub.addItem(.separator())
-        let add = NSMenuItem(title: "添加配对…", action: #selector(addPair), keyEquivalent: "")
+        let add = NSMenuItem(title: L("添加配对…"), action: #selector(addPair), keyEquivalent: "")
         add.target = self
         if rows.count >= PairsState.maxPairs {
             add.isEnabled = false
-            add.toolTip = "最多 5 个配对"
+            add.toolTip = L("最多 5 个配对")
         }
         sub.addItem(add)
         pairsItem.submenu = sub
@@ -562,18 +566,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } else {
             item.keyEquivalent = ""
         }
-        item.toolTip = "快捷键 \(s.display)"
+        item.toolTip = L("快捷键 {s}", ["s": s.display])
     }
 
     /// Hidden: "显示噜噜" replaces the 隐藏 submenu; `until` = when a timed hide ends.
     func setHidden(_ hidden: Bool, petName: String, until: Date?) {
         hideItem.isHidden = hidden
         showItem.isHidden = !hidden
-        var title = "显示\(petName)"
+        var title = L("显示{petName}", ["petName": petName])
         if let until {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"
-            title += "（\(f.string(from: until)) 自动出现）"
+            title += L("（{until} 自动出现）", ["until": f.string(from: until)])
         }
         showItem.title = title
     }
@@ -598,14 +602,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let selected = PetScale.presetIndex(for: scale)
         for (i, item) in sizeItems.enumerated() { item.state = i == selected ? .on : .off }
         sizeResetItem.isEnabled = abs(scale - PetScale.standard) > 0.001
-        sizeItem.submenu?.items.last?.title = "也可以拖\(petName)右下角的小圆点"
-        sizeItem.title = selected == nil ? String(format: "大小（%.0f%%）", scale * 100) : "大小"
+        sizeItem.submenu?.items.last?.title = L("也可以拖{petName}右下角的小圆点", ["petName": petName])
+        sizeItem.title = selected == nil ? String(format: L("大小（%.0f%%）"), scale * 100) : L("大小")
     }
 
     /// For logs: "大小 [小 ✓, 标准, 大] reset enabled".
     var sizeMenuDescription: String {
         "\(sizeItem.title) [" + sizeItems.map { $0.title + ($0.state == .on ? " ✓" : "") }.joined(separator: ", ")
-            + "] 恢复默认大小 \(sizeResetItem.isEnabled ? "enabled" : "disabled")"
+            + "] 恢复默认大小 \(sizeResetItem.isEnabled ? "enabled" : "disabled")"  // i18n-ignore: debug description for the menu test
     }
 
     /// Partner messages that arrived while hidden: "🍊3" in the menu bar.
@@ -664,7 +668,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         let items = chooseOutfitItem.submenu?.items ?? []
         let trial = items.first { $0.submenu != nil }?.submenu?.items ?? []
-        return "换回上一个 [\(outfitBackItem.isEnabled ? "enabled" : "disabled")]; 选择造型: " + describe(items)
+        return "换回上一个 [\(outfitBackItem.isEnabled ? "enabled" : "disabled")]; 选择造型: " + describe(items)  // i18n-ignore: debug description for the menu test
             + (trial.isEmpty ? "" : "; \(OutfitChoice.trialMenuTitle): " + describe(trial))
     }
 
@@ -678,12 +682,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func render() {
         let text: String
         switch solo ? nil : connection {
-        case nil: text = "未设置"
-        case .connecting?: text = "连接中…"
+        case nil: text = L("未设置")
+        case .connecting?: text = L("连接中…")
         case .offline(let t)?: text = t.statusLine(hosted: hosted)
-        case .misconfigured(let reason)?: text = "未连接：\(reason)"
+        case .misconfigured(let reason)?: text = L("未连接：{reason}", ["reason": reason])
         case .connected? where seatClash:
-            text = "⚠️ 配对冲突：两边占了同一边，请一方改成粘贴配对码"
+            text = L("⚠️ 配对冲突：两边占了同一边，请一方改成粘贴配对码")
         case .connected?:
             if let d = partnerDND {
                 text = DND.partnerStatusLine(d)
@@ -692,9 +696,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             switch partnerOnline {
             case true? where partnerFocus?.isActive(nowMs: nowMs()) == true:
                 text = Visits.partnerFocusLine(name: partnerFocusName, focus: partnerFocus!, nowMs: nowMs())
-            case true?: text = "对方在线"
-            case false?: text = partnerNeverSeen ? "等 TA 配对中…" : "对方离线"
-            case nil: text = "已连接"
+            case true?: text = L("对方在线")
+            case false?: text = partnerNeverSeen ? L("等 TA 配对中…") : L("对方离线")
+            case nil: text = L("已连接")
             }
         }
         statusLine.title = text
@@ -704,7 +708,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         default: bad = false
         }
         statusItem.button?.title = unseen > 0 ? "🍊\(unseen)" : (bad ? "🍊!" : "🍊")
-        statusItem.button?.toolTip = unseen > 0 ? (dndOn ? "噜噜桌宠 · 你勿扰的时候TA来找过你 \(unseen) 次" : "噜噜桌宠 · 你不在的时候TA来过 \(unseen) 次") : "噜噜桌宠"
+        statusItem.button?.toolTip = unseen > 0 ? (dndOn ? L("噜噜桌宠 · 你勿扰的时候TA来找过你 {unseen} 次", ["unseen": unseen]) : L("噜噜桌宠 · 你不在的时候TA来过 {unseen} 次", ["unseen": unseen])) : L("噜噜桌宠")
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -752,7 +756,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// v0.13: 「待设置（N）」 is shown only while N > 0 (recomputed whenever the menu opens).
     func setSetupTodoCount(_ n: Int) {
-        setupTodosItem.title = "待设置（\(n)）"
+        setupTodosItem.title = L("待设置（{n}）", ["n": n])
         setupTodosItem.isHidden = n <= 0
     }
     var setupTodosDescription: String { setupTodosItem.isHidden ? "(hidden)" : setupTodosItem.title }

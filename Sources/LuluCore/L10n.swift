@@ -7,7 +7,7 @@ import Foundation
 public enum L10n {
     /// Stays false until every screen of phase 1 is translated: until then the language is always Chinese unless the
     /// developer flag is set (`defaults write … devI18n -bool YES`, or `--ui-language en`). Web: ENGLISH_RELEASED.
-    public static let englishReleased = false
+    public static let englishReleased = true
     public static let choiceKey = "uiLanguage"     // "system" | "zh" | "en", per device
     public static let devFlagKey = "devI18n"
 
@@ -36,6 +36,10 @@ public enum L10n {
     public nonisolated(unsafe) static var currentTA: (@MainActor () -> TA?)?
 
     public nonisolated(unsafe) static var language = "zh"
+    /// Where `boot` read the choice from: the 设置 language picker writes there (this profile's defaults).
+    public nonisolated(unsafe) static var store: UserDefaults?
+    /// The picker exists once English is released, or with the developer flag (web: the same rule).
+    public static var pickerShown: Bool { englishReleased || store?.bool(forKey: devFlagKey) == true }
     public nonisolated(unsafe) static var dictionary: [String: Entry] = [:]
 
     /// The device's language from its preference list: Chinese of any kind, else English (nothing known: Chinese).
@@ -68,6 +72,7 @@ public enum L10n {
     /// `<resources>/i18n/en.json` when it is needed.
     public static func boot(defaults: UserDefaults, arguments: [String], resources: URL = resourcesRoot(),
                             preferred: [String] = Locale.preferredLanguages) {
+        store = defaults
         var lang = "zh"
         if let i = arguments.firstIndex(of: "--ui-language"), i + 1 < arguments.count {
             lang = arguments[i + 1] == "en" ? "en" : "zh"   // testing: nothing stored

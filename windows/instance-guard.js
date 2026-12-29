@@ -10,6 +10,7 @@
 "use strict";
 
 const path = require("path");
+const i18n = require("./i18n");
 
 const MARKER_NAME = "instance.json";
 const markerPath = (userData) => path.join(userData, MARKER_NAME);
@@ -61,19 +62,21 @@ function classifyHolder({ marker, myVersion, myExe, isAlive }) {
 }
 
 const HOLDER_DIALOG = {
-  title: "噜噜桌宠",
-  message: "旧版本的噜噜桌宠还在运行，新版本现在打不开",
-  detail: [
-    "有一个旧版本（或另一份拷贝）的噜噜桌宠还开着，占着位置，所以新版本没法打开。你看到的旧版本号和更新提示都是它的。",
-    "",
-    "请先把它关掉：",
-    "1. 在屏幕右下角（可能要点「^」展开）找到 🍊 图标，右键 → 「退出」；",
-    "2. 找不到的话，按 Ctrl + Shift + Esc 打开任务管理器，结束「噜噜桌宠」、「LuluPet」或「electron.exe」；",
-    "3. 如果每次开机它都会自己出来，是旧的开机启动项在起它：关掉后从「开始」菜单打开噜噜桌宠一次，新版本会把开机启动改成指向自己。",
-    "",
-    "然后从「开始」菜单重新打开噜噜桌宠。聊天记录、配对信息和设置都保留，不会被删除。",
-  ].join("\n"),
-  buttons: ["知道了"],
+  get title() { return i18n.t("噜噜桌宠"); },
+  get message() { return i18n.t("旧版本的噜噜桌宠还在运行，新版本现在打不开"); },
+  get detail() {
+    return [
+      i18n.t("有一个旧版本（或另一份拷贝）的噜噜桌宠还开着，占着位置，所以新版本没法打开。你看到的旧版本号和更新提示都是它的。"),
+      "",
+      i18n.t("请先把它关掉："),
+      i18n.t("1. 在屏幕右下角（可能要点「^」展开）找到 🍊 图标，右键 → 「退出」；"),
+      i18n.t("2. 找不到的话，按 Ctrl + Shift + Esc 打开任务管理器，结束「噜噜桌宠」、「LuluPet」或「electron.exe」；"),
+      i18n.t("3. 如果每次开机它都会自己出来，是旧的开机启动项在起它：关掉后从「开始」菜单打开噜噜桌宠一次，新版本会把开机启动改成指向自己。"),
+      "",
+      i18n.t("然后从「开始」菜单重新打开噜噜桌宠。聊天记录、配对信息和设置都保留，不会被删除。"),
+    ].join("\n");
+  },
+  get buttons() { return [i18n.t("知道了")]; },
 };
 
 // ---------------------------------------------------------------- 开机启动项（HKCU\...\Run）

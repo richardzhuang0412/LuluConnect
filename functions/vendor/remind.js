@@ -6,6 +6,7 @@
 //   late:  a `now` reply with late:true (read only; web v1 never sends it)
 
 import { CURRENT_SCHEMA_VERSION, TRIP_LOCAL } from "./message.js";
+import { t } from "./i18n.js";
 
 export const REMINDER_KINDS = ["water", "stand"];
 export const LATER_SUFFIX = ".later";
@@ -48,18 +49,26 @@ export function decodeReply(msg) {
 }
 
 /** The line on my side: 「TA 说马上喝 💧」 etc. */
-export function replyLine(reply) {
+export function replyLine(reply, mine = false) {
   const { kind, answer, late } = reply;
-  if (late) return kind === "water" ? "TA 终于喝啦 💧" : "TA 终于起来动啦";
-  if (answer === "now") return kind === "water" ? "TA 说马上喝 💧" : "TA 说马上起来动动";
-  return kind === "water" ? "TA 说等会儿再喝 ⏰" : "TA 说等会儿再动";
+  const water = kind === "water";
+  if (late) {
+    if (mine) return water ? t("我终于喝啦 💧") : t("我终于起来动啦");
+    return water ? t("TA 终于喝啦 💧") : t("TA 终于起来动啦");
+  }
+  if (answer === "now") {
+    if (mine) return water ? t("我说马上喝 💧") : t("我说马上起来动动");
+    return water ? t("TA 说马上喝 💧") : t("TA 说马上起来动动");
+  }
+  if (mine) return water ? t("我说等会儿再喝 ⏰") : t("我说等会儿再动");
+  return water ? t("TA 说等会儿再喝 ⏰") : t("TA 说等会儿再动");
 }
 
 /** Copy of the bubble for TA's 「叫你喝水 / 起来动动」 (Visits.remindBubble); `sender` = TA's display name. */
 export function remindBubble(kind, sender) {
   return kind === "water"
-    ? { header: `${sender}说：`, line: `${sender}叫你喝水啦 💧`, comply: "喝了 ✓", snooze: "等会儿" }
-    : { header: `${sender}说：`, line: `${sender}叫你起来动动 🧍`, comply: "好的 ✓", snooze: "等会儿" };
+    ? { header: t("{name}说：", { name: sender }), line: t("{name}叫你喝水啦 💧", { name: sender }), comply: t("喝了 ✓"), snooze: t("等会儿") }
+    : { header: t("{name}说：", { name: sender }), line: t("{name}叫你起来动动 🧍", { name: sender }), comply: t("好的 ✓"), snooze: t("等会儿") };
 }
 
 /** A partner reminder (not a reply) of a known kind: "water" | "stand", else null. */

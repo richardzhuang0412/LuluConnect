@@ -100,7 +100,7 @@ final class SettingsWindow: NSWindow {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 380),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // our panels are drawn light (cream / orange); keep them light in Dark Mode
-        title = "噜噜桌宠 · 设置"
+        title = L("噜噜桌宠 · 设置")
         isReleasedWhenClosed = false
         setLuluLevel(.normal)   // --offscreen: below the desktop picture, no mouse
         // Wired before the first install: a height report from the first layout must reach `fitToContent`.
@@ -239,12 +239,12 @@ struct SettingsView: View {
         if tools != nil || stickers != nil || storage != nil || group != nil || pairs != nil {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("", selection: $nav.page) {
-                    Text("通用").tag(SettingsPage.general)
-                    if pairs != nil { Text("配对").tag(SettingsPage.pairs) }
-                    if tools != nil { Text("小工具").tag(SettingsPage.tools) }
-                    if stickers != nil { Text("表情").tag(SettingsPage.stickers) }
-                    if group != nil { Text("群").tag(SettingsPage.group) }
-                    if storage != nil { Text("存储").tag(SettingsPage.storage) }
+                    Text(L("通用")).tag(SettingsPage.general)
+                    if pairs != nil { Text(L("配对")).tag(SettingsPage.pairs) }
+                    if tools != nil { Text(L("小工具")).tag(SettingsPage.tools) }
+                    if stickers != nil { Text(L("表情")).tag(SettingsPage.stickers) }
+                    if group != nil { Text(L("群")).tag(SettingsPage.group) }
+                    if storage != nil { Text(L("存储")).tag(SettingsPage.storage) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -294,7 +294,7 @@ struct SettingsView: View {
             Divider()
             HStack {
                 Spacer()
-                Button("保存") { onSave(config) }
+                Button(L("保存")) { onSave(config) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!config.isComplete)
             }
@@ -309,35 +309,35 @@ struct SettingsView: View {
             HStack(spacing: 8) {
                 Text("🍊").font(.system(size: 26))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("噜噜桌宠").font(.system(size: 17, weight: .bold, design: .rounded))
-                    Text(draft.mode == .solo ? "桌面上住着你自己的角色" : "桌面上住着你自己的角色，TA 发消息时会跑来串门")
+                    Text(L("噜噜桌宠")).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(draft.mode == .solo ? L("桌面上住着你自己的角色") : L("桌面上住着你自己的角色，TA 发消息时会跑来串门"))
                         .font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
             }
 
             if let warning {
-                banner("⚠︎", draft.isHosted ? "连接失败：\(warning)\n请检查配对码，两个人要填得一模一样哦"
-                                            : "连接失败：\(warning)\n请检查配对码和数据库地址，两个人要填得一模一样哦",
+                banner("⚠︎", draft.isHosted ? L("连接失败：{warning}\n请检查配对码，两个人要填得一模一样哦", ["warning": warning])
+                                            : L("连接失败：{warning}\n请检查配对码和数据库地址，两个人要填得一模一样哦", ["warning": warning]),
                        tint: Self.accent)
             } else if firstLaunch {
-                banner("👋", draft.isHosted ? "第一次使用：选你是谁，一个人生成配对码、另一个人粘贴，就能连上啦"
-                                            : "第一次使用：选你是谁，填上和TA一样的配对码和数据库地址就能连上啦（还没有数据库？见「自己的 Firebase」下面的图文步骤）",
+                banner("👋", draft.isHosted ? L("第一次使用：选你是谁，一个人生成配对码、另一个人粘贴，就能连上啦")
+                                            : L("第一次使用：选你是谁，填上和TA一样的配对码和数据库地址就能连上啦（还没有数据库？见「自己的 Firebase」下面的图文步骤）"),
                        tint: Color(red: 0.36, green: 0.62, blue: 0.38))
             }
 
-            section("模式") {
+            section(L("模式")) {
                 Picker("", selection: $draft.mode) {
                     ForEach(PairMode.allCases.filter { soloAllowed || $0 != .solo }, id: \.self) { Text(PairingDraft.modeTitle($0)).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Text(PairingDraft.modeBlurb(draft.mode) + "；改了马上生效")
+                Text(L("{blurb}；改了马上生效", ["blurb": PairingDraft.modeBlurb(draft.mode)]))
                     .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
             }
 
-            section("我的角色") {
+            section(L("我的角色")) {
                 Picker("", selection: $draft.character) {
-                    ForEach(PetCharacter.allCases, id: \.self) { Text("我是" + $0.displayName).tag($0) }
+                    ForEach(PetCharacter.allCases, id: \.self) { Text(L("我是{name}", ["name": $0.displayName])).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -347,7 +347,7 @@ struct SettingsView: View {
             }
 
             if let city {
-                section("我的城市") {
+                section(L("我的城市")) {
                     CitySection(access: city, paired: draft.mode.isPaired)
                 }
             }
@@ -357,68 +357,69 @@ struct SettingsView: View {
             }
 
             if let deleteHostedData {
-                section("噜噜中转上的数据") {
-                    Button("删除我们在中转上的数据…") { deleteHostedData() }
-                    hint("立刻删掉中转上你们这对的所有消息和状态，这台电脑回到欢迎页面（要重新配对）。聊天记录默认留在电脑上。", ok: false)
+                section(L("噜噜中转上的数据")) {
+                    Button(L("删除我们在中转上的数据…")) { deleteHostedData() }
+                    hint(L("立刻删掉中转上你们这对的所有消息和状态，这台电脑回到欢迎页面（要重新配对）。聊天记录默认留在电脑上。"), ok: false)
                 }
             }
 
             Divider().padding(.vertical, -4)
 
-            section("快捷键和显示") {
-                shortcutRow("显示 / 隐藏\(petName)", .toggle)
-                shortcutRow("打开传话", .compose)
-                shortcutRow("退出噜噜桌宠", .quit)
+            section(L("快捷键和显示")) {
+                shortcutRow(L("显示 / 隐藏{petName}", ["petName": petName]), .toggle)
+                shortcutRow(L("打开传话"), .compose)
+                shortcutRow(L("退出噜噜桌宠"), .quit)
                 if let error = prefs.error {
                     hint("⚠︎ " + error, ok: false).foregroundStyle(Color.red.opacity(0.8))
                 } else {
-                    hint(prefs.recording == nil ? "点一下框框再按新的组合键（要带 ⌃、⌥ 或 ⌘），Esc 取消；改了马上生效"
-                                                : "请按下新的组合键…（Esc 取消）", ok: false)
+                    hint(prefs.recording == nil ? L("点一下框框再按新的组合键（要带 ⌃、⌥ 或 ⌘），Esc 取消；改了马上生效")
+                                                : L("请按下新的组合键…（Esc 取消）"), ok: false)
                 }
                 Toggle(isOn: Binding(get: { prefs.autoHide }, set: { prefs.setAutoHide($0) })) {
-                    Text("全屏时自动隐藏（看视频、开会演示时不打扰）")
+                    Text(L("全屏时自动隐藏（看视频、开会演示时不打扰）"))
                         .font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
                 .padding(.top, 2)
                 .disabled(prefs.alwaysOnTopFullscreen)
                 Toggle(isOn: Binding(get: { prefs.alwaysOnTopFullscreen }, set: { prefs.setAlwaysOnTopFullscreen($0) })) {
-                    Text("始终显示在全屏应用上层（关闭全屏自动隐藏并提高窗口层级）")
+                    Text(L("始终显示在全屏应用上层（关闭全屏自动隐藏并提高窗口层级）"))
                         .font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
-                hint("注意：打开后，演示 PPT、共享屏幕时，别人也会看到桌宠和气泡。", ok: false)
+                hint(L("注意：打开后，演示 PPT、共享屏幕时，别人也会看到桌宠和气泡。"), ok: false)
                     .padding(.leading, 20)
                 Toggle(isOn: Binding(get: { prefs.showInDock }, set: { prefs.setShowInDock($0) })) {
-                    Text("在程序坞中显示图标（平时只在右上角菜单栏显示 🍊）")
+                    Text(L("在程序坞中显示图标（平时只在右上角菜单栏显示 🍊）"))
                         .font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
                 LaunchAtLoginRow()
+                if L10n.pickerShown { LanguageRow() }
             }
 
             Divider().padding(.vertical, -4)
 
-            section("声音") {
+            section(L("声音")) {
                 Toggle(isOn: Binding(get: { prefs.soundEnabled }, set: { prefs.setSoundEnabled($0) })) {
-                    Text("声音（串门、爱心、气泡……会有小小的音效）")
+                    Text(L("声音（串门、爱心、气泡……会有小小的音效）"))
                         .font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
                 HStack(spacing: 8) {
-                    Text("音量").font(.system(size: 12, design: .rounded))
+                    Text(L("音量")).font(.system(size: 12, design: .rounded))
                     Image(systemName: "speaker.fill").font(.system(size: 10)).foregroundStyle(.secondary)
                     Slider(value: Binding(get: { Double(prefs.soundVolume) }, set: { prefs.soundVolume = Float($0) }),
                            in: 0...1) { editing in if !editing { prefs.commitVolume() } }
                         .frame(width: 170)
                     Image(systemName: "speaker.wave.3.fill").font(.system(size: 10)).foregroundStyle(.secondary)
-                    Button("试听") { prefs.commitVolume(); prefs.preview() }
+                    Button(L("试听")) { prefs.commitVolume(); prefs.preview() }
                         .controlSize(.small)
                     Spacer(minLength: 0)
                 }
                 .disabled(!prefs.soundEnabled)
                 Toggle(isOn: Binding(get: { prefs.bgm }, set: { prefs.setBGM($0) })) {
-                    Text("背景音乐（只在启动时放一首，不循环）")
+                    Text(L("背景音乐（只在启动时放一首，不循环）"))
                         .font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
@@ -427,9 +428,9 @@ struct SettingsView: View {
 
             if let openWardrobe {
                 Divider().padding(.vertical, -4)
-                section("造型") {
+                section(L("造型")) {
                     HStack(spacing: 8) {
-                        Text("看看\(petName)所有造型的样子，挑一套穿上、固定，或者设置自动换装。")
+                        Text(L("看看{petName}所有造型的样子，挑一套穿上、固定，或者设置自动换装。", ["petName": petName]))
                             .font(.system(size: 12, design: .rounded))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -440,13 +441,13 @@ struct SettingsView: View {
 
             if let openFeedback {
                 Divider().padding(.vertical, -4)
-                section("意见反馈") {
+                section(L("意见反馈")) {
                     HStack(spacing: 8) {
-                        Text("遇到问题、想要的功能、想夸夸，都可以告诉作者。")
+                        Text(L("遇到问题、想要的功能、想夸夸，都可以告诉作者。"))
                             .font(.system(size: 12, design: .rounded))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        Button("💬 意见反馈…", action: openFeedback).controlSize(.small)
+                        Button(L("💬 意见反馈…"), action: openFeedback).controlSize(.small)
                     }
                 }
             }
@@ -484,9 +485,9 @@ struct SettingsView: View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 12, design: .rounded))
-                .frame(width: 110, alignment: .leading)
+                .frame(width: L10n.language == "zh" ? 110 : 150, alignment: .leading)
             Button { prefs.startRecording(action) } label: {
-                Text(prefs.recording == action ? "请按键…" : prefs.shortcut(action).display)
+                Text(prefs.recording == action ? L("请按键…") : prefs.shortcut(action).display)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(prefs.recording == action ? Self.accent : Color(white: 0.2))
                     .frame(width: 96)
@@ -497,9 +498,9 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("点一下，然后按下新的组合键")
+            .help(L("点一下，然后按下新的组合键"))
             if prefs.shortcut(action) != prefs.defaultShortcut(action) {
-                Button("恢复默认") { prefs.resetToDefault(action) }
+                Button(L("恢复默认")) { prefs.resetToDefault(action) }
                     .controlSize(.small)
             }
             Spacer(minLength: 0)
@@ -508,9 +509,9 @@ struct SettingsView: View {
 
     private var characterHint: String {
         switch draft.mode {
-        case .solo: return "你的桌面上住着\(petName)"
-        case .couple: return "你的桌面上住着\(petName)，\(draft.character.other.displayName)是TA；两个人要选不同的角色"
-        case .friend: return "你的桌面上住着\(petName)；朋友可以和你选同一个，也可以选另一个。朋友动作优先，亲密动作也能用"
+        case .solo: return L("你的桌面上住着{petName}", ["petName": petName])
+        case .couple: return L("你的桌面上住着{petName}，{other}是TA；两个人要选不同的角色", ["petName": petName, "other": draft.character.other.displayName])
+        case .friend: return L("你的桌面上住着{petName}；朋友可以和你选同一个，也可以选另一个。朋友动作优先，亲密动作也能用", ["petName": petName])
         }
     }
 
@@ -885,6 +886,44 @@ private struct GeneralHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+/// 语言 (通用 page, docs/i18n.md): per device, applies after a restart.
+private struct LanguageRow: View {
+    @State private var choice = L10n.store?.string(forKey: L10n.choiceKey) ?? "zh"
+
+    var body: some View {
+        Picker(L("语言"), selection: Binding(get: { choice }, set: { pick($0) })) {
+            Text(L("跟随系统")).tag("system")
+            Text("中文").tag("zh")   // i18n-ignore: a language is named in itself
+            Text("English").tag("en")
+        }
+        .pickerStyle(.menu)
+        .font(.system(size: 12, design: .rounded))
+        .frame(maxWidth: 240, alignment: .leading)
+    }
+
+    private func pick(_ value: String) {
+        guard value != choice else { return }
+        choice = value
+        L10n.store?.set(value, forKey: L10n.choiceKey)
+        let next = L10n.resolve(choice: value, preferred: Locale.preferredLanguages, existing: true).language
+        guard next != L10n.language else { return }
+        let alert = NSAlert()
+        alert.messageText = L("重新打开噜噜桌宠后生效")
+        let bundle = Bundle.main.bundleURL
+        let canRestart = bundle.pathExtension == "app"
+        if canRestart { alert.addButton(withTitle: L("现在重开")) }
+        alert.addButton(withTitle: canRestart ? L("以后再说") : L("好"))
+        guard alert.runModal() == .alertFirstButtonReturn, canRestart else { return }
+        // Reopen once this instance has quit, with the same launch arguments (--profile …).
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "app=\"$1\"; shift; while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; open -n \"$app\" --args \"$@\"",
+                       String(ProcessInfo.processInfo.processIdentifier), bundle.path] + CommandLine.arguments.dropFirst()
+        do { try p.run() } catch { return }
+        NSApp.terminate(nil)
+    }
+}
+
 /// v0.16 开机自动打开 (通用 page): the system's login-item status is the source of truth (`LoginItem`).
 private struct LaunchAtLoginRow: View {
     @State private var state = LoginItem.state
@@ -896,7 +935,7 @@ private struct LaunchAtLoginRow: View {
                 error = LoginItem.set(on)
                 state = LoginItem.state
             })) {
-                Text("开机自动打开").font(.system(size: 12, design: .rounded))
+                Text(L("开机自动打开")).font(.system(size: 12, design: .rounded))
             }
             .toggleStyle(.checkbox)
             .disabled(state == .unavailable)
@@ -905,7 +944,7 @@ private struct LaunchAtLoginRow: View {
                 .foregroundStyle(error != nil || state == .requiresApproval ? Color.red.opacity(0.8) : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if state == .requiresApproval {
-                Button("打开登录项设置", action: LoginItem.openSystemSettings).controlSize(.small)
+                Button(L("打开登录项设置"), action: LoginItem.openSystemSettings).controlSize(.small)
             }
         }
         .padding(.top, 2)
@@ -935,9 +974,9 @@ private struct StoragePage: View {
     static func cloudLine(_ s: FirebaseClient.CloudStorageStats) -> String {
         if s.hosted {
             let max = FirebaseClient.CloudStorageStats.relayMaxMessages.formatted(.number.grouping(.automatic))
-            return "中转上有 \(s.messageCount) 条消息（上限 \(max) 条），估算约 \(fmt(s.estimatedBytes))（上限 10 MB），用了 \(percent(s.usedFraction))。满了就发不出新消息；两边都读过、超过一年的消息中转会自己删掉。"
+            return L("中转上有 {messageCount} 条消息（上限 {max} 条），估算约 {estimatedBytes}（上限 10 MB），用了 {usedFraction}。满了就发不出新消息；两边都读过、超过一年的消息中转会自己删掉。", ["messageCount": s.messageCount, "max": max, "estimatedBytes": fmt(s.estimatedBytes), "usedFraction": percent(s.usedFraction)])
         }
-        return "云端消息 \(s.messageCount) 条，估算约 \(fmt(s.estimatedBytes))（按每条约 \(s.bytesPerMessage) 字节估算，占 1 GB 的 \(percent(s.usedFraction))）"
+        return L("云端消息 {messageCount} 条，估算约 {estimatedBytes}（按每条约 {bytesPerMessage} 字节估算，占 1 GB 的 {usedFraction}）", ["messageCount": s.messageCount, "estimatedBytes": fmt(s.estimatedBytes), "bytesPerMessage": s.bytesPerMessage, "usedFraction": percent(s.usedFraction)])
     }
 
     init(access: SettingsWindow.StorageAccess) {
@@ -950,15 +989,15 @@ private struct StoragePage: View {
             HStack(spacing: 8) {
                 Text("🗄️").font(.system(size: 26))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("存储与缓存").font(.system(size: 17, weight: .bold, design: .rounded))
-                    Text("看看云端大概用了多少，按需清理提醒回执和本机的日志、旧记录")
+                    Text(L("存储与缓存")).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(L("看看云端大概用了多少，按需清理提醒回执和本机的日志、旧记录"))
                         .font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
             }
 
-            section(access.isHosted() ? "☁️ 噜噜中转（每对最多 20,000 条消息 / 10 MB）" : "☁️ 云端（Firebase 免费版 1 GB）") {
+            section(access.isHosted() ? L("☁️ 噜噜中转（每对最多 20,000 条消息 / 10 MB）") : L("☁️ 云端（Firebase 免费版 1 GB）")) {
                 if !access.isPaired() {
-                    hint("当前没有配对（或是一个人模式），不用云端数据库。")
+                    hint(L("当前没有配对（或是一个人模式），不用云端数据库。"))
                 } else {
                     if let s = cloudStats {
                         VStack(alignment: .leading, spacing: 6) {
@@ -971,15 +1010,15 @@ private struct StoragePage: View {
                         .padding(10)
                         .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.04)))
                     } else {
-                        hint("点「看看云端用量」只数一下消息条数（不下载消息内容）。")
+                        hint(L("点「看看云端用量」只数一下消息条数（不下载消息内容）。"))
                     }
 
                     HStack(spacing: 8) {
-                        Button(cloudLoading ? "读取中…" : "看看云端用量") { refreshCloud() }
+                        Button(cloudLoading ? L("读取中…") : L("看看云端用量")) { refreshCloud() }
                             .controlSize(.small)
                             .disabled(cloudLoading || cloudPruning)
                             .onAppear { if SettingsWindow.demoStoragePage, cloudStats == nil { refreshCloud() } }   // snapshots
-                        Button(cloudPruning ? "清理中…" : "清理 \(Self.receiptDays) 天前的提醒回执") { pruneCloud() }
+                        Button(cloudPruning ? L("清理中…") : L("清理 {receiptDays} 天前的提醒回执", ["receiptDays": Self.receiptDays])) { pruneCloud() }
                             .controlSize(.small)
                             .disabled(cloudLoading || cloudPruning)
                     }
@@ -989,33 +1028,34 @@ private struct StoragePage: View {
                     if let cloudError {
                         Text("⚠︎ \(cloudError)").font(.system(size: 11, design: .rounded)).foregroundStyle(.red)
                     }
-                    hint("只删云端的提醒回执（「TA 喝啦」「TA 说等会儿」这类），而且要超过 \(Self.receiptDays) 天、两边都已经读过。文字、表情、爱心、串门、提醒本身都不删；两台电脑上的本地记录不变。")
+                    hint(L("只删云端的提醒回执（「TA 喝啦」「TA 说等会儿」这类），而且要超过 {receiptDays} 天、两边都已经读过。文字、表情、爱心、串门、提醒本身都不删；两台电脑上的本地记录不变。", ["receiptDays": Self.receiptDays]))
                 }
             }
 
             Divider().padding(.vertical, -4)
 
-            section("💻 这台电脑") {
+            section(L("💻 这台电脑")) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("运行日志").font(.system(size: 12, weight: .semibold, design: .rounded))
-                            Text("\(localStats.logFileCount) 个文件，共 \(Self.fmt(localStats.logBytes))")
+                            Text(L("运行日志")).font(.system(size: 12, weight: .semibold, design: .rounded))
+                            Text(L("{logFileCount} 个文件，共 {logBytes}", ["logFileCount": localStats.logFileCount, "logBytes": Self.fmt(localStats.logBytes)]))
                                 .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("清理日志") { clearLogs() }
+                        Button(L("清理日志")) { clearLogs() }
                             .controlSize(.small)
                     }
 
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("本地聊天记录（history.jsonl）").font(.system(size: 12, weight: .semibold, design: .rounded))
-                            Text("\(localStats.historyCount) 条消息，共 \(Self.fmt(localStats.historyBytes))")
+                            Text(L("本地聊天记录（history.jsonl）")).font(.system(size: 12, weight: .semibold, design: .rounded))
+                            // grouped ("12,345"); a plain 1 picks the English singular
+                            Text(L("{historyCount} 条消息，共 {historyBytes}", ["historyCount": localStats.historyCount == 1 ? 1 : localStats.historyCount.formatted() as Any, "historyBytes": Self.fmt(localStats.historyBytes)]))
                                 .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("清理 \(Self.localDays) 天前记录") { pruneLocal() }
+                        Button(L("清理 {localDays} 天前记录", ["localDays": Self.localDays])) { pruneLocal() }
                             .controlSize(.small)
                     }
                 }
@@ -1035,26 +1075,26 @@ private struct StoragePage: View {
         alert.messageText = title
         alert.informativeText = body
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("取消"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func clearLogs() {
-        guard Self.confirm("清理运行日志？",
-                           "会清空这台电脑上噜噜桌宠的运行日志（\(Self.fmt(localStats.logBytes))）。日志只用来排查问题，清掉后从现在开始重新记。聊天记录和设置不受影响。",
-                           action: "清理日志") else { return }
+        guard Self.confirm(L("清理运行日志？"),
+                           L("会清空这台电脑上噜噜桌宠的运行日志（{logBytes}）。日志只用来排查问题，清掉后从现在开始重新记。聊天记录和设置不受影响。", ["logBytes": Self.fmt(localStats.logBytes)]),
+                           action: L("清理日志")) else { return }
         let freed = access.clearLogs()
         localStats = access.localStats()
-        localNote = freed > 0 ? "已清理日志，释放 \(Self.fmt(freed))" : "日志已经是空的"
+        localNote = freed > 0 ? L("已清理日志，释放 {freed}", ["freed": Self.fmt(freed)]) : L("日志已经是空的")
     }
 
     private func pruneLocal() {
-        guard Self.confirm("删除 \(Self.localDays) 天前的本地聊天记录？",
-                           "会从这台电脑的「记录」里永久删除 \(Self.localDays) 天前的所有消息（文字、表情、提醒…），删了找不回来，以后也不会再从云端补回来。TA 电脑上的记录和云端的消息不受影响。",
-                           action: "删除") else { return }
+        guard Self.confirm(L("删除 {localDays} 天前的本地聊天记录？", ["localDays": Self.localDays]),
+                           L("会从这台电脑的「记录」里永久删除 {localDays} 天前的所有消息（文字、表情、提醒…），删了找不回来，以后也不会再从云端补回来。TA 电脑上的记录和云端的消息不受影响。", ["localDays": Self.localDays]),
+                           action: L("删除")) else { return }
         let removed = access.pruneLocalHistory(Self.localDays)
         localStats = access.localStats()
-        localNote = removed > 0 ? "已从这台电脑删除 \(removed) 条 \(Self.localDays) 天前的记录" : "没有 \(Self.localDays) 天前的本地记录"
+        localNote = removed > 0 ? L("已从这台电脑删除 {removed} 条 {localDays} 天前的记录", ["removed": removed, "localDays": Self.localDays]) : L("没有 {localDays} 天前的本地记录", ["localDays": Self.localDays])
     }
 
     private func refreshCloud() {
@@ -1070,7 +1110,7 @@ private struct StoragePage: View {
                 }
             } catch {
                 await MainActor.run {
-                    cloudError = "读取失败：\(error.localizedDescription)"
+                    cloudError = L("读取失败：{localizedDescription}", ["localizedDescription": error.localizedDescription])
                     cloudLoading = false
                 }
             }
@@ -1078,9 +1118,9 @@ private struct StoragePage: View {
     }
 
     private func pruneCloud() {
-        guard Self.confirm("清理云端的提醒回执？",
-                           "只删除云端「消息」里 \(Self.receiptDays) 天前、两边都已读的提醒回执（「TA 喝啦」「TA 说等会儿」「终于做到了」），别的消息一条都不删。\n两台电脑上的本地记录不变；网页版和以后新装的电脑从云端拉记录时，看不到这些回执。删了不能恢复。",
-                           action: "清理回执") else { return }
+        guard Self.confirm(L("清理云端的提醒回执？"),
+                           L("只删除云端「消息」里 {receiptDays} 天前、两边都已读的提醒回执（「TA 喝啦」「TA 说等会儿」「终于做到了」），别的消息一条都不删。\n两台电脑上的本地记录不变；网页版和以后新装的电脑从云端拉记录时，看不到这些回执。删了不能恢复。", ["receiptDays": Self.receiptDays]),
+                           action: L("清理回执")) else { return }
         cloudPruning = true
         cloudError = nil
         cloudNote = nil
@@ -1090,14 +1130,14 @@ private struct StoragePage: View {
                 let updated = try? await access.fetchCloudStats()
                 await MainActor.run {
                     if let updated { cloudStats = updated }
-                    cloudNote = res.cursorMissing ? "有一边还没有已读记录（可能 TA 的版本较旧），这次没有删除任何东西"
-                        : res.deleted > 0 ? "已删除 \(res.deleted) 条云端提醒回执"
-                        : "没有符合条件的提醒回执（\(Self.receiptDays) 天前且两边都已读）"
+                    cloudNote = res.cursorMissing ? L("有一边还没有已读记录（可能 TA 的版本较旧），这次没有删除任何东西")
+                        : res.deleted > 0 ? L("已删除 {deleted} 条云端提醒回执", ["deleted": res.deleted])
+                        : L("没有符合条件的提醒回执（{receiptDays} 天前且两边都已读）", ["receiptDays": Self.receiptDays])
                     cloudPruning = false
                 }
             } catch {
                 await MainActor.run {
-                    cloudError = "清理失败：\(error.localizedDescription)"
+                    cloudError = L("清理失败：{localizedDescription}", ["localizedDescription": error.localizedDescription])
                     cloudPruning = false
                 }
             }
@@ -1109,7 +1149,7 @@ private struct StoragePage: View {
     }
 
     private static func percent(_ f: Double) -> String {
-        f < 0.001 ? "不到 0.1%" : String(format: "%.1f%%", f * 100)
+        f < 0.001 ? L("不到 0.1%") : String(format: "%.1f%%", f * 100)
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

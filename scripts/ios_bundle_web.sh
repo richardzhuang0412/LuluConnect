@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$DEST"
 # tests and docs stay out; sw.js too (the app serves its files itself, WKWebView has no service worker here)
 rsync -a --delete --exclude 'tests/' --exclude 'README.md' --exclude '.DS_Store' --exclude 'sw.js' --exclude 'ios/' "$ROOT/web/" "$DEST/"
+bash -c '. "$1" && web_english_gate "$2"' _ "$ROOT/scripts/lib/web_build.sh" "$DEST"   # no English page before its release
 mkdir -p "$DEST/ios"
 rsync -a --delete "$ROOT/ios/renderer/" "$DEST/ios/"
 echo "bundled web/ ($(du -sh "$DEST" | cut -f1)) → $DEST"

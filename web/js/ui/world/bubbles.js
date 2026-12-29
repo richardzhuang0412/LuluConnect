@@ -11,6 +11,7 @@
 
 import { h } from "./dom.js";
 import { VISITS } from "./rules.js";
+import { t } from "../../core/i18n.js";
 
 export function wantsAck(item) {
   return item.autoHide == null && !(item.buttons?.length) && !item.card;
@@ -91,7 +92,7 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
       // Another message arrived while I type: only the header and 「还有 N 条」 change (the box keeps the keys).
       const head = b.querySelector(".lw-b-head");
       if (head) head.textContent = item.header || "";
-      replyRow.more.textContent = q.waiting.length ? `（还有 ${q.waiting.length} 条）` : "";
+      replyRow.more.textContent = q.waiting.length ? t("（还有 {n} 条）", { n: q.waiting.length }) : "";
       b.onclick = null;
       layout();
       return;
@@ -113,10 +114,10 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
     } else if (item.text != null) kids.push(h(doc, "div.lw-b-text", item.text));
     const row = [];
     const pending = q.waiting.length;
-    if (pending) row.push(h(doc, "span.lw-b-more", `（还有 ${pending} 条）`));
+    if (pending) row.push(h(doc, "span.lw-b-more", t("（还有 {n} 条）", { n: pending })));
     const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
     if (item.card) {
-      row.push(h(doc, "button.lw-pill-btn.primary", { type: "button", onclick: stop(() => pressCard()) }, item.card.button || "看看"));
+      row.push(h(doc, "button.lw-pill-btn.primary", { type: "button", onclick: stop(() => pressCard()) }, item.card.button || t("看看")));
     } else if (item.buttons?.length) {
       item.buttons.slice(0, 2).forEach((bt, i) =>
         row.push(h(doc, "button.lw-pill-btn" + (bt.primary || i === 0 ? ".primary" : ""), { type: "button", onclick: stop(() => pressButton(i)) }, bt.title)));
@@ -124,8 +125,8 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
       row.length = 0;
       kids.push(replyBox(doc, item, pending));
     } else if (wantsAck(item)) {
-      if (item.reply) row.push(h(doc, "button.lw-pill-btn.small.secondary", { type: "button", onclick: stop(() => startReply(item)) }, "回复"));
-      row.push(h(doc, "button.lw-pill-btn.small", { type: "button", onclick: stop(() => dismiss()) }, VISITS.ackTitle));
+      if (item.reply) row.push(h(doc, "button.lw-pill-btn.small.secondary", { type: "button", onclick: stop(() => startReply(item)) }, t("回复")));
+      row.push(h(doc, "button.lw-pill-btn.small", { type: "button", onclick: stop(() => dismiss()) }, t(VISITS.ackTitle)));
     }
     if (row.length) kids.push(h(doc, "div.lw-b-row", row));
     b.replaceChildren(...kids);
@@ -144,7 +145,7 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
 
   // ---- 「回复」 -----------------------------------------------------------------------------------------------------
   function replyBox(doc, item, pending) {
-    const input = h(doc, "input.lw-b-input", { type: "text", placeholder: "回复 TA…（回车发送，Esc 取消）", "aria-label": "回复 TA",
+    const input = h(doc, "input.lw-b-input", { type: "text", placeholder: t("回复 TA…（回车发送，Esc 取消）"), "aria-label": t("回复 TA"),
       maxlength: "500", enterkeyhint: "send", autocomplete: "off" });
     input.value = item.draft || "";
     input.addEventListener("input", () => { item.draft = input.value; });
@@ -155,10 +156,10 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
       if (e.key === "Escape") { e.preventDefault(); cancelReply(item); }
     });
     const btn = (cls, label, fn) => h(doc, "button.lw-pill-btn.small" + cls, { type: "button", onclick: (e) => { e.stopPropagation(); fn(); } }, label);
-    const more = h(doc, "span.lw-b-more", pending ? `（还有 ${pending} 条）` : "");
+    const more = h(doc, "span.lw-b-more", pending ? t("（还有 {n} 条）", { n: pending }) : "");
     replyRow = { item, input, more };
     const box = h(doc, "div.lw-b-reply", input,
-      h(doc, "div.lw-b-row", more, btn(".secondary", "表情", () => pickReplySticker(item)), btn("", "发送", () => submitReply(item, null))));
+      h(doc, "div.lw-b-row", more, btn(".secondary", t("表情@@button"), () => pickReplySticker(item)), btn("", t("发送"), () => submitReply(item, null))));
     box.addEventListener("click", (e) => e.stopPropagation());
     return box;
   }
@@ -287,7 +288,7 @@ export function createBubbles(world, { anchorFor, onShow, onDismiss }) {
     pressCard,
     /** Visitor's time is up: text / sticker bubbles stay on my pet as 「TA 留下的话」 (unread). → how many wait. */
     leaveAllForHost() {
-      q.leaveAll((it) => { if (wantsAck(it)) { it.header = VISITS.pinnedHeader; it.atHome = true; } });
+      q.leaveAll((it) => { if (wantsAck(it)) { it.header = t(VISITS.pinnedHeader); it.atHome = true; } });
       render();
       return q.count;
     },

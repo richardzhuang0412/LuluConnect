@@ -4,6 +4,7 @@
 // Snapshot: {condition, temperature, high: number|null, low: number|null, windSpeed: number|null, isDay, fetchedAt}
 
 import { round2 } from "./presence.js";
+import { t, tk } from "./i18n.js";
 
 export { round2 };
 
@@ -12,7 +13,7 @@ export const OVERCAST_CLOUD_COVER = 85;
 export const REFRESH_INTERVAL_S = 1800;
 export const STALE_AFTER_S = 3 * 3600;
 export const AGE_SHOWN_FROM_S = 45 * 60;
-export const UNAVAILABLE_TEXT = "暂时拿不到天气";
+export const UNAVAILABLE_TEXT = tk("暂时拿不到天气");
 export const MAX_CACHED_PLACES = 4;
 
 /** WMO weather code (+ optional cloud cover %) → condition. Unknown codes read as cloudy. */
@@ -44,9 +45,9 @@ export function emoji(condition, isDay) {
   }
 }
 
-const LABELS = { clear: "晴", partlyCloudy: "多云", cloudy: "阴", fog: "雾", drizzle: "毛毛雨", rain: "雨", snow: "雪", thunder: "雷雨" };
+const LABELS = { clear: tk("晴"), partlyCloudy: tk("多云"), cloudy: tk("阴"), fog: tk("雾"), drizzle: tk("毛毛雨"), rain: tk("雨"), snow: tk("雪"), thunder: tk("雷雨") };
 export function label(condition) {
-  return LABELS[condition] ?? "阴";
+  return t(LABELS[condition] ?? LABELS.cloudy);
 }
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -100,7 +101,7 @@ export function isDue(last, now) {
 export function ageLabel(fetchedAt, now) {
   const age = now - fetchedAt;
   if (age < AGE_SHOWN_FROM_S) return null;
-  return age < 3600 ? `${Math.floor(age / 60)} 分钟前` : `${Math.floor(age / 3600)} 小时前`;
+  return age < 3600 ? t("{n} 分钟前", { n: Math.floor(age / 60) }) : t("{n} 小时前", { n: Math.floor(age / 3600) });
 }
 
 /** More than 3 hours old: shown greyed / as 暂时拿不到天气. */

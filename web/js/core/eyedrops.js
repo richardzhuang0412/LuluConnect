@@ -8,6 +8,7 @@
 //   nag      = {slot: "2026-10-12/1400", shown: 1…3, next: ms}          (one at a time, this device only)
 // Times are Unix ms; `tz` is an IANA name (Swift: `TimeZone`).
 
+import * as i18n from "./i18n.js";
 import { clipUTF16 } from "./wire.js";
 import { addDays, dayString, localToMs, parseDay } from "./tz.js";
 
@@ -18,13 +19,13 @@ export const SLOT_LIMITS = Object.freeze({
 export const INACTIVE_POLL_MS = 60_000;
 /** Longest sleep `plan` asks for. */
 export const MAX_WAKE_MS = 86_400_000;
-export const HEADER = "👁️💧 眼药水";
-export const BUTTON_DONE = "滴了 ✓";
-export const BUTTON_LATER = "等会儿";
+export const HEADER = i18n.tk("👁️💧 眼药水");
+export const BUTTON_DONE = i18n.tk("滴了 ✓");
+export const BUTTON_LATER = i18n.tk("等会儿");
 /** A slot shown this long (ms) after its time or later says so: 「11 点那次还没滴哦（晚了 1 小时 17 分）」. */
 export const LATE_MS = 600_000;
 export const ERRORS = Object.freeze({
-  format: "时间格式不对", empty: "至少要设一个时间", tooMany: "一天最多 8 次", gap: "相邻两次至少隔 30 分钟",
+  format: i18n.tk("时间格式不对"), empty: i18n.tk("至少要设一个时间"), tooMany: i18n.tk("一天最多 8 次"), gap: i18n.tk("相邻两次至少隔 30 分钟"),
 });
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -57,11 +58,11 @@ export function validateTimes(times) {
   const mins = list.map(parseTime);
   const sorted = mins.filter((m) => m != null).sort((a, b) => a - b).map(formatTime);
   const fail = (error) => ({ ok: false, times: sorted, error });
-  if (!Array.isArray(times) || mins.some((m) => m == null)) return fail(ERRORS.format);
-  if (sorted.length === 0) return fail(ERRORS.empty);
-  if (sorted.length > SLOT_LIMITS.maxSlots) return fail(ERRORS.tooMany);
+  if (!Array.isArray(times) || mins.some((m) => m == null)) return fail(i18n.t(ERRORS.format));
+  if (sorted.length === 0) return fail(i18n.t(ERRORS.empty));
+  if (sorted.length > SLOT_LIMITS.maxSlots) return fail(i18n.t(ERRORS.tooMany));
   const m = sorted.map(parseTime);
-  for (let i = 1; i < m.length; i++) if (m[i] - m[i - 1] < SLOT_LIMITS.minGapMin) return fail(ERRORS.gap);
+  for (let i = 1; i < m.length; i++) if (m[i] - m[i - 1] < SLOT_LIMITS.minGapMin) return fail(i18n.t(ERRORS.gap));
   return { ok: true, times: sorted, error: null };
 }
 
@@ -271,7 +272,7 @@ export function progress(settings, today, now, tz, nag = null) {
 /** Title / PiP badge: 「👁️ 2/4」, or 「👁️ 该滴了」 while a slot is showing. Empty when there are no slots. */
 export function badge(p) {
   if (!p || p.total === 0) return "";
-  return p.slots.some((s) => s.state === "showing") ? "👁️ 该滴了" : `👁️ ${p.done}/${p.total}`;
+  return p.slots.some((s) => s.state === "showing") ? i18n.t("👁️ 该滴了") : `👁️ ${p.done}/${p.total}`;
 }
 
 /**
@@ -282,15 +283,17 @@ export function badge(p) {
 export function bubbleCopy(slot, index, _total, lateMs = 0) {
   const time = parseSlotId(slot)?.time ?? (parseTime(slot) != null ? slot : "");
   const m = parseTime(time);
-  const line = m != null && isNum(lateMs) && lateMs >= LATE_MS
-    ? `${m % 60 === 0 ? `${Math.floor(m / 60)} 点` : `${time} `}那次还没滴哦（晚了 ${lateText(lateMs)}）`
-    : `该滴眼药水啦（${time} · 今天第 ${index} 次）`;
-  return { header: HEADER, line, done: BUTTON_DONE, later: BUTTON_LATER };
+  let line;
+  if (m != null && isNum(lateMs) && lateMs >= LATE_MS) {
+    const late = lateText(lateMs);
+    line = m % 60 === 0 ? i18n.t("{hour} 点那次还没滴哦（晚了 {late}）", { hour: Math.floor(m / 60), late }) : i18n.t("{time} 那次还没滴哦（晚了 {late}）", { time, late });
+  } else line = i18n.t("该滴眼药水啦（{time} · 今天第 {n} 次）", { time, n: index });
+  return { header: i18n.t(HEADER), line, done: i18n.t(BUTTON_DONE), later: i18n.t(BUTTON_LATER) };
 }
 
 /** 「25 分钟」 / 「1 小时」 / 「1 小时 17 分」 (whole minutes, rounded down). */
 function lateText(ms) {
   const min = Math.floor(ms / 60_000), h = Math.floor(min / 60), r = min % 60;
-  if (h === 0) return `${min} 分钟`;
-  return r === 0 ? `${h} 小时` : `${h} 小时 ${r} 分`;
+  if (h === 0) return i18n.t("{n} 分钟", { n: min });
+  return r === 0 ? i18n.t("{n} 小时", { n: h }) : i18n.t("{h} 小时 {m} 分", { h, m: r });
 }

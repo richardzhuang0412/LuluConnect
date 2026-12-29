@@ -1,6 +1,7 @@
 // v0.26 relay busy: why the server can't be reached (core/link.js = the Mac's RelayLink), its wording, the gate's count
 // of network errors in a row, the status line / badge / lounge note, the 「没发出去」 helper (once per page).
 import { test } from "node:test";
+import "./zh.mjs";
 import assert from "node:assert/strict";
 import {
   classifyLink, linkLine, linkBadge, loungeLinkNote, unsentHelp, OnceGate, LINK_TEXT, UNSENT_TEXT, BUSY_AFTER_FAILURES,

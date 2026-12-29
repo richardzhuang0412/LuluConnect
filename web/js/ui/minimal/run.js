@@ -6,6 +6,7 @@
 
 import { settleBacklog } from "./backlog.js";
 import { v2, build, msgKey, allowsIntimate, prefersFriendActions, decodeReply, isReplyable, dndActive, focusActive, createScheduler, createToolsSync, loadNet, isWebDevice, effectiveMode, needsPicker, pickerTitle, recipientRows, switcherRows, viewedAfter, initialViewed, DEV } from "../deps.js";
+import { timeLabel } from "../../core/history.js";
 import { h, $, setChildren, toast, nameOf } from "../dom.js";
 import { store, deviceId } from "../store.js";
 import { stickerById, outfitOf } from "../assets.js";
@@ -44,6 +45,7 @@ import { createMiniLounge } from "./lounge-row.js";
 import { createUpgradeNudge, PING_BUTTON } from "../upgrade-nudge.js";
 import { createCutoff } from "../cutoff-banner.js";
 import { relayURL as hostedRelayURL } from "../deps.js";
+import * as i18n from "../../core/i18n.js";
 
 const WIDE = "(min-width: 720px)";
 
@@ -168,13 +170,13 @@ export async function runMinimal(config, { version, pairs }) {
   const nameEl = h("span.mi-name-ta");
   const statusEl = h("span.mi-status");
   const connEl = h("span.mi-conn", { role: "status" });
-  const dndBtn = h("button.mi-icon-btn", { type: "button", "aria-label": "勿扰", title: "勿扰", "aria-pressed": "false", "aria-expanded": "false", onclick: () => toggleDndRow() }, icon("moon"));
-  const menuBtn = h("button.mi-icon-btn", { type: "button", "aria-label": "菜单", title: "菜单", "aria-haspopup": "menu", onclick: () => moreMenu() }, icon("more"));
+  const dndBtn = h("button.mi-icon-btn", { type: "button", "aria-label": i18n.t("勿扰"), title: i18n.t("勿扰"), "aria-pressed": "false", "aria-expanded": "false", onclick: () => toggleDndRow() }, icon("moon"));
+  const menuBtn = h("button.mi-icon-btn", { type: "button", "aria-label": i18n.t("菜单"), title: i18n.t("菜单"), "aria-haspopup": "menu", onclick: () => moreMenu() }, icon("more"));
   const update = $("#update");
   const head = h("header.mi-head",
     h("div.mi-who", { role: "status", "aria-live": "polite" }, dot, nameEl, statusEl),
     connEl, update, dndBtn, menuBtn);
-  const dndRow = h("div.mi-dndrow", { hidden: true, role: "group", "aria-label": "勿扰" });
+  const dndRow = h("div.mi-dndrow", { hidden: true, role: "group", "aria-label": i18n.t("勿扰") });
   const banner = h("div.mi-banner", { hidden: true, role: "status" });
 
   const unsentSlot = createHelperSlot();   // v0.26 「没发出去 · 重发」 + the helper once (ui/unsent.js)
@@ -229,12 +231,12 @@ export async function runMinimal(config, { version, pairs }) {
   }
   const compose = createMiniCompose({ send: sendExplicit, act });
   const fullTools = createToolsTab({ pomodoro, reminders, eyedrops, onSettingsChange: () => refresh() });
-  const openToolsMore = () => { openSheet({ icon: "🧰", title: "小工具设置", body: fullTools.el }); fullTools.show(); };
+  const openToolsMore = () => { openSheet({ icon: "🧰", title: i18n.t("小工具设置"), body: fullTools.el }); fullTools.show(); };
   const tools = createMiniTools({ pomodoro, reminders, eyedrops, onSettingsChange: () => refresh(), openMore: openToolsMore });
   const stripBits = h("span.mi-strip-bits");
   const stripBtn = h("button.mi-strip", { type: "button", "aria-expanded": "false", onclick: () => toggleTools() },
-    h("span.mi-strip-label", "小工具"), stripBits, icon("chevron", 16));
-  const toolsAside = h("aside.mi-tools", { "aria-label": "小工具" }, stripBtn, tools.el);
+    h("span.mi-strip-label", i18n.t("小工具")), stripBits, icon("chevron", 16));
+  const toolsAside = h("aside.mi-tools", { "aria-label": i18n.t("小工具") }, stripBtn, tools.el);
   // 群 / 客厅: one plain row 「🏠 客厅 · N 人在」 (js/ui/minimal/lounge-row.js), the room itself only when clicked
   const lounge = createMiniLounge({
     deviceId: deviceId(),
@@ -265,7 +267,7 @@ export async function runMinimal(config, { version, pairs }) {
     config, me, minimal: true, groupSection: (rerender) => lounge.settingsSection(rerender),
     modeSection: () => modeSection({ minimal: true, onChange: () => { applyPrefs(); settings.render(); } }),
     seatInfo: () => ({ character: myCharacter(), mode: modeOf(primary()), place: state.mine?.place }),
-    editConnection: () => openSheet({ icon: "🔗", title: "连接", body: createSetup({ current: config, onSave: () => location.reload(), onClear: clearHere }).el }),
+    editConnection: () => openSheet({ icon: "🔗", title: i18n.t("连接"), body: createSetup({ current: config, onSave: () => location.reload(), onClear: clearHere }).el }),
     leaveRelay,
     // 2+ pairs: the primary goes through the runtime instead (relay delete first, then the next pair is promoted)
     deleteRelay: () => deleteOurRelayData({ rt, config, deleteRelayData, leaveRelay, ...historyHooks }),
@@ -280,7 +282,7 @@ export async function runMinimal(config, { version, pairs }) {
     onPrefs: () => {}, downloadAll: async () => {}, intimate, friendFirst,
     backdrop: null, layout: () => "panel", canChooseLayout: () => false, setLayout: () => {},
   });
-  const openSettings = () => { openSheet({ icon: "⚙️", title: "设置", body: settings.el }); settings.show(); };
+  const openSettings = () => { openSheet({ icon: "⚙️", title: i18n.t("设置"), body: settings.el }); settings.show(); };
 
   let todoCount = 0;
   const todoCtx = { macApp: () => (typeof state.mine?.app === "string" && !String(state.mine?.device ?? "").startsWith("web-") ? state.mine.app : null),
@@ -314,10 +316,10 @@ export async function runMinimal(config, { version, pairs }) {
     dndRow.hidden = !dndOpen;
     if (!dndOpen) return;
     setChildren(dndRow,
-      h("span.mi-dnd-label", on ? dnd.statusLine() : "勿扰多久？"),
+      h("span.mi-dnd-label", on ? dnd.statusLine() : i18n.t("勿扰多久？")),
       h("span.mi-dnd-chips",
         dnd.durations.map((d) => h("button.mi-chip.small", { type: "button", onclick: () => { dnd.turnOn(d.id); toggleDndRow(false); } }, d.title)),
-        on ? h("button.mi-chip.small.strong", { type: "button", onclick: () => { dnd.turnOff(); toggleDndRow(false); } }, "关掉勿扰") : null));
+        on ? h("button.mi-chip.small.strong", { type: "button", onclick: () => { dnd.turnOff(); toggleDndRow(false); } }, i18n.t("关掉勿扰")) : null));
   }
 
   // ---- sending (like the full page with the pet off screen: trip "local") ----
@@ -335,17 +337,17 @@ export async function runMinimal(config, { version, pairs }) {
       record(pair, [sent], { toBottom: true });
     } catch (e) {
       console.error(e);
-      compose.showNote("没发出去，等会儿再试试");
+      compose.showNote(i18n.t("没发出去，等会儿再试试"));
       return;
     }
     const V = v2.visits;
     const pd = partnerDnd(pair.st), pf = !pd && partnerFocus(pair.st);
-    if (!everSeen(pair.st)) compose.showNote(V.sendsWhenOffline(msg.kind) ? V.NOT_PAIRED_QUEUED_LINE : V.NOT_PAIRED_LINE);
+    if (!everSeen(pair.st)) compose.showNote(i18n.t(V.sendsWhenOffline(msg.kind) ? V.NOT_PAIRED_QUEUED_LINE : V.NOT_PAIRED_LINE));
     else if (pd) compose.showNote(v2.dnd.bounceLine(pd));
-    else if (pf) compose.showNote(V.FOCUS_BOUNCE_LINE);
-    else if (!pair.st.online) compose.showNote(V.OFFLINE_QUEUED_LINE);
-    else if (partial.kind === "poke") compose.showNote("❤️ 送出去啦", 2000);
-    else if (partial.kind === "remind") compose.showNote(partial.remind === "water" ? "叫 TA 喝水了 ✓" : "叫 TA 动动了 ✓", 2000);
+    else if (pf) compose.showNote(i18n.t(V.FOCUS_BOUNCE_LINE));
+    else if (!pair.st.online) compose.showNote(i18n.t(V.OFFLINE_QUEUED_LINE));
+    else if (partial.kind === "poke") compose.showNote(i18n.t("❤️ 送出去啦"), 2000);
+    else if (partial.kind === "remind") compose.showNote(partial.remind === "water" ? i18n.t("叫 TA 喝水了 ✓") : i18n.t("叫 TA 动动了 ✓"), 2000);
   }
 
   // ---- 叫 TA 升级 (ui/upgrade-nudge.js): per pair, once per TA version, as a card ----
@@ -358,9 +360,9 @@ export async function runMinimal(config, { version, pairs }) {
   });
   const upgrade = createUpgradeNudge({
     mine: () => version(),
-    show: ({ pair, line, button = PING_BUTTON, onShown }) => {
+    show: ({ pair, line, button = i18n.t(PING_BUTTON), onShown }) => {
       const done = notices.add({ tag: "upgrade-" + pair.id, tone: "ta", title: nameFor(pair), line,
-        buttons: [{ title: button, primary: true }, { title: "知道啦" }] });
+        buttons: [{ title: button, primary: true }, { title: i18n.t("知道啦") }] });
       onShown();   // a card is on screen as soon as it is added
       return done;
     },
@@ -430,7 +432,7 @@ export async function runMinimal(config, { version, pairs }) {
       record(pair, [pair.channel.send(build.reply(kind, answer, pair.config.seat, key, late))]);
     } catch (e) {
       console.error(e);
-      toast("没发出去，等会儿再试试");
+      toast(i18n.t("没发出去，等会儿再试试"));
       return;
     }
     pair.st.pendingReminds.delete(key);
@@ -481,9 +483,9 @@ export async function runMinimal(config, { version, pairs }) {
     if (notices.has(key)) return true;
     if (answeredOf(pair).has(key) || !isReplyable(msg, Date.now())) return false;
     const who = nameFor(pair);
-    const at = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(msg.ts || Date.now()));
-    notices.add({ tag: key, tone: "ta", title: `${who}叫你${msg.remind === "stand" ? "起来动动 🧍" : "喝水啦 💧"}`, line: `${at} · 回 TA 一声`,
-      buttons: [{ title: "马上", primary: true }, { title: "等会儿" }] })
+    const at = timeLabel(msg.ts || Date.now());
+    notices.add({ tag: key, tone: "ta", title: msg.remind === "stand" ? i18n.t("{name}叫你起来动动 🧍", { name: who }) : i18n.t("{name}叫你喝水啦 💧", { name: who }), line: i18n.t("{time} · 回 TA 一声", { time: at }),
+      buttons: [{ title: i18n.t("马上"), primary: true }, { title: i18n.t("等会儿") }] })
       .then((i) => { if (i === 0) reply(msg, "now"); else if (i === 1) reply(msg, "later"); });
     return true;
   }
@@ -493,7 +495,8 @@ export async function runMinimal(config, { version, pairs }) {
   function showOwnReminder(kind, { partnerAck } = {}) {
     const copy = reminders.copy(kind);
     const from = partnerAck ? pairOfRemind(partnerAck) : null;   // null: that pair was removed → my own plain reminder
-    const line = from ? `${nameFor(from)}刚才叫你${kind === "water" ? "喝水" : "起来动动"}，现在去吧～` : copy.title;
+    const name = from ? nameFor(from) : "";
+    const line = !from ? copy.title : kind === "water" ? i18n.t("{name}刚才叫你喝水，现在去吧～", { name }) : i18n.t("{name}刚才叫你起来动动，现在去吧～", { name });
     const done = () => {
       const ack = reminders.done(kind);
       notify.closeFor("own-" + kind);
@@ -505,22 +508,22 @@ export async function runMinimal(config, { version, pairs }) {
     const later = () => { reminders.snooze(kind); notify.closeFor("own-" + kind); notices.close("own-" + kind); refresh(); };
     ownHandlers[kind] = { done, later };
     chime();
-    notices.add({ tag: "own-" + kind, title: kind === "water" ? "💧 喝水" : "🧍 站立", line, buttons: [{ title: copy.comply, primary: true }, { title: copy.snooze }] })
+    notices.add({ tag: "own-" + kind, title: kind === "water" ? i18n.t("💧 喝水") : i18n.t("🧍 站立"), line, buttons: [{ title: copy.comply, primary: true }, { title: copy.snooze }] })
       .then((i) => { if (i === 0) done(); else if (i === 1) later(); });
-    notify.notify("own-remind", { title: line, body: `「${copy.snooze}」10 分钟后再提醒`, remind: kind, comply: copy.comply, icon: nIcon() });
+    notify.notify("own-remind", { title: line, body: i18n.t("「{button}」10 分钟后再提醒", { button: copy.snooze }), remind: kind, comply: copy.comply, icon: nIcon() });
     refresh();
   }
 
   function pomodoroEvent(e) {
     chime();
     if (e.type === "focusDone") {
-      const text = e.breakMinutes >= 1 ? `专注完成！休息 ${e.breakMinutes} 分钟吧` : "专注完成！休息一下吧";
-      notices.add({ tag: "pomodoro", title: "🍅 番茄钟", line: text, closable: true });
-      notify.notify("pomodoro", { title: "🍅 番茄钟", body: text, icon: nIcon() });
+      const text = e.breakMinutes >= 1 ? i18n.t("专注完成！休息 {n} 分钟吧", { n: e.breakMinutes }) : i18n.t("专注完成！休息一下吧");
+      notices.add({ tag: "pomodoro", title: i18n.t("🍅 番茄钟"), line: text, closable: true });
+      notify.notify("pomodoro", { title: i18n.t("🍅 番茄钟"), body: text, icon: nIcon() });
     } else {
-      notices.add({ tag: "pomodoro", title: "🍅 番茄钟", line: "休息好啦，开始下一个番茄？", buttons: [{ title: "开始", primary: true }, { title: "先不了" }] })
+      notices.add({ tag: "pomodoro", title: i18n.t("🍅 番茄钟"), line: i18n.t("休息好啦，开始下一个番茄？"), buttons: [{ title: i18n.t("开始"), primary: true }, { title: i18n.t("先不了") }] })
         .then((i) => { if (i === 0) pomodoro.start(); });
-      notify.notify("pomodoro", { title: "🍅 番茄钟", body: "休息好啦，开始下一个番茄？", icon: nIcon() });
+      notify.notify("pomodoro", { title: i18n.t("🍅 番茄钟"), body: i18n.t("休息好啦，开始下一个番茄？"), icon: nIcon() });
     }
     refresh();
   }
@@ -540,7 +543,7 @@ export async function runMinimal(config, { version, pairs }) {
 
   // ---- header / title / strip ----
   function renderPartner() {
-    const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: "看看 TA 在不在…" };
+    const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: i18n.t("看看 TA 在不在…") };
     dot.dataset.tone = b.dot === "🟢" ? "ok" : b.dot === "⚪️" || b.dot === "⏳" ? "off" : "busy";
     nameEl.textContent = taName();
     statusEl.textContent = b.text;
@@ -561,14 +564,14 @@ export async function runMinimal(config, { version, pairs }) {
     const perm = notify.permission();
     const yieldOn = state.yielding && state.connected && (dnd.isOn() || pomodoro.focusing());
     if (perm === "default") {
-      setChildren(banner, h("span", "提醒靠系统通知：允许后，页面在后台也能弹出来。"),
-        h("button.mi-btn.primary.small", { type: "button", onclick: async () => { await notify.requestPermission(); renderBanner(); } }, "允许通知"));
+      setChildren(banner, h("span", i18n.t("提醒靠系统通知：允许后，页面在后台也能弹出来。")),
+        h("button.mi-btn.primary.small", { type: "button", onclick: async () => { await notify.requestPermission(); renderBanner(); } }, i18n.t("允许通知")));
       banner.hidden = false;
     } else if (perm === "denied") {
-      setChildren(banner, h("span", "通知被拦住了：地址栏左边的图标 → 网站设置 → 通知 → 允许。"));
+      setChildren(banner, h("span", i18n.t("通知被拦住了：地址栏左边的图标 → 网站设置 → 通知 → 允许。")));
       banner.hidden = false;
     } else if (yieldOn) {
-      setChildren(banner, h("span", "家里的 Mac 在线，TA 看到的是 Mac 上的状态"));
+      setChildren(banner, h("span", i18n.t("家里的 Mac 在线，TA 看到的是 Mac 上的状态")));
       banner.hidden = false;
     } else banner.hidden = true;
   }
@@ -579,7 +582,7 @@ export async function runMinimal(config, { version, pairs }) {
     renderDnd();
     tools.render();
     setChildren(stripBits, tools.bits().map((b) => h("span.mi-bit", { class: b.due ? "due" : null }, b.text)));
-    if (!stripBits.childNodes.length) stripBits.append(h("span.mi-bit.muted", "喝水 · 站立 · 眼药水 · 番茄钟"));
+    if (!stripBits.childNodes.length) stripBits.append(h("span.mi-bit.muted", i18n.t("喝水 · 站立 · 眼药水 · 番茄钟")));
     settings.render();
   }
   function applyPrefs() {
@@ -595,19 +598,19 @@ export async function runMinimal(config, { version, pairs }) {
     openMenu(() => {
       const ps = pomodoro.state();
       return [
-        rt.count() >= 2 ? { label: "和谁玩", submenu: rt.list().map((p) => ({
-          label: `${nameFor(p)}${p.st.online ? " ●" : ""}${p.st.unread.size ? `（${p.st.unread.size}）` : ""}`,
+        rt.count() >= 2 ? { label: i18n.t("和谁玩"), submenu: rt.list().map((p) => ({
+          label: `${nameFor(p)}${p.st.online ? " ●" : ""}${p.st.unread.size ? (i18n.getLang() === "en" ? ` (${p.st.unread.size})` : `（${p.st.unread.size}）`) : ""}`,
           checked: p === cur(), radio: true, onClick: () => rt.setCurrent(p.id).catch(console.error) }))
-          .concat({ separator: true }, { label: "添加配对…", disabled: rt.count() >= 5, onClick: openSettings }) } : null,
-        { label: "设置…", onClick: openSettings },
-        { label: "小工具设置…", onClick: openToolsMore },
-        { label: ps.phase === "idle" ? "开始专注 🍅" : "结束番茄钟", onClick: () => (ps.phase === "idle" ? pomodoro.start() : pomodoro.stop()) },
-        { label: dnd.isOn() ? "关掉勿扰" : "勿扰…", onClick: () => (dnd.isOn() ? dnd.turnOff() : toggleDndRow(true)) },
+          .concat({ separator: true }, { label: i18n.t("添加配对…"), disabled: rt.count() >= 5, onClick: openSettings }) } : null,
+        { label: i18n.t("设置…"), onClick: openSettings },
+        { label: i18n.t("小工具设置…"), onClick: openToolsMore },
+        { label: ps.phase === "idle" ? i18n.t("开始专注 🍅") : i18n.t("结束番茄钟"), onClick: () => (ps.phase === "idle" ? pomodoro.start() : pomodoro.stop()) },
+        { label: dnd.isOn() ? i18n.t("关掉勿扰") : i18n.t("勿扰…"), onClick: () => (dnd.isOn() ? dnd.turnOff() : toggleDndRow(true)) },
         { separator: true },
-        { label: todoCount ? `待设置（${todoCount}）` : "待设置", onClick: () => openTodos(todoCtx, (n) => { todoCount = n; }) },
-        { label: "更新日志…", onClick: () => openChangelog(version()) },
+        { label: todoCount ? i18n.t("待设置（{n}）", { n: todoCount }) : i18n.t("待设置"), onClick: () => openTodos(todoCtx, (n) => { todoCount = n; }) },
+        { label: i18n.t("更新日志…"), onClick: () => openChangelog(version()) },
         { separator: true },
-        { label: "切回完整宠物", onClick: () => switchMode(false) },
+        { label: i18n.t("切回完整宠物"), onClick: () => switchMode(false) },
       ];
     }, { anchor: menuBtn });
   }
@@ -698,14 +701,14 @@ export async function runMinimal(config, { version, pairs }) {
     }
     readSeen();
   });
-  onPair("folded", ({ count }, pair) => { if (count > 0 && pair === cur()) compose.showNote(`还有 ${count} 条更早的消息，已经算看过了`, 6000); });
+  onPair("folded", ({ count }, pair) => { if (count > 0 && pair === cur()) compose.showNote(i18n.t("还有 {n} 条更早的消息，已经算看过了", { n: count }), 6000); });
   // v0.26: a message that did not go out: 「没发出去 · 重发」 in the log (+ the helper the first time), never sent later.
   // The chat marks the viewed pair's; another pair than the current one says so in a toast.
   onPair("sendFailed", ({ msg, trouble }, pair) => {
     if (!msg) return;
     unsentSlot.note(msg.id, trouble ?? null, !!pair.channel.isHosted);
     if (pair === viewed) history.refresh();
-    if (pair !== cur()) toast(`没发出去（${pair.name()}）`);
+    if (pair !== cur()) toast(i18n.t("没发出去（{name}）", { name: pair.name() }));
   });
   onPair("sendOk", ({ id }, pair) => { unsentSlot.drop(id); if (pair === viewed) history.refresh(); });
   onPair("unsent", ({ id }, pair) => {
@@ -766,7 +769,7 @@ export async function runMinimal(config, { version, pairs }) {
     readSeen();
     refresh();
     refreshPickers();
-    toast(`现在和${nameFor(pair)}玩`);
+    toast(i18n.t("现在和{name}玩", { name: nameFor(pair) }));
   });
 
   /** A message from a pair whose chat is not on screen: 「名字：…」 with 去看看, which shows that pair's chat (the current
@@ -775,8 +778,8 @@ export async function runMinimal(config, { version, pairs }) {
     const d = describe(msg);
     const line = msg.kind === "sticker" ? stickerText(stickerById(msg.stickerId)?.label ?? "") : d.line;
     const name = nameFor(pair);
-    notices.add({ tag: "from-" + pair.id, tone: "ta", title: name, line: `${name}：${prefs().hideContent ? "发来一条消息" : line}`,
-      buttons: [{ title: "去看看", primary: true }], closable: true })
+    notices.add({ tag: "from-" + pair.id, tone: "ta", title: name, line: prefs().hideContent ? i18n.t("{name}：发来一条消息", { name }) : i18n.getLang() === "en" ? `${name}: ${line}` : `${name}：${line}`,
+      buttons: [{ title: i18n.t("去看看"), primary: true }], closable: true })
       .then((i) => { if (i === 0) viewPair(pair.id); });
   }
 
@@ -851,7 +854,7 @@ export async function runMinimal(config, { version, pairs }) {
   // the primary; every other pair once this tab owns the primary (a tab showing 「在别的标签页打开」 runs none of them)
   rt.startAll({ onError: (pair, e) => {
     console.error(e);
-    pair.st.conn = { error: "未连接：" + (e?.message || "出错了") };
+    pair.st.conn = { error: i18n.t("未连接：{reason}", { reason: e?.message || i18n.t("出错了") }) };
     if (pair === cur()) renderConn();
   } });
   cutoff.start();

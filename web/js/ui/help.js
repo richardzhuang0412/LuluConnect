@@ -6,6 +6,7 @@
 // #update, #uninstall, #windows-blocked, #solo, #feedback (怎么给作者提意见).
 
 import { h } from "./dom.js";
+import { t } from "../core/i18n.js";
 
 export const HELP_URL = "https://app.richzlulupet.com/help";
 /** The download / install guide (download.html; files come from our own domain, reachable from mainland China). */
@@ -25,7 +26,7 @@ export function downloadTarget({ desktop = null, base = "" } = {}) {
 }
 
 /** A button that opens the download / install guide (also the place to hand a friend the install steps). */
-export function downloadButton(text = "下载 / 安装教程", cls = "button.pill-btn") {
+export function downloadButton(text = t("下载 / 安装教程"), cls = "button.pill-btn") {
   return h(cls, { type: "button", onclick: (e) => {
     const win = e.currentTarget.ownerDocument.defaultView ?? window;
     const desktop = globalThis.window?.luluDesktop ?? null;
@@ -36,7 +37,7 @@ export function downloadButton(text = "下载 / 安装教程", cls = "button.pil
 }
 
 /** A button that opens the help page (`section` = an id above, optional). */
-export function helpButton(text = "帮助", section = "", cls = "button.pill-btn") {
+export function helpButton(text = t("帮助"), section = "", cls = "button.pill-btn") {
   return h(cls, { type: "button", onclick: (e) => {
     // The window the click happened in (the panel may be its own popup window: that one has the user activation).
     const win = e.currentTarget.ownerDocument.defaultView ?? window;

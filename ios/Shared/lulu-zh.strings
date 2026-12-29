@@ -1,0 +1,23 @@
+/* Read by LuluL10n (the app's language setting decides, not only the system's). */
+"widget_name" = "噜噜桌宠";
+"widget_description" = "看看 TA 的噜噜在干嘛，顺手发颗爱心、叫 TA 喝水。";
+"sample_name" = "噜妹";
+"sample_status" = "在线";
+"sample_place" = "上海";
+"sample_line" = "今天也要好好吃饭哦";
+"open_app" = "打开「噜噜桌宠」";
+"after_pairing" = "配好对以后，这里能看到 TA 的噜噜";
+"queued_heart" = "爱心";
+"queued_water" = "喝水提醒";
+"queued_separator" = "、";
+"queued_line" = "⏳ %@：打开 App 就发出";
+"send_heart" = "发爱心";
+"remind_water" = "叫 TA 喝水";
+"me" = "我";
+"no_message" = "还没有消息";
+"last_line" = "%1$@：%2$@";
+"lumei_home" = "噜妹在家";
+"lulu_home" = "噜噜在家";
+"help" = "帮助";
+"ok" = "好";
+"cancel" = "取消";

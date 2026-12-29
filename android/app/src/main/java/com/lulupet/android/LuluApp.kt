@@ -13,22 +13,7 @@ class LuluApp : Application() {
         super.onCreate()
         instance = this
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannels(listOf(
-            NotificationChannel(CH_STATUS, "噜噜在线中", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "常驻通知：悬浮窗和连接在后台保持着"
-                setShowBadge(false)
-            },
-            NotificationChannel(CH_MESSAGES, "TA 的消息", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "TA 传话、叫你喝水 / 站立"
-            },
-            NotificationChannel(CH_REMINDERS, "我的提醒", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "喝水、站立、眼药水、番茄钟"
-            },
-            NotificationChannel(CH_UPDATES, "新版本", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "有新版本时提醒一次（去下载新的安装包）"
-            },
-        ))
+        createChannels()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) { resumed = a }
             override fun onActivityPaused(a: Activity) { if (resumed === a) resumed = null }
@@ -39,6 +24,18 @@ class LuluApp : Application() {
             override fun onActivityDestroyed(a: Activity) {}
         })
         UpdateCheck.start(this)
+    }
+
+    /** 通知渠道（名字和说明跟着 App 的语言；同一个 id 再建一次只改名字）。 */
+    fun createChannels() {
+        fun channel(id: String, name: Int, desc: Int, importance: Int) =
+            NotificationChannel(id, L10n.text(this, name), importance).apply { description = L10n.text(this@LuluApp, desc) }
+        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
+            channel(CH_STATUS, R.string.channel_status, R.string.channel_status_desc, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+            channel(CH_MESSAGES, R.string.channel_messages, R.string.channel_messages_desc, NotificationManager.IMPORTANCE_HIGH),
+            channel(CH_REMINDERS, R.string.channel_reminders, R.string.channel_reminders_desc, NotificationManager.IMPORTANCE_HIGH),
+            channel(CH_UPDATES, R.string.channel_updates, R.string.channel_updates_desc, NotificationManager.IMPORTANCE_DEFAULT),
+        ))
     }
 
     companion object {

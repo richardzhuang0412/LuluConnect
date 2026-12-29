@@ -2,6 +2,8 @@
 // The mode is per device (`lulupet.minimal` = {on, chime, thumbs, hideContent, discreet}); phones always run the full
 // pet. Desktop browsers that never chose are asked once (完整宠物 / 极简（适合上班）).
 
+import { t } from "../../core/i18n.js";
+
 export const DEFAULT_PREFS = Object.freeze({ on: false, chime: true, thumbs: false, hideContent: false, discreet: false });
 
 /** Stored value → full prefs (bad data = defaults). `chosen` = the user picked a mode at least once. */
@@ -20,12 +22,12 @@ export const shouldOffer = (prefs, { phone, fine, popup }) => !prefs.chosen && !
 /** Window / tab title: 「(2) 噜噜 · 👁️ 1/4」, or with 低调标题 「(2) 提醒」 (no names, no emoji). */
 export function titleText({ unread = 0, eye = "", discreet = false }) {
   const n = unread > 0 ? `(${unread}) ` : "";
-  if (discreet) return `${n}提醒`;
-  return `${n}噜噜${eye ? " · " + eye : ""}`;
+  if (discreet) return n + t("提醒");
+  return `${n}${t("噜噜")}${eye ? " · " + eye : ""}`;
 }
 
 /** TA's name as shown: the character name, or 「TA」 with 低调标题. */
-export const shownName = (name, discreet) => (discreet ? "TA" : name);
+export const shownName = (name, discreet) => (discreet ? t("TA@@低调") : name);
 
 /**
  * Notification text for TA's message / reminder. kind: "message" | "partner-remind" | "reply".
@@ -35,16 +37,16 @@ export const shownName = (name, discreet) => (discreet ? "TA" : name);
 export function partnerNotice(kind, { name, line, isText = false }, { hideContent = false, discreet = false } = {}) {
   const who = shownName(name, discreet);
   if (hideContent) {
-    return kind === "partner-remind" ? { title: "提醒", body: `${who} 发来一个提醒` } : { title: "新消息", body: `${who} 发来一条消息` };
+    return kind === "partner-remind" ? { title: t("提醒"), body: t("{name} 发来一个提醒", { name: who }) } : { title: t("新消息"), body: t("{name} 发来一条消息", { name: who }) };
   }
   let body = String(line ?? "");
   if (body.length > 80) body = body.slice(0, 79) + "…";
-  if (kind === "partner-remind") return { title: `${who}说：`, body };
-  return { title: isText ? `${who}说：` : who, body };
+  if (kind === "partner-remind") return { title: t("{name}说：", { name: who }), body };
+  return { title: isText ? t("{name}说：", { name: who }) : who, body };
 }
 
 /** A sticker as text: 「［表情］么么哒」. */
-export const stickerText = (label) => (label ? `［表情］${label}` : "［表情］");
+export const stickerText = (label) => (label ? t("［表情］{label}", { label: t(label) }) : t("［表情］"));
 
 /** Seconds → 「24:05」 (or 「1:02:05」); null / bad → 「--:--」. */
 export function clock(seconds) {
@@ -71,24 +73,24 @@ export function toolBits({ water, stand, eye, pomo }) {
   const out = [];
   const rem = (id, icon, r) => {
     if (!r?.on) return;
-    const text = r.phase === "showing" ? `该${id === "water" ? "喝水" : "动动"}了`
-      : r.phase === "away" ? "暂停"
-        : Number.isFinite(r.left) ? `${Math.max(1, Math.ceil(r.left / 60))} 分` : "开";
+    const text = r.phase === "showing" ? (id === "water" ? t("该喝水了") : t("该动动了"))
+      : r.phase === "away" ? t("暂停@@state")
+        : Number.isFinite(r.left) ? t("{n} 分", { n: Math.max(1, Math.ceil(r.left / 60)) }) : t("开");
     out.push({ id, text: `${icon} ${text}`, due: r.phase === "showing" });
   };
   if (pomo && pomo.phase && pomo.phase !== "idle") {
-    out.push({ id: "pomo", text: `🍅 ${pomo.phase === "focus" ? "专注" : "休息"} ${clock(pomo.left)}${pomo.paused ? " 暂停" : ""}` });
+    out.push({ id: "pomo", text: `🍅 ${pomo.phase === "focus" ? t("专注@@state") : t("休息@@state")} ${clock(pomo.left)}${pomo.paused ? " " + t("暂停@@state") : ""}` });
   }
   rem("water", "💧", water);
   rem("stand", "🧍", stand);
-  if (eye?.on) out.push({ id: "eye", text: eye.showing ? "👁️ 该滴了" : `👁️ ${eye.done}/${eye.total}`, due: !!eye.showing });
+  if (eye?.on) out.push({ id: "eye", text: eye.showing ? t("👁️ 该滴了") : `👁️ ${eye.done}/${eye.total}`, due: !!eye.showing });
   return out;
 }
 
 /** 极简模式's 客厅 row: 「🏠 客厅 · 3 人在」 and, while it is closed, 「2 条新消息」 (no dots, no animation). */
 export function loungeRowText({ online = 0, unread = 0, open = false } = {}) {
   const n = Math.max(0, Math.trunc(unread) || 0);
-  return { main: `🏠 客厅 · ${Math.max(0, online)} 人在`, unread: !open && n ? `${n > 99 ? "99+" : n} 条新消息` : "" };
+  return { main: t("🏠 客厅 · {n} 人在", { n: Math.max(0, online) }), unread: !open && n ? t("{n} 条新消息", { n: n > 99 ? "99+" : n }) : "" };
 }
 
 /** A message from a pair not on screen (current: false — 极简 passes "is it the viewed pair") gets the 「名字：…」 card
@@ -96,4 +98,4 @@ export function loungeRowText({ online = 0, unread = 0, open = false } = {}) {
 export const wantsOtherPairCard = ({ current, remindCard }) => !current && !remindCard;
 
 /** The text box placeholder: one pair → today's; 2+ → 「对<name>说… Enter 发送」. */
-export const miPlaceholder = (count, name) => (count >= 2 ? `对${name}说… Enter 发送` : "说点什么… Enter 发送");
+export const miPlaceholder = (count, name) => (count >= 2 ? t("对{name}说… Enter 发送", { name }) : t("说点什么… Enter 发送"));

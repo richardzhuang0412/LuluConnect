@@ -1,8 +1,9 @@
 // The reply bubble's rules (「回复」 on TA's bubble). Port of Sources/LuluCore/QuickReply.swift. No DOM, no network.
 import { clipUTF16, field, graphemes } from "./wire.js";
+import { tk } from "./i18n.js";
 
 /** Said when the bubble's pair was removed meanwhile (= QuickReply.pairGone). */
-export const PAIR_GONE = "这个配对已经解除了，没发出去";
+export const PAIR_GONE = tk("这个配对已经解除了，没发出去");
 /** Most characters of the quoted line. */
 export const PREVIEW_LENGTH = 24;
 

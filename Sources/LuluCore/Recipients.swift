@@ -50,8 +50,8 @@ public enum RecipientPicker {
     public static func needsPicker(pairCount: Int) -> Bool { pairCount >= 2 }
 
     public static func title(for item: SendItem) -> String {
-        if case .visit = item { return "去找谁串门？" }
-        return "发给谁？"
+        if case .visit = item { return L("去找谁串门？") }
+        return L("发给谁？")
     }
 
     /// Candidate order is kept. The item never changes a row (a friend pair can receive an
@@ -59,7 +59,7 @@ public enum RecipientPicker {
     public static func rows(_ c: [RecipientCandidate], current: String?, item: SendItem) -> [RecipientRow] {
         c.map {
             RecipientRow(id: $0.id, name: $0.name, character: $0.character, outfit: $0.outfit,
-                         online: $0.online, tag: $0.couple ? "情侣" : "朋友", isCurrent: $0.id == current)
+                         online: $0.online, tag: $0.couple ? L("情侣") : L("朋友"), isCurrent: $0.id == current)
         }
     }
 

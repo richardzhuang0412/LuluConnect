@@ -12,6 +12,7 @@ import { saveSolo } from "./deps.js";
 import { peekInvite, joinInvite, freshProfile, profileFields } from "./lounge/group-feature.js";
 import { GroupFullError } from "../net/group-channel.js";
 import { groupErrorReason } from "../core/group-config.js";
+import { getLang, t } from "../core/i18n.js";
 
 /** `onSave()` once everything is stored (the page reloads into the app). */
 export function createSoloSetup({ onSave }) {
@@ -22,7 +23,7 @@ export function createSoloSetup({ onSave }) {
   let busy = false;
 
   // ---- 角色 + 造型 ----
-  const outfitSelect = h("select.lg-to", { "aria-label": "造型", onchange: (e) => { outfit = e.target.value; lookPick.update(); } });
+  const outfitSelect = h("select.lg-to", { "aria-label": t("造型@@one"), onchange: (e) => { outfit = e.target.value; lookPick.update(); } });
   // 节日限定 outfits are left out here (they come by themselves in their season), and so are 试玩 ones (v0.28)
   const choosable = () => outfitIds(character).filter((o) => !o.season && !o.trial);
   // v0.30: 「看看样子」 — the same choice as pictures (loaded only when opened)
@@ -35,36 +36,36 @@ export function createSoloSetup({ onSave }) {
     outfitSelect.value = outfit;
     lookPick.update();
   }
-  const chars = h("span.segmented", { role: "radiogroup", "aria-label": "角色" }, ["lulu", "lumei"].map((c) =>
+  const chars = h("span.segmented", { role: "radiogroup", "aria-label": t("角色") }, ["lulu", "lumei"].map((c) =>
     h("button.seg", { type: "button", role: "radio", "aria-checked": String(character === c), onclick: (e) => {
       character = c;
       for (const b of e.target.parentElement.children) b.setAttribute("aria-checked", String(b === e.target));
       fillOutfits();
-    } }, c === "lumei" ? "噜妹" : "噜噜")));
+    } }, c === "lumei" ? t("噜妹") : t("噜噜"))));
   fillOutfits();
 
   function finish(joined) {
     saveSolo(store, { character, outfit, joined });
     onSave();
   }
-  const startBtn = h("button.btn.primary", { type: "button", onclick: () => finish(false) }, "开始");
+  const startBtn = h("button.btn.primary", { type: "button", onclick: () => finish(false) }, t("开始"));
 
   // ---- 有群邀请？ ----
-  const inviteInput = h("textarea.set-input", { rows: "2", placeholder: "把朋友发的邀请文字（G1- 开头的群码）粘贴到这里", "aria-label": "群码" });
-  const dbInput = h("input.set-input", { type: "url", placeholder: "自己的 Firebase 群才填：https://<项目>.firebaseio.com", "aria-label": "Firebase 数据库地址" });
+  const inviteInput = h("textarea.set-input", { rows: "2", placeholder: t("把朋友发的邀请文字（G1- 开头的群码）粘贴到这里"), "aria-label": t("群码") });
+  const dbInput = h("input.set-input", { type: "url", placeholder: t("自己的 Firebase 群才填：https://<项目>.firebaseio.com"), "aria-label": t("Firebase 数据库地址") });
   const msg = h("div.field-msg");
   const joinBox = h("div.solo-join-result");
-  const peekBtn = h("button.btn", { type: "button", onclick: () => look() }, "看看这个群");
+  const peekBtn = h("button.btn", { type: "button", onclick: () => look() }, t("看看这个群"));
 
   const fail = (e, server) => {
-    msg.textContent = e instanceof GroupFullError ? e.message : groupErrorReason(e, server) ?? e?.message ?? "没成功，稍后再试";
+    msg.textContent = e instanceof GroupFullError ? e.message : groupErrorReason(e, server) ?? e?.message ?? t("没成功，稍后再试");
     msg.className = "field-msg bad";
   };
   const setBusy = (on) => { busy = on; peekBtn.disabled = on; startBtn.disabled = on; for (const b of joinBox.querySelectorAll("button")) b.disabled = on; };
 
   async function look() {
     if (busy) return;
-    msg.textContent = "正在看这个群…"; msg.className = "field-msg";
+    msg.textContent = t("正在看这个群…"); msg.className = "field-msg";
     setChildren(joinBox);
     peeked = null;
     setBusy(true);
@@ -82,9 +83,9 @@ export function createSoloSetup({ onSave }) {
 
   async function join(asSlot = null) {
     if (busy || !peeked) return;
-    if (!asSlot && !profile.nick.trim()) { msg.textContent = "先起个昵称吧"; msg.className = "field-msg bad"; return; }
+    if (!asSlot && !profile.nick.trim()) { msg.textContent = t("先起个昵称吧"); msg.className = "field-msg bad"; return; }
     setBusy(true);
-    msg.textContent = "正在加入…"; msg.className = "field-msg";
+    msg.textContent = t("正在加入…"); msg.className = "field-msg";
     try {
       const c = await joinInvite(peeked, { ...profile, character, outfit }, asSlot);
       if (asSlot && (c.profile?.character === "lulu" || c.profile?.character === "lumei")) {
@@ -104,23 +105,23 @@ export function createSoloSetup({ onSave }) {
     const list = Object.values(peek.members);
     const full = list.length >= 8;
     setChildren(joinBox,
-      h("div.set-note", `「${peek.name ?? "没起名的群"}」 · ${list.length} / 8 人：${list.map((m) => m.nick).join("、") || "还没人"}`),
-      full ? h("div.field-msg.bad", "这个群满了（最多 8 人）") : null,
+      h("div.set-note", t("「{group}」 · {n} / 8 人：{names}", { group: peek.name ?? t("没起名的群"), n: list.length, names: list.map((m) => m.nick).join(getLang() === "en" ? ", " : "、") || t("还没人") })),
+      full ? h("div.field-msg.bad", t("这个群满了（最多 8 人）")) : null,
       full ? null : profileFields(profile, { look: false }),
-      full ? null : h("div.row-end", h("button.btn.primary", { type: "button", onclick: () => join(null) }, "加入并开始")),
-      list.length ? h("div.set-note", "已经在群里（这是我的另一台设备）：") : null,
-      list.length ? h("div.set-actions", list.map((m) => h("button.btn.small", { type: "button", onclick: () => join(m.slot) }, `我是 ${m.nick}`))) : null);
+      full ? null : h("div.row-end", h("button.btn.primary", { type: "button", onclick: () => join(null) }, t("加入并开始"))),
+      list.length ? h("div.set-note", t("已经在群里（这是我的另一台设备）：")) : null,
+      list.length ? h("div.set-actions", list.map((m) => h("button.btn.small", { type: "button", onclick: () => join(m.slot) }, t("我是 {name}", { name: m.nick })))) : null);
   }
 
-  const el = h("section.solo-setup", { "aria-label": "一个人用" },
-    h("h2", "一个人用（不用配对）"),
-    h("div.muted", "桌面上住一只你自己的宠物。传话、串门要配对才有；以后想配对，设置 → 连接 里随时能加。"),
-    h("div.field", h("span.field-label", "角色"), h("div", chars)),
-    h("div.field", h("span.field-label", "造型"), h("div.wd-select-row", outfitSelect, lookPick.button), lookPick.grid),
+  const el = h("section.solo-setup", { "aria-label": t("一个人用") },
+    h("h2", t("一个人用（不用配对）")),
+    h("div.muted", t("桌面上住一只你自己的宠物。传话、串门要配对才有；以后想配对，设置 → 连接 里随时能加。")),
+    h("div.field", h("span.field-label", t("角色")), h("div", chars)),
+    h("div.field", h("span.field-label", t("造型@@one")), h("div.wd-select-row", outfitSelect, lookPick.button), lookPick.grid),
     h("div.row-end", startBtn),
     h("div.solo-join",
-      h("div.field-label", "有群邀请？粘贴进来直接加入"),
-      h("div.muted.small", "群是 2–8 个朋友一起的客厅，只要邀请文字，不用配对、不用账号。"),
+      h("div.field-label", t("有群邀请？粘贴进来直接加入")),
+      h("div.muted.small", t("群是 2–8 个朋友一起的客厅，只要邀请文字，不用配对、不用账号。")),
       inviteInput, dbInput,
       h("div.row-end", peekBtn),
       msg,

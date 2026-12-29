@@ -4,6 +4,7 @@
 //   state  = {phase: "idle"|"focus"|"shortBreak"|"longBreak", until: s|null, pausedRemaining: s|null, completedFocus}
 // Every function returns a new state; inputs are never mutated. A phase end always fires (勿扰 / 专注 never hold
 // my own tools).
+import * as i18n from "./i18n.js";
 
 export const PHASES = ["idle", "focus", "shortBreak", "longBreak"];
 export const LAUNCH_GRACE = 600;
@@ -112,51 +113,54 @@ export function focusStatus(s) {
 
 /** Whole minutes of a seconds value. */
 export const minutes = (seconds) => Math.round(seconds / 60);
-export const reminderName = (kind) => (kind === "water" ? "喝水提醒" : "站立提醒");
+export const reminderName = (kind) => (kind === "water" ? i18n.t("喝水提醒") : i18n.t("站立提醒"));
 export const reminderEmoji = (kind) => (kind === "water" ? "💧" : "🧍");
 
 /** 「喝水提醒 💧（每用电脑 60 分钟）」. */
 export function menuTitle(kind, interval) {
-  return `${reminderName(kind)} ${reminderEmoji(kind)}（每用电脑 ${minutes(interval)} 分钟）`;
+  const n = minutes(interval);
+  return kind === "water" ? i18n.t("喝水提醒 💧（每用电脑 {n} 分钟）", { n }) : i18n.t("站立提醒 🧍（每用电脑 {n} 分钟）", { n });
 }
 
 /** The full explanation (Mac wording, ToolsCopy.explanation). */
 export function explanation(kind, interval) {
-  const act = kind === "water" ? "喝水" : "起来动一动";
-  const tail = kind === "water" ? "点「喝了」记一杯；" : "点「好的」收到；";
-  return `开着的话，你用电脑累计满 ${minutes(interval)} 分钟，宠物会跑出来提醒你${act}。${tail}「等会儿」10 分钟后再提醒。`
-    + "离开电脑 5 分钟以上会重新计时；全屏或隐藏时先等等；勿扰、专注时照常提醒。";
+  const n = minutes(interval);
+  return kind === "water"
+    ? i18n.t("开着的话，你用电脑累计满 {n} 分钟，宠物会跑出来提醒你喝水。点「喝了」记一杯；「等会儿」10 分钟后再提醒。离开电脑 5 分钟以上会重新计时；全屏或隐藏时先等等；勿扰、专注时照常提醒。", { n })
+    : i18n.t("开着的话，你用电脑累计满 {n} 分钟，宠物会跑出来提醒你起来动一动。点「好的」收到；「等会儿」10 分钟后再提醒。离开电脑 5 分钟以上会重新计时；全屏或隐藏时先等等；勿扰、专注时照常提醒。", { n });
 }
 
 export function menuHint(kind) {
-  return kind === "water" ? "累计用电脑满间隔，宠物来提醒你喝水" : "累计用电脑满间隔，宠物来提醒你起来动动";
+  return kind === "water" ? i18n.t("累计用电脑满间隔，宠物来提醒你喝水") : i18n.t("累计用电脑满间隔，宠物来提醒你起来动动");
 }
 
-export const POMODORO_HINT = "专注一段时间，到点宠物提醒你休息；专注中宠物安静（喝水、站立、眼药水提醒照常）";
+export const POMODORO_HINT = i18n.tk("专注一段时间，到点宠物提醒你休息；专注中宠物安静（喝水、站立、眼药水提醒照常）");
 
 /** 「25 分钟专注 / 5 分钟休息」. */
 export function pomodoroDurations(c) {
-  return `${minutes(c.focus)} 分钟专注 / ${minutes(c.shortBreak)} 分钟休息`;
+  return i18n.t("{focus} 分钟专注 / {rest} 分钟休息", { focus: minutes(c.focus), rest: minutes(c.shortBreak) });
 }
 
 /** 没在专注 / 专注中 还剩 N 分钟 / 已暂停（…）/ 休息中 还剩 N 分钟. */
 export function pomodoroStateLine(s, now) {
   const r = remaining(s, now);
   const left = r == null ? 0 : Math.max(1, Math.ceil(r / 60));
-  if (s.phase === "idle") return "没在专注";
-  if (s.phase === "focus") return isPaused(s) ? `已暂停（专注还剩 ${left} 分钟）` : `专注中 还剩 ${left} 分钟`;
-  return isPaused(s) ? `已暂停（休息还剩 ${left} 分钟）` : `休息中 还剩 ${left} 分钟`;
+  if (s.phase === "idle") return i18n.t("没在专注");
+  if (s.phase === "focus") return isPaused(s) ? i18n.t("已暂停（专注还剩 {n} 分钟）", { n: left }) : i18n.t("专注中 还剩 {n} 分钟", { n: left });
+  return isPaused(s) ? i18n.t("已暂停（休息还剩 {n} 分钟）", { n: left }) : i18n.t("休息中 还剩 {n} 分钟", { n: left });
 }
 
 /** The live line under a reminder; `status` = reminder.js `status()` → {phase, left?}. */
 export function cycleLine(kind, status) {
-  const what = kind === "water" ? "喝水" : "起来动动";
+  const water = kind === "water";
   const mins = (t) => Math.max(1, Math.ceil(t / 60));
   switch (status.phase) {
-    case "showing": return `正在提醒你${what} ⏰`;
-    case "snoozed": return `「等会儿」：${mins(status.left)} 分钟后再提醒`;
-    case "away": return "你离开电脑了，回来后重新计时";
-    case "waiting": return "到点啦，等宠物出来就提醒";
-    default: return status.left <= 0 ? `马上提醒你${what}` : `还差约 ${mins(status.left)} 分钟提醒你${what}（只算用电脑的时间）`;
+    case "showing": return water ? i18n.t("正在提醒你喝水 ⏰") : i18n.t("正在提醒你起来动动 ⏰");
+    case "snoozed": return i18n.t("「等会儿」：{n} 分钟后再提醒", { n: mins(status.left) });
+    case "away": return i18n.t("你离开电脑了，回来后重新计时");
+    case "waiting": return i18n.t("到点啦，等宠物出来就提醒");
+    default:
+      if (status.left <= 0) return water ? i18n.t("马上提醒你喝水") : i18n.t("马上提醒你起来动动");
+      return water ? i18n.t("还差约 {n} 分钟提醒你喝水（只算用电脑的时间）", { n: mins(status.left) }) : i18n.t("还差约 {n} 分钟提醒你起来动动（只算用电脑的时间）", { n: mins(status.left) });
   }
 }

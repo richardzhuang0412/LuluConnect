@@ -153,7 +153,7 @@ test('assets: one thumbnail sheet per character, every outfit a distinct cell, c
     }
   }
   assert.equal(manifest.characters.lulu.order.length, 29);
-  assert.equal(manifest.characters.lumei.order.length, 22);
+  assert.equal(manifest.characters.lumei.order.length, 26);
   // no stray files; totalBytes counts them (like every referenced asset)
   const names = new Set(Object.values(manifest.outfitThumbs).map((t) => t.file));
   for (const f of readdirSync(join(ASSETS, 'outfits'))) assert.ok(names.has(`outfits/${f}`), `stray outfits/${f}`);
@@ -180,8 +180,8 @@ test('lazy: the pictures are not on the first screen — requested only by an op
 
 test('wiring: 🍊 menu, 设置 →「我」, the tray, 群资料 / 一个人用 「看看样子」', () => {
   const app = read('web/js/app.js');
-  assert.match(app, /\{ label: "造型衣橱 👗…", hint: outfits\.label\(\), onClick: \(\) => wardrobe\(\) \},\n\s+\{ label: "换个造型"/);
-  assert.match(app, /label: "选择造型", disabled: outfits\.yielding\(\), submenu: v2\.outfits\.outfitMenu/, 'the text submenu (and 试玩造型) stays');
+  assert.match(app, /\{ label: i18n\.t\("造型衣橱 👗…"\), hint: outfits\.label\(\), onClick: \(\) => wardrobe\(\) \},\n\s+\{ label: i18n\.t\("换个造型"\)/);
+  assert.match(app, /label: i18n\.t\("选择造型"\), disabled: outfits\.yielding\(\), submenu: v2\.outfits\.outfitMenu/, 'the text submenu (and 试玩造型) stays');
   assert.match(app, /window\.__luluOpenWardrobe = \(\) => \{ showPanel\("settings"\); openWardrobe\(\{ outfits \}\); \};/);
   assert.match(app, /refreshWardrobe\(\);/, 'an open wardrobe follows outfit changes');
   assert.match(app, /outfitLabel: \(\) => outfits\.label\(\), openWardrobe: \(\) => wardrobe\(\),/);

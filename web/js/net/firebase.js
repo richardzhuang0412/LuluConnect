@@ -5,6 +5,7 @@
 import { backoffAfter } from "../core/wire.js";
 import { RetryGate, jittered, afterHold } from "../core/retry.js";
 import { socketTransport } from "./relay-socket.js";
+import * as i18n from "../core/i18n.js";
 
 const gates = new Map();
 const injected = new WeakMap();   // fetch implementation (tests) → its own gates
@@ -59,13 +60,13 @@ export const messagesQuery = (cursor) => `orderBy=%22ts%22&startAt=${Math.trunc(
 export function misconfigurationReason(err) {
   if (!(err instanceof FirebaseError)) return null;
   if (err.kind === "http") {
-    if (err.status === 401 || err.status === 403) return `数据库规则拒绝访问 (HTTP ${err.status})`;
-    if (err.status === 404) return "数据库地址有误 (HTTP 404)";
-    if (err.status === 400) return "数据库规则缺少 ts 索引 (HTTP 400)";
+    if (err.status === 401 || err.status === 403) return i18n.t("数据库规则拒绝访问 (HTTP {code})", { code: err.status });
+    if (err.status === 404) return i18n.t("数据库地址有误 (HTTP 404)");
+    if (err.status === 400) return i18n.t("数据库规则缺少 ts 索引 (HTTP 400)");
     return null;
   }
-  if (err.kind === "cancelled") return "数据库规则拒绝访问";
-  if (err.kind === "badURL") return "数据库地址格式有误";
+  if (err.kind === "cancelled") return i18n.t("数据库规则拒绝访问");
+  if (err.kind === "badURL") return i18n.t("数据库地址格式有误");
   return null;
 }
 

@@ -17,8 +17,8 @@ struct LuluPetWidget: Widget {
             LuluWidgetView(entry: entry)
                 .containerBackground(Palette.paper, for: .widget)
         }
-        .configurationDisplayName("噜噜桌宠")
-        .description("看看 TA 的噜噜在干嘛，顺手发颗爱心、叫 TA 喝水。")
+        .configurationDisplayName(LuluL10n.text("widget_name"))
+        .description(LuluL10n.text("widget_description"))
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -30,10 +30,10 @@ struct Entry: TimelineEntry {
     var taPet: UIImage?
     var queued: [QueuedAction]
 
-    static let sample = Entry(date: Date(), snapshot: WidgetSnapshot(
+    static var sample: Entry { Entry(date: Date(), snapshot: WidgetSnapshot(
         v: 1, at: Date().timeIntervalSince1970 * 1000, solo: false, me: .init(character: "lulu", outfit: nil),
-        ta: .init(character: "lumei", outfit: nil, name: "噜妹", online: true, dot: "🟢", status: "在线", place: "上海", weather: "☀️ 23°"),
-        last: .init(mine: false, line: "今天也要好好吃饭哦", at: Date().timeIntervalSince1970 * 1000)), mePet: nil, taPet: nil, queued: [])
+        ta: .init(character: "lumei", outfit: nil, name: LuluL10n.text("sample_name"), online: true, dot: "🟢", status: LuluL10n.text("sample_status"), place: LuluL10n.text("sample_place"), weather: "☀️ 23°"),
+        last: .init(mine: false, line: LuluL10n.text("sample_line"), at: Date().timeIntervalSince1970 * 1000)), mePet: nil, taPet: nil, queued: []) }
 
     static func current() -> Entry {
         let load = { (slot: String) in LuluShared.petImageURL(slot).flatMap { UIImage(contentsOfFile: $0.path) } }
@@ -74,8 +74,8 @@ struct LuluWidgetView: View {
         } else {
             VStack(spacing: 6) {
                 Text("🍊").font(.system(size: 34))
-                Text("打开「噜噜桌宠」").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink)
-                Text("配好对以后，这里能看到 TA 的噜噜").font(.system(size: 11)).foregroundStyle(Palette.ink2).multilineTextAlignment(.center)
+                Text(LuluL10n.text("open_app")).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink)
+                Text(LuluL10n.text("after_pairing")).font(.system(size: 11)).foregroundStyle(Palette.ink2).multilineTextAlignment(.center)
             }
         }
     }
@@ -99,17 +99,17 @@ struct LuluWidgetView: View {
     /// 「⏳ 爱心等你打开 App 发出」 while widget presses wait for the app.
     private var queuedLine: String? {
         guard !entry.queued.isEmpty else { return nil }
-        let names = Set(entry.queued.map(\.kind)).sorted().map { $0 == "heart" ? "爱心" : "喝水提醒" }.joined(separator: "、")
-        return "⏳ \(names)：打开 App 就发出"
+        let names = Set(entry.queued.map(\.kind)).sorted().map { $0 == "heart" ? LuluL10n.text("queued_heart") : LuluL10n.text("queued_water") }.joined(separator: LuluL10n.text("queued_separator"))
+        return LuluL10n.text("queued_line", names)
     }
 
     private func buttons(compact: Bool) -> some View {
         HStack(spacing: 6) {
             Button(intent: SendHeartIntent()) {
-                label("❤️", compact ? nil : "发爱心")
+                label("❤️", compact ? nil : LuluL10n.text("send_heart"))
             }
             Button(intent: RemindWaterIntent()) {
-                label("💧", compact ? nil : "叫 TA 喝水")
+                label("💧", compact ? nil : LuluL10n.text("remind_water"))
             }
         }
         .buttonStyle(.plain)
@@ -133,9 +133,9 @@ struct LuluWidgetView: View {
             if let q = queuedLine {
                 Text(q).foregroundStyle(Palette.accentDeep)
             } else if let last = snap.last {
-                Text("\(last.mine ? "我" : ta.name)：\(last.line)").foregroundStyle(Palette.ink)
+                Text(LuluL10n.text("last_line", last.mine ? LuluL10n.text("me") : ta.name, last.line)).foregroundStyle(Palette.ink)
             } else {
-                Text("还没有消息").foregroundStyle(Palette.ink2)
+                Text(LuluL10n.text("no_message")).foregroundStyle(Palette.ink2)
             }
         }
         .font(.system(size: 12, weight: .medium))
@@ -180,7 +180,7 @@ struct LuluWidgetView: View {
     private func solo(_ snap: WidgetSnapshot) -> some View {
         VStack(spacing: 4) {
             pet(entry.mePet, snap.me.character).frame(maxHeight: .infinity)
-            Text(snap.me.character == "lumei" ? "噜妹在家" : "噜噜在家").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink)
+            Text(snap.me.character == "lumei" ? LuluL10n.text("lumei_home") : LuluL10n.text("lulu_home")).font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink)
         }
     }
 }

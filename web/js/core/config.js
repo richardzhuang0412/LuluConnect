@@ -5,6 +5,7 @@ import { normalize as normalizePairCode, isValid as isValidPairCode } from "./pa
 
 import { parseHostedCode, storedHostedCode } from "./e2e.js";
 import { RELAY_URL } from "./hosted.js";
+import { t } from "./i18n.js";
 
 export { normalizePairCode, isValidPairCode };
 
@@ -35,10 +36,10 @@ const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):(\d{1,5})$/;
  * or for local testing `http://127.0.0.1:<port>` / `http://localhost:<port>`.
  */
 export function validateDatabaseURL(s) {
-  if (typeof s !== "string") return { ok: false, reason: "请填写数据库地址" };
+  if (typeof s !== "string") return { ok: false, reason: t("请填写数据库地址") };
   let url = s.trim();
   while (url.endsWith("/")) url = url.slice(0, -1);
-  if (url === "") return { ok: false, reason: "请填写数据库地址" };
+  if (url === "") return { ok: false, reason: t("请填写数据库地址") };
   url = url.toLowerCase();
   if (FIREBASEIO.test(url) || REGIONAL.test(url)) return { ok: true, url };
   const local = LOCAL.exec(url);
@@ -46,7 +47,7 @@ export function validateDatabaseURL(s) {
     const port = Number(local[2]);
     if (port >= 1 && port <= 65535) return { ok: true, url };
   }
-  return { ok: false, reason: "数据库地址格式有误（应为 https://<名字>.firebaseio.com 或 https://<名字>.<区域>.firebasedatabase.app）" };
+  return { ok: false, reason: t("数据库地址格式有误（应为 https://<名字>.firebaseio.com 或 https://<名字>.<区域>.firebasedatabase.app）") };
 }
 
 /**
@@ -59,22 +60,22 @@ export function validateDatabaseURL(s) {
  *                "my side" keeps working; nothing that talks to a pair runs (core/solo.js).
  */
 export function validateConfig(cfg, { relayURL: relay = () => RELAY_URL } = {}) {
-  if (cfg === null || typeof cfg !== "object") return { ok: false, reason: "还没有设置" };
+  if (cfg === null || typeof cfg !== "object") return { ok: false, reason: t("还没有设置") };
   if (cfg.server === "solo") {
-    if (!SEATS.includes(cfg.character)) return { ok: false, reason: "请选择角色" };
+    if (!SEATS.includes(cfg.character)) return { ok: false, reason: t("请选择角色") };
     return { ok: true, config: { server: "solo", character: cfg.character, seat: cfg.character } };
   }
   if (cfg.server === "hosted") {
     const secret = parseHostedCode(cfg.pairCode ?? "");
-    if (!secret) return { ok: false, reason: "噜噜中转的配对码应为 R1- 开头，后面 24 位（字母和数字，不含 0 / O / 1 / I）" };
-    if (!SEATS.includes(cfg.seat)) return { ok: false, reason: "请选择座位" };
+    if (!secret) return { ok: false, reason: t("噜噜中转的配对码应为 R1- 开头，后面 24 位（字母和数字，不含 0 / O / 1 / I）") };
+    if (!SEATS.includes(cfg.seat)) return { ok: false, reason: t("请选择座位") };
     return { ok: true, config: { server: "hosted", databaseURL: relay(), pairCode: storedHostedCode(secret), seat: cfg.seat } };
   }
   const db = validateDatabaseURL(cfg.databaseURL);
   if (!db.ok) return db;
   const pairCode = normalizePairCode(cfg.pairCode ?? "");
-  if (!isValidPairCode(pairCode)) return { ok: false, reason: "配对码应为 24 位（字母和数字，不含 0 / O / 1 / I）" };
-  if (!SEATS.includes(cfg.seat)) return { ok: false, reason: "请选择座位" };
+  if (!isValidPairCode(pairCode)) return { ok: false, reason: t("配对码应为 24 位（字母和数字，不含 0 / O / 1 / I）") };
+  if (!SEATS.includes(cfg.seat)) return { ok: false, reason: t("请选择座位") };
   return { ok: true, config: { databaseURL: db.url, pairCode, seat: cfg.seat } };
 }
 

@@ -27,9 +27,9 @@ object PetMenu {
         val app = web.context.applicationContext
         val list = entries(items).toMutableList()
         if (extras) {
-            list += Entry("🫥 收起（通知栏里放出来）", EXTRA_COLLAPSE, null, true)
-            list += Entry("📱 打开面板", EXTRA_OPEN, null, true)
-            list += Entry("⏹ 收回到 App 里（不浮在上层）", EXTRA_OFF, null, true)
+            list += Entry(L10n.text(app, R.string.menu_collapse), EXTRA_COLLAPSE, null, true)
+            list += Entry(L10n.text(app, R.string.menu_open_panel), EXTRA_OPEN, null, true)
+            list += Entry(L10n.text(app, R.string.menu_back_to_app), EXTRA_OFF, null, true)
         }
         var finished = false
         fun finish(id: String?) {
@@ -50,7 +50,7 @@ object PetMenu {
         var opened = false
         val d = AlertDialog.Builder(ctx)
             .setTitle(title)
-            .setItems(list.map { if (it.enabled) it.label else "（${it.label}）" }.toTypedArray()) { _, which ->
+            .setItems(list.map { if (it.enabled) it.label else L10n.text(app, R.string.menu_disabled, it.label) }.toTypedArray()) { _, which ->
                 val e = list[which]
                 when {
                     !e.enabled -> finish(null)
@@ -58,7 +58,7 @@ object PetMenu {
                     else -> finish(e.id)
                 }
             }
-            .setNegativeButton("取消") { _, _ -> finish(null) }
+            .setNegativeButton(L10n.text(app, R.string.cancel)) { _, _ -> finish(null) }
             .setOnDismissListener { if (!opened) finish(null) }
             .create()
         val w = d.window

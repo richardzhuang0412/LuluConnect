@@ -6,18 +6,19 @@
 
 import { emoji, isStale } from "./weather.js";
 import { localParts } from "./tz.js";
+import { getLang, t, tk } from "./i18n.js";
 
 export const DURATION = 6;
 export const HOVER_DELAY = 1;
 export const COOLDOWN = 60;
 export const IDLE_RANGE = Object.freeze([20 * 60, 40 * 60]);
 export const PEEK_DURATION = 9;
-export const PEEK_NEVER_SEEN_TOAST = "还看不到 TA，等 TA 上线吧";
-export const PEEK_VISIT_TOAST = "TA 正在你这儿呢";
+export const PEEK_NEVER_SEEN_TOAST = tk("还看不到 TA，等 TA 上线吧");
+export const PEEK_VISIT_TOAST = tk("TA 正在你这儿呢");
 // Feedback for the paths that used to end in nothing (same texts as the Mac's ThinkRules).
-export const PEEK_CHECKING_TOAST = "去看看 TA…";
-export const PEEK_WAIT_TOAST = "先点掉对话气泡，就能偷看啦";
-export const PEEK_GAVE_UP_TOAST = "气泡一直在，先点掉它再偷看哦";
+export const PEEK_CHECKING_TOAST = tk("去看看 TA…");
+export const PEEK_WAIT_TOAST = tk("先点掉对话气泡，就能偷看啦");
+export const PEEK_GAVE_UP_TOAST = tk("气泡一直在，先点掉它再偷看哦");
 export const PEEK_WAIT_LIMIT_MS = 30_000;
 export const peekWaitExpired = (sinceMs, nowMs) => nowMs - sinceMs >= PEEK_WAIT_LIMIT_MS;
 
@@ -31,8 +32,8 @@ export function idleDelay(unit) {
 /** → {verdict: "show" | "ignore" | "toast" | "wait", text?}. The user asked: no cooldown / dnd / focus / quiet limits. */
 export function peekVerdict(c, partnerEverSeen) {
   if (c.solo || c.hidden) return { verdict: "ignore" };
-  if (c.visitActive) return { verdict: "toast", text: PEEK_VISIT_TOAST };
-  if (!partnerEverSeen) return { verdict: "toast", text: PEEK_NEVER_SEEN_TOAST };
+  if (c.visitActive) return { verdict: "toast", text: t(PEEK_VISIT_TOAST) };
+  if (!partnerEverSeen) return { verdict: "toast", text: t(PEEK_NEVER_SEEN_TOAST) };
   if (c.bubbleShowing) return { verdict: "wait" };
   return { verdict: "show" };
 }
@@ -52,8 +53,8 @@ export function weatherTrigger(previous, hadData, current) {
   return ["rain", "snow", "hot"].includes(current) ? current : null;
 }
 
-const HINTS = { rain: "TA 那边下雨啦", snow: "TA 那边下雪啦", hot: "TA 那边好热呀" };
-export const hint = (look) => HINTS[look] ?? null;
+const HINTS = { rain: tk("TA 那边下雨啦"), snow: tk("TA 那边下雪啦"), hot: tk("TA 那边好热呀") };
+export const hint = (look) => (HINTS[look] ? t(HINTS[look]) : null);
 
 /** The scene in the cloud: "rain" | "snow" | "sun" | "none". */
 export function flourish(s) {
@@ -67,8 +68,10 @@ export function flourish(s) {
 /** 「下午 3:20」 in `timezone` (LocalTime.format). */
 export function localTimeLabel(timezone, nowMs) {
   const { hour: h, minute: m } = localParts(nowMs, timezone);
-  const period = h < 6 ? "凌晨" : h < 12 ? "上午" : h < 18 ? "下午" : "晚上";
-  return `${period} ${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")}`;
+  const clock = `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")}`;
+  if (getLang() !== "zh") return `${clock} ${h < 12 ? "AM" : "PM"}`;
+  const period = h < 6 ? "凌晨" : h < 12 ? "上午" : h < 18 ? "下午" : "晚上";   // i18n-ignore: English uses AM / PM
+  return `${period} ${clock}`;
 }
 
 const roundHalfAway = (v) => Math.sign(v) * Math.round(Math.abs(v));
@@ -85,6 +88,7 @@ export function barText(reason, place, snapshot, nowMs) {
 export function peekBarText(online, place, snapshot, nowMs) {
   const normal = barText("peek", place, snapshot, nowMs);
   if (online) return normal;
-  if (normal == null || !place) return "TA 不在线";
-  return "TA 不在线" + [...normal].slice([...place.name].length).join("");
+  const away = t("TA 不在线");
+  if (normal == null || !place) return away;
+  return away + [...normal].slice([...place.name].length).join("");
 }

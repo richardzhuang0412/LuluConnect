@@ -66,7 +66,7 @@ public enum SoundDefaults {
     /// Flip this one constant to ship with sound off.
     public static let enabled = true
     /// 小 / 中 / 大 in the status menu.
-    public static let presets: [(title: String, volume: Float)] = [("小", 0.25), ("中", 0.5), ("大", 0.8)]
+    public static var presets: [(title: String, volume: Float)] { [(L("小@@volume"), 0.25), (L("中"), 0.5), (L("大@@volume"), 0.8)] }
     /// Default master volume (小).
     public static let volume: Float = 0.25
     /// Background music: off unless turned on in Settings / the menu.

@@ -42,6 +42,7 @@ json.dump({"name": "lulupet-windows", "productName": "噜噜桌宠", "version": 
 PY
   # What main.js loads from process.resourcesPath: web/ (same exclusions as scripts/deploy_web.sh), the Mac sounds, VERSION.
   copy_tree web "$STAGE/extra/web" ./tests .DS_Store ./js/ui/dev
+  ( source scripts/lib/web_build.sh && web_english_gate "$STAGE/extra/web" ) || die "web_english_gate"
   printf '{"version": "%s"}\n' "$ver" > "$STAGE/extra/web/version.json"
   copy_tree Resources/Sounds "$STAGE/extra/Resources/Sounds" .DS_Store
   copy_tree Resources/i18n "$STAGE/extra/Resources/i18n" .DS_Store

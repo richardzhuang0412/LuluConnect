@@ -6,7 +6,7 @@ public enum Role: String, Codable, CaseIterable, Sendable {
     case lulu, lumei
 
     public var partner: Role { self == .lulu ? .lumei : .lulu }
-    public var displayName: String { self == .lulu ? "噜噜" : "噜妹" }
+    public var displayName: String { self == .lulu ? L("噜噜") : L("噜妹") }
 }
 
 /// v0.11: which character is drawn. `Role` is the *seat* (A = lulu, B = lumei: the wire value, Firebase paths,
@@ -14,7 +14,7 @@ public enum Role: String, Codable, CaseIterable, Sendable {
 public enum PetCharacter: String, Codable, Sendable, CaseIterable {
     case lulu, lumei
 
-    public var displayName: String { self == .lulu ? "噜噜" : "噜妹" }
+    public var displayName: String { self == .lulu ? L("噜噜") : L("噜妹") }
     public var other: PetCharacter { self == .lulu ? .lumei : .lulu }
     /// A seat's namesake character.
     public init(_ seat: Role) { self = seat == .lulu ? .lulu : .lumei }

@@ -47,14 +47,14 @@ public enum WeatherCondition: String, Codable, Sendable, CaseIterable {
     /// 晴 / 多云 / 阴 / 雾 / 毛毛雨 / 雨 / 雪 / 雷雨.
     public var label: String {
         switch self {
-        case .clear: return "晴"
-        case .partlyCloudy: return "多云"
-        case .cloudy: return "阴"
-        case .fog: return "雾"
-        case .drizzle: return "毛毛雨"
-        case .rain: return "雨"
-        case .snow: return "雪"
-        case .thunder: return "雷雨"
+        case .clear: return L("晴")
+        case .partlyCloudy: return L("多云")
+        case .cloudy: return L("阴")
+        case .fog: return L("雾")
+        case .drizzle: return L("毛毛雨")
+        case .rain: return L("雨")
+        case .snow: return L("雪")
+        case .thunder: return L("雷雨")
         }
     }
 }
@@ -202,7 +202,7 @@ public enum WeatherRefresh {
     public static func ageLabel(fetchedAt: TimeInterval, now: TimeInterval) -> String? {
         let age = now - fetchedAt
         guard age >= ageShownFrom else { return nil }
-        return age < 3600 ? "\(Int(age / 60)) 分钟前" : "\(Int(age / 3600)) 小时前"
+        return age < 3600 ? L("{n} 分钟前", ["n": Int(age / 60)]) : L("{n} 小时前", ["n": Int(age / 3600)])
     }
 
     /// More than 3 hours old: shown as 暂时拿不到天气.
@@ -218,19 +218,18 @@ public enum LocalTime {
         cal.timeZone = TimeZone(identifier: timezone) ?? .current
         let c = cal.dateComponents([.hour, .minute], from: now)
         let h = c.hour ?? 0, m = c.minute ?? 0
-        let period: String
+        let time = ["time": "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m))"]
         switch h {
-        case 0..<6: period = "凌晨"
-        case 6..<12: period = "上午"
-        case 12..<18: period = "下午"
-        default: period = "晚上"
+        case 0..<6: return L("凌晨 {time}", time)
+        case 6..<12: return L("上午 {time}", time)
+        case 12..<18: return L("下午 {time}", time)
+        default: return L("晚上 {time}", time)
         }
-        return "\(period) \(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m))"
     }
 }
 
 public enum WeatherText {
-    public static let unavailable = "暂时拿不到天气"
+    public static var unavailable: String { L("暂时拿不到天气") }
 
     /// "下午 3:20".
     public static func localTime(timezone: String, now: Date) -> String { LocalTime.format(timezone: timezone, now: now) }

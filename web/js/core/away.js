@@ -3,9 +3,10 @@
 // (the Mac's stalePokeMs: replayed old ones aren't news).
 
 import { decodeReply, isRemindAck, REMINDER_KINDS } from "./remind.js";
+import * as i18n from "./i18n.js";
 
 export const STALE_POKE_MS = 5 * 60 * 1000;
-export const CARD_TITLE = "你不在的时候 TA 来过";
+export const CARD_TITLE = i18n.tk("你不在的时候 TA 来过");
 
 /** A poke or reminder reply that is too old to show. */
 export function isStale(msg, now) {
@@ -65,11 +66,11 @@ export function summaryParts(s) {
   if (s.text) out.push(`💬 ${s.text}`);
   if (s.sticker) out.push(`🧸 ${s.sticker}`);
   if (s.poke) out.push(`❤️ ${s.poke}`);
-  if (s.water) out.push("💧 叫你喝水" + times(s.water));
-  if (s.stand) out.push("🧍 叫你起来动动" + times(s.stand));
-  if (s.acks) out.push("✅ TA 回应了提醒" + times(s.acks));
-  if (s.later) out.push("⏰ TA 说等会儿" + times(s.later));
-  if (s.visits) out.push(`🏃 来找过你 ${s.visits} 次`);
-  if (s.unknown) out.push(`✨ ${s.unknown} 条新版本消息`);
+  if (s.water) out.push(i18n.t("💧 叫你喝水") + times(s.water));
+  if (s.stand) out.push(i18n.t("🧍 叫你起来动动") + times(s.stand));
+  if (s.acks) out.push(i18n.t("✅ TA 回应了提醒") + times(s.acks));
+  if (s.later) out.push(i18n.t("⏰ TA 说等会儿") + times(s.later));
+  if (s.visits) out.push(i18n.t("🏃 来找过你 {n} 次", { n: s.visits }));
+  if (s.unknown) out.push(i18n.t("✨ {n} 条新版本消息", { n: s.unknown }));
   return out;
 }

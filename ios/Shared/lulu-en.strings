@@ -1,0 +1,23 @@
+/* Read by LuluL10n (the app's language setting decides, not only the system's). */
+"widget_name" = "LuluPet";
+"widget_description" = "See what your partner’s or friend’s Lulu is up to, send a heart, or remind them to drink water.";
+"sample_name" = "Lumei";
+"sample_status" = "Online";
+"sample_place" = "Shanghai";
+"sample_line" = "Don’t skip lunch today";
+"open_app" = "Open LuluPet";
+"after_pairing" = "Once you’re paired, their Lulu shows up here";
+"queued_heart" = "Heart";
+"queued_water" = "water reminder";
+"queued_separator" = ", ";
+"queued_line" = "⏳ %@: open the app to send";
+"send_heart" = "Heart";
+"remind_water" = "Remind";
+"me" = "Me";
+"no_message" = "No messages yet";
+"last_line" = "%1$@: %2$@";
+"lumei_home" = "Lumei’s at home";
+"lulu_home" = "Lulu’s at home";
+"help" = "Help";
+"ok" = "OK";
+"cancel" = "Cancel";

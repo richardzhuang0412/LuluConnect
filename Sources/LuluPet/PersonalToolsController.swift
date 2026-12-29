@@ -297,12 +297,12 @@ final class PersonalToolsController {
         switch event {
         case .focusDone(let next):
             let minutes = Int(((next == .longBreak ? pomodoroConfig.longBreak : pomodoroConfig.shortBreak) / 60).rounded())
-            let text = minutes >= 1 ? "专注完成！休息 \(minutes) 分钟吧" : "专注完成！休息一下吧"
-            deliver(BubbleItem(header: "🍅 番茄钟", content: .text(text), message: nil, autoHide: 8), character: who, happy: true)
+            let text = minutes >= 1 ? L("专注完成！休息 {n} 分钟吧", ["n": minutes]) : L("专注完成！休息一下吧")
+            deliver(BubbleItem(header: L("🍅 番茄钟"), content: .text(text), message: nil, autoHide: 8), character: who, happy: true)
         case .breakDone:
-            let item = BubbleItem(header: "🍅 番茄钟", content: .text("休息好啦，开始下一个番茄？"), message: nil,
-                                  buttons: [BubbleButton(title: "开始", action: { [weak self] in self?.menuAction(.start) }),
-                                            BubbleButton(title: "先不了", action: {})])
+            let item = BubbleItem(header: L("🍅 番茄钟"), content: .text(L("休息好啦，开始下一个番茄？")), message: nil,
+                                  buttons: [BubbleButton(title: L("开始"), action: { [weak self] in self?.menuAction(.start) }),
+                                            BubbleButton(title: L("先不了"), action: {})])
             deliver(item, character: who, happy: false)
         }
     }
@@ -413,12 +413,12 @@ final class PersonalToolsController {
             pet.playOnce(.happy)
         }
         let item = BubbleItem(
-            header: water ? "💧 喝水" : "🧍 站立",
-            content: .text(water ? "该喝水啦 💧" : "站起来动一动～"),
+            header: water ? L("💧 喝水") : L("🧍 站立"),
+            content: .text(water ? L("该喝水啦 💧") : L("站起来动一动～")),
             message: nil,
-            buttons: [BubbleButton(title: water ? "喝了 ✓" : "好的 ✓", action: { [weak self] in
+            buttons: [BubbleButton(title: water ? L("喝了 ✓") : L("好的 ✓"), action: { [weak self] in
                           if self?.claimBubble(kind, id) == true { self?.complied(kind) } }),
-                      BubbleButton(title: "等会儿", action: { [weak self] in
+                      BubbleButton(title: L("等会儿"), action: { [weak self] in
                           if self?.claimBubble(kind, id) == true { self?.snoozed(kind) } })],
             onClose: { [weak self] in
                 if self?.claimBubble(kind, id) == true { self?.dismissed(kind) } })   // clicked away: start over, no cup

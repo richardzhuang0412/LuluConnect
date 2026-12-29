@@ -8,6 +8,7 @@
 import { reminders as R, reminderStatus, v2 } from "./deps.js";
 import { store } from "./store.js";
 import { isActive } from "./activity.js";
+import { t } from "../core/i18n.js";
 
 const TICK_MS = 60_000;
 const SNOOZE_S = 600;
@@ -37,15 +38,15 @@ export function loadTools() { return decodeTools(store.get("toolsSettings", null
 export const toolsCopy = {
   name: (k) => v2.pomodoro.reminderName(k),
   emoji: (k) => v2.pomodoro.reminderEmoji(k),
-  pomodoroHint: "专注一段时间，到点宠物提醒你休息；专注中宠物安静，TA 的消息先攒着，喝水 / 站立 / 眼药水照常提醒",
+  get pomodoroHint() { return t("专注一段时间，到点宠物提醒你休息；专注中宠物安静，TA 的消息先攒着，喝水 / 站立 / 眼药水照常提醒"); },
   explanation(k, interval) {
-    const act = k === "water" ? "喝水" : "起来动一动";
-    const tail = k === "water" ? "点「喝了」记一杯；" : "点「好的」收到；";
-    return `开着的话，你用电脑累计满 ${v2.pomodoro.minutes(interval)} 分钟，宠物会跑出来提醒你${act}。${tail}「等会儿」10 分钟后再提醒。`
-      + "离开电脑 5 分钟以上会重新计时；勿扰、专注时也照常提醒。";
+    const n = v2.pomodoro.minutes(interval);
+    return k === "water"
+      ? t("开着的话，你用电脑累计满 {n} 分钟，宠物会跑出来提醒你喝水。点「喝了」记一杯；「等会儿」10 分钟后再提醒。离开电脑 5 分钟以上会重新计时；勿扰、专注时也照常提醒。", { n })
+      : t("开着的话，你用电脑累计满 {n} 分钟，宠物会跑出来提醒你起来动一动。点「好的」收到；「等会儿」10 分钟后再提醒。离开电脑 5 分钟以上会重新计时；勿扰、专注时也照常提醒。", { n });
   },
   cycleLine(k, status) {
-    if (status?.phase === "waiting") return `到点啦，马上提醒你${k === "water" ? "喝水" : "起来动动"}`;
+    if (status?.phase === "waiting") return k === "water" ? t("到点啦，马上提醒你喝水") : t("到点啦，马上提醒你起来动动");
     return v2.pomodoro.cycleLine(k, status);
   },
 };

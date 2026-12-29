@@ -6,6 +6,8 @@
 
 import { h } from "./dom.js";
 import { store } from "./store.js";
+import { t } from "../core/i18n.js";
+import * as i18n from "../core/i18n.js";
 
 const SMALL = { width: 300, height: 260 };
 const BIG = { width: 340, height: 400 };
@@ -27,13 +29,13 @@ export function createPip({ world, worldHome, compose, composeHome, backdrop, on
   const tool = (label, title, fn) => h("button.pip-tool", { type: "button", title, "aria-label": title, onclick: fn }, label);
 
   function mount(doc) {
-    const eye = tool("👁️", "眼药水", () => onEye());
+    const eye = tool("👁️", t("眼药水"), () => onEye());
     eye.classList.add("eye");
     bar = h("div.pip-bar",
-      paired ? tool("❤️", "给TA发一颗爱心", () => onHeart()) : null,   // 一个人用: nobody to send to
-      paired ? tool("💬", "传话", () => toggleCompose()) : null,
+      paired ? tool("❤️", t("给TA发一颗爱心"), () => onHeart()) : null,   // 一个人用: nobody to send to
+      paired ? tool("💬", t("传话"), () => toggleCompose()) : null,
       eye,
-      tool("↩︎", "回到大窗口", () => back()));
+      tool("↩︎", t("回到大窗口"), () => back()));
     root.classList.add("pip");
     root.append(h("div.pip-world", world.element), bar, h("div.pip-compose", { hidden: true }));
     world.mountIn(doc);
@@ -48,8 +50,8 @@ export function createPip({ world, worldHome, compose, composeHome, backdrop, on
     const size = store.get("pipSize") || SMALL;
     win = await window.documentPictureInPicture.requestWindow({ width: size.width || SMALL.width, height: size.height || SMALL.height });
     const doc = win.document;
-    doc.title = "噜噜";
-    doc.documentElement.lang = "zh-CN";
+    doc.title = t("噜噜");
+    doc.documentElement.lang = i18n.getLang() === "en" ? "en" : "zh-CN";
     css(doc, "css/app.css");
     css(doc, "css/pip.css");
     root = doc.body;
@@ -58,7 +60,7 @@ export function createPip({ world, worldHome, compose, composeHome, backdrop, on
   }
 
   function openSim(host) {
-    sim = h("div.pip-sim", { "aria-label": "小窗（模拟）" });
+    sim = h("div.pip-sim", { "aria-label": t("小窗（模拟）") });
     host.append(sim);
     win = window;
     root = sim;
@@ -120,7 +122,7 @@ export function createPip({ world, worldHome, compose, composeHome, backdrop, on
     const l = eyeLabel();
     eye.hidden = !l;
     eye.textContent = l || "👁️";
-    eye.classList.toggle("due", l.includes("该滴了"));
+    eye.classList.toggle("due", l === t("👁️ 该滴了"));
   }
 
   return {

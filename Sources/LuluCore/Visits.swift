@@ -13,8 +13,8 @@ public enum Visits {
     /// Stay after the last bubble is gone (text / sticker / unknown kinds).
     public static let bubbleDwell: TimeInterval = 2
 
-    public static let visitGreeting = "来看看你～想你啦"
-    public static let offlineLine = "TA 现在不在哦，等会儿再去找TA吧"
+    public static var visitGreeting: String { L("来看看你～想你啦") }
+    public static var offlineLine: String { L("TA 现在不在哦，等会儿再去找TA吧") }
 
     /// Couple clip names, in `assets/couples.json`.
     public enum CoupleMove: String, Sendable, CaseIterable { case hug, kiss, nuzzle }
@@ -24,8 +24,8 @@ public enum Visits {
     public static func coupleMove(for kind: Message.Kind, text: String? = nil, label: String? = nil) -> CoupleMove {
         if kind == .visit { return .hug }
         let words = [text, label].compactMap { $0 }.joined(separator: " ")
-        if words.contains("亲亲") || words.contains("么么哒") { return .kiss }
-        if words.contains("想你") || words.contains("抱抱") { return .hug }
+        if words.contains("亲亲") || words.contains("么么哒") { return .kiss }  // i18n-ignore: matches typed words
+        if words.contains("想你") || words.contains("抱抱") { return .hug }  // i18n-ignore: matches typed words
         return .nuzzle
     }
 
@@ -84,8 +84,8 @@ public enum Visits {
     /// 亲亲 → kisses, 想你 / 抱抱 → hugs. Nil = no such word.
     public static func keywordCouples(text: String?) -> [String]? {
         guard let text else { return nil }
-        if text.contains("亲亲") { return ["kiss", "kiss_2", "kiss_sit"] }
-        if text.contains("想你") || text.contains("抱抱") { return ["hug", "hug_sit", "nuzzle", "comfort", "hug_bed"] }
+        if text.contains("亲亲") { return ["kiss", "kiss_2", "kiss_sit"] }  // i18n-ignore: matches typed words
+        if text.contains("想你") || text.contains("抱抱") { return ["hug", "hug_sit", "nuzzle", "comfort", "hug_bed"] }  // i18n-ignore: matches typed words
         return nil
     }
 
@@ -245,18 +245,18 @@ extension Visits {
     }
 
     /// Toast when the pet is back from a delivery.
-    public static let deliveredToast = "送到啦 ❤️"
+    public static var deliveredToast: String { L("送到啦 ❤️") }
     /// v0.25 prank meeting (reactions.json `"host"`): the visited pet answers this long after the prank clip starts.
     public static let prankReactionDelay: TimeInterval = 0.9
     /// v0.25: a prank meeting ends by itself after this long even if its clip never reports the end (longest clip: 6.3 s).
     public static let prankTimeout: TimeInterval = 9
     /// Partner offline, a text / sticker was still sent (queued on the server for them).
-    public static let offlineQueuedLine = "TA 不在，先放在 TA 那儿啦"
+    public static var offlineQueuedLine: String { L("TA 不在，先放在 TA 那儿啦") }
     /// Partner never came online with this pair code (not set up / not paired yet).
-    public static let notPairedLine = "还没和 TA 配对哦～把配对码发给 TA，TA 填好就能串门啦"
-    public static let notPairedQueuedLine = "还没和 TA 配对哦～消息先存着，TA 配好就能收到"
+    public static var notPairedLine: String { L("还没和 TA 配对哦～把配对码发给 TA，TA 填好就能串门啦") }
+    public static var notPairedQueuedLine: String { L("还没和 TA 配对哦～消息先存着，TA 配好就能收到") }
     /// Card title for what the partner sent while our pet was over at theirs.
-    public static let tripCardTitle = "在TA那边的时候，TA说："
+    public static var tripCardTitle: String { L("在TA那边的时候，TA说：") }
 
     /// Text and stickers are worth leaving for an offline partner; a poke / "去找TA" is only meaningful live.
     public static func sendsWhenOffline(_ kind: Message.Kind) -> Bool { kind == .text || kind == .sticker }
@@ -270,7 +270,7 @@ extension Visits {
     /// Collision: the loser's pet stays at the winner's desk this long, then runs home.
     public static let collisionLoserAway: TimeInterval = 12
     /// Header of the winner's message, kept on the loser's desk until the loser's pet is home again.
-    public static let pinnedHeader = "TA 留下的话"
+    public static var pinnedHeader: String { L("TA 留下的话") }
 
     /// One step of the collision dance, for "my side".
     public enum CollisionStep: Equatable, Sendable {
@@ -518,7 +518,7 @@ extension Visits {
     /// stays on our pet as "TA 留下的话" (unread until acknowledged).
     public static let visitorMaxStay: TimeInterval = 45
     /// The small button on a text / sticker bubble: acknowledges it (same as clicking the bubble).
-    public static let ackTitle = "收到 ❤️"
+    public static var ackTitle: String { L("收到 ❤️") }
 
     /// What the staying visitor does now.
     public enum StayDecision: Equatable, Sendable {
