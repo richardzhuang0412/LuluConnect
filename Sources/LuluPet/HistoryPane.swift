@@ -182,7 +182,7 @@ struct HistorySwitcherBar: View {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help(r.unread > 0 ? "看和\(r.title)的记录（\(r.unread) 条未读）" : "看和\(r.title)的记录")
+                    .help(r.unread > 0 ? L("看和{name}的记录（{n} 条未读）", ["name": r.title, "n": r.unread]) : L("看和{name}的记录", ["name": r.title]))
                     .id(r.id)
                 }
             }
@@ -280,7 +280,7 @@ struct HistoryPane: View {
                             .background(Circle().fill(Self.accent.opacity(0.14)))
                     }
                     .buttonStyle(.plain)
-                    .help("发送爱心")
+                    .help(L("发送爱心"))
                 }
                 if !model.stickers.isEmpty {
                     Button { showStickers.toggle() } label: {
@@ -291,9 +291,9 @@ struct HistoryPane: View {
                             .background(Circle().fill(Self.accent.opacity(showStickers ? 0.22 : 0.12)))
                     }
                     .buttonStyle(.plain)
-                    .help("发个表情")
+                    .help(L("发个表情"))
                 }
-                TextField("和\(partnerName)聊点什么…", text: $draft)
+                TextField(L("和{name}聊点什么…", ["name": partnerName]), text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5, design: .rounded))
                     .focused($inputFocused)
@@ -306,7 +306,7 @@ struct HistoryPane: View {
                         if new.utf16.count > Message.maxTextLength { draft = Message.clampText(new) }
                     }
                 Button(action: submitChat) {
-                    Text("发送")
+                    Text(L("发送"))
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -353,7 +353,7 @@ struct HistoryPane: View {
                 LazyVStack(spacing: 6) {
                     if model.hasMore {
                         Button { model.loadOlder() } label: {
-                            Text("更早的 ↑")
+                            Text(L("更早的 ↑"))
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                                 .foregroundStyle(Self.accent)
                                 .padding(.horizontal, 12)
@@ -364,7 +364,7 @@ struct HistoryPane: View {
                         .padding(.vertical, 4)
                     }
                     if model.loaded && model.messages.isEmpty {
-                        Text("还没有记录，给\(partnerName)发第一条吧～")
+                        Text(L("还没有记录，给{name}发第一条吧～", ["name": partnerName]))
                             .font(.system(size: 12, design: .rounded))
                             .foregroundStyle(.secondary)
                             .padding(.top, 120)
@@ -445,7 +445,7 @@ struct HistoryPane: View {
                         .foregroundStyle(Self.failRed)
                 }
                 .buttonStyle(.plain)
-                .help("再发一次")
+                .help(L("再发一次"))
                 .padding(.horizontal, 8)
                 if let h = model.helper, h.id == m.id { helperLine(h.line) }
             }
@@ -469,7 +469,7 @@ struct HistoryPane: View {
             .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 1.0, green: 0.95, blue: 0.9)))
             .contentShape(Rectangle())
             .onTapGesture { if line.link { NSWorkspace.shared.open(UnsentHelp.helpURL) } }
-            .help(line.link ? "打开帮助：怎么建自己的数据库" : "")
+            .help(line.link ? L("打开帮助：怎么建自己的数据库") : "")
             .padding(.horizontal, 6)
     }
 
@@ -510,16 +510,16 @@ struct HistoryPane: View {
                 } else {
                     Text("🧸").font(.system(size: 30))
                 }
-                Text(model.labels[id] ?? "表情")
+                Text(model.labels[id].map { L($0) } ?? L("表情"))
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(Color(white: 0.45))
             }
             .padding(5)
             .background(RoundedRectangle(cornerRadius: 12).fill(mine ? Self.accent.opacity(0.14) : Color.white))
         case .poke:
-            chip("❤️", mine ? "送出一颗爱心" : "\(partnerName)送来一颗爱心", mine: mine)
+            chip("❤️", mine ? L("送出一颗爱心") : L("{name}送来一颗爱心", ["name": partnerName]), mine: mine)
         case .visit:
-            chip("🏃", mine ? "去找\(partnerName)玩" : "\(partnerName)来找你玩", mine: mine)
+            chip("🏃", mine ? L("去找{name}玩", ["name": partnerName]) : L("{name}来找你玩", ["name": partnerName]), mine: mine)
         case .text:
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 quoteLine(m, mine: mine)
@@ -529,10 +529,10 @@ struct HistoryPane: View {
             if let line = Visits.remindHistoryLine(m, fromMe: mine) {
                 chip(String(line.prefix(1)), String(line.dropFirst(2)), mine: mine)
             } else {
-                bubble("［新版本消息］", mine: mine, faint: true)
+                bubble(L("［新版本消息］"), mine: mine, faint: true)
             }
         case .unknown:
-            bubble("［新版本消息］", mine: mine, faint: true)
+            bubble(L("［新版本消息］"), mine: mine, faint: true)
         }
     }
 

@@ -585,10 +585,10 @@ final class EyeDropsController: NSObject {
         let p = EyeDrops.progress(settings: settings, today: data.days, now: nowMs, tz: tz, nag: nag, catchUp: catchUpMs)
         let line: String
         switch syncState {
-        case .solo: line = "只在这台 Mac（单人模式）"
-        case .ok: line = pending.isEmpty ? "已和网页版同步 ✓" : "同步中…"
-        case .failed: line = "同步失败，稍后重试"
-        case .unknown: line = "正在和网页版同步…"
+        case .solo: line = L("只在这台 Mac（单人模式）")
+        case .ok: line = pending.isEmpty ? L("已和网页版同步 ✓") : L("同步中…")
+        case .failed: line = L("同步失败，稍后重试")
+        case .unknown: line = L("正在和网页版同步…")
         }
         panel.update(settings: settings, progress: p, syncLine: line, syncOK: syncState == .ok && pending.isEmpty)
         env.menu()?.setEyedrops(settings.enabled ? L("👁️ 眼药水") + " \(p.done)/\(p.total)" : nil)
@@ -733,9 +733,9 @@ final class EyeDropsPanelModel: ObservableObject {
     /// 「这台 Mac」 / 「网页」 / 「另一台 Mac」.
     func deviceLabel(_ device: String?) -> String? {
         guard let device else { return nil }
-        if device == myDevice { return "这台 Mac" }
-        return device.hasPrefix("web-") ? "网页" : "另一台 Mac"
+        if device == myDevice { return L("这台 Mac") }
+        return device.hasPrefix("web-") ? L("网页") : L("另一台 Mac")
     }
 
-    static let explanation = "每天到点，宠物冒个气泡提醒你滴眼药水。点「滴了」打卡；「等会儿」或不理，15 分钟后再提醒，每次最多提醒 3 遍。电脑睡着错过的，2 小时内醒来会补提醒。配对后设置和打卡会和你自己的网页版同步（TA 看不到）。勿扰 / 专注时也照常提醒。"
+    static var explanation: String { L("每天到点，宠物冒个气泡提醒你滴眼药水。点「滴了」打卡；「等会儿」或不理，15 分钟后再提醒，每次最多提醒 3 遍。电脑睡着错过的，2 小时内醒来会补提醒。配对后设置和打卡会和你自己的网页版同步（TA 看不到）。勿扰 / 专注时也照常提醒。") }
 }

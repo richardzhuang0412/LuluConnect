@@ -12,6 +12,7 @@
 // directly (not through deps.js) so node can test it without a DOM.
 
 import * as C from "../core/custom-reminders.js";
+import * as i18n from "../core/i18n.js";
 
 const REFRESH_MS = 30 * 60_000;
 const MAX_TIMER_MS = 60_000;
@@ -266,9 +267,9 @@ export function createCustomReminders({ sync, deviceId, scheduler, store, tz, no
   function save({ id, title, schedule, enabled }) {
     const t = C.checkTitle(title);
     if (t.error) return { error: t.error };
-    if (!schedule || (schedule.kind !== "interval" && schedule.kind !== "daily")) return { error: "提醒时间不对" };
+    if (!schedule || (schedule.kind !== "interval" && schedule.kind !== "daily")) return { error: i18n.t("提醒时间不对") };
     const prev = id ? items[id] : null;
-    if (!prev && C.visible(items).length >= C.MAX_COUNT) return { error: `最多 ${C.MAX_COUNT} 条自定义提醒` };
+    if (!prev && C.visible(items).length >= C.MAX_COUNT) return { error: i18n.t("最多 {max} 条自定义提醒", { max: C.MAX_COUNT }) };
     const next = C.edit(prev && !prev.deleted ? prev : null, { id: id ?? C.newId(), title: t.title, schedule, enabled: enabled !== false }, now(), me);
     applied(prev, next);
     if (showing.has(next.id) && (!next.enabled || prev?.anchor !== next.anchor)) close(next.id, null);
@@ -322,9 +323,9 @@ export function createCustomReminders({ sync, deviceId, scheduler, store, tz, no
     refresh,
     /** Test hook (dev pages): 等会儿 after `ms` instead of 10 minutes. */
     setSnoozeMs(ms) { snoozeMs = () => ms; },
-    syncLine: () => (!sync ? "一个人用：只在这个浏览器"
-      : syncState === "ok" ? (pending.items.length || Object.keys(pending.occ).length ? "同步中…" : "已和你的其他设备同步 ✓")
-        : syncState === "failed" ? "同步失败，稍后重试" : "同步中…"),
+    syncLine: () => (!sync ? i18n.t("一个人用：只在这个浏览器")
+      : syncState === "ok" ? (pending.items.length || Object.keys(pending.occ).length ? i18n.t("同步中…") : i18n.t("已和你的其他设备同步 ✓"))
+        : syncState === "failed" ? i18n.t("同步失败，稍后重试") : i18n.t("同步中…")),
     limits: { title: C.TITLE_LIMIT, count: C.MAX_COUNT, times: C.MAX_DAILY_TIMES, intervalMax: C.INTERVAL_MAX },
   };
 }

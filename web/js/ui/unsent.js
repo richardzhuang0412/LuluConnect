@@ -5,7 +5,7 @@
 
 import { h } from "./dom.js";
 import { unsentHelp, UNSENT_TEXT, createHelperSlot } from "../core/link.js";
-import { helpTarget, HELP_URL } from "./help.js";
+import { helpTarget, helpURL } from "./help.js";
 import * as i18n from "../core/i18n.js";
 
 export { createHelperSlot };
@@ -16,7 +16,7 @@ export { createHelperSlot };
  */
 export function openRelayHelp(win = globalThis.window, { publicURL = false } = {}) {
   const desktop = win?.luluDesktop ?? globalThis.window?.luluDesktop ?? null;
-  if (publicURL && !desktop?.isDesktop) { win?.open?.(HELP_URL + "#relay-full", "_blank", "noopener"); return; }
+  if (publicURL && !desktop?.isDesktop) { win?.open?.(helpURL("#relay-full"), "_blank", "noopener"); return; }
   const [how, url] = helpTarget("relay-full", { desktop, base: win?.document?.baseURI ?? globalThis.document?.baseURI ?? "" });
   if (how === "external") desktop.openExternal(url);
   else win?.open?.(url, "_blank", "noopener");
@@ -26,7 +26,7 @@ export function openRelayHelp(win = globalThis.window, { publicURL = false } = {
 export function unsentHelpEl(trouble, hosted, { cls = "div.unsent-help", publicURL = false } = {}) {
   const { text, link } = unsentHelp(trouble, hosted);
   return h(cls, { role: "note" }, text, link
-    ? h("a.unsent-help-link", { href: HELP_URL + "#relay-full", target: "_blank", rel: "noopener",
+    ? h("a.unsent-help-link", { href: helpURL("#relay-full"), target: "_blank", rel: "noopener",
       onclick: (e) => { e.preventDefault(); openRelayHelp(e.currentTarget.ownerDocument.defaultView ?? window, { publicURL }); } }, i18n.t(UNSENT_TEXT.busyLink))
     : null);
 }

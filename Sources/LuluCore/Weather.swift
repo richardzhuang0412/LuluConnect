@@ -239,10 +239,11 @@ public enum WeatherText {
     public static func line(name: String, place: WeatherPlace, snapshot: WeatherSnapshot?, now: Date) -> String {
         let t = now.timeIntervalSince1970
         let time = localTime(timezone: place.timezone, now: now)
+        let at = L("{name}那边：{place}", ["name": name, "place": place.name])
         guard let s = snapshot, !WeatherRefresh.isStale(fetchedAt: s.fetchedAt, now: t) else {
-            return "\(name)那边：\(place.name) \(unavailable) · \(time)"
+            return "\(at) \(unavailable) · \(time)"
         }
-        var out = "\(name)那边：\(place.name) \(s.condition.emoji(isDay: s.isDay)) \(Int(s.temperature.rounded()))° · \(time)"
+        var out = "\(at) \(s.condition.emoji(isDay: s.isDay)) \(Int(s.temperature.rounded()))° · \(time)"
         if let age = WeatherRefresh.ageLabel(fetchedAt: s.fetchedAt, now: t) { out += " · \(age)" }
         return out
     }
@@ -324,15 +325,15 @@ extension SpriteCatalog {
 /// Fixed data for `--fake-weather` and offscreen screenshots (no network).
 public enum FakeWeather {
     public static let places: [WeatherPlace] = [
-        WeatherPlace(name: "洛杉矶", admin: "加利福尼亚", country: "美国", latitude: 34.05, longitude: -118.24, timezone: "America/Los_Angeles"),
-        WeatherPlace(name: "上海", admin: "上海", country: "中国", latitude: 31.23, longitude: 121.47, timezone: "Asia/Shanghai"),
+        WeatherPlace(name: "洛杉矶", admin: "加利福尼亚", country: "美国", latitude: 34.05, longitude: -118.24, timezone: "America/Los_Angeles"),   // i18n-ignore: test data
+        WeatherPlace(name: "上海", admin: "上海", country: "中国", latitude: 31.23, longitude: 121.47, timezone: "Asia/Shanghai"),   // i18n-ignore: test data
     ]
 
     /// 洛杉矶 ☀️ 24° (27 / 16), 上海 🌧 19° (21 / 17); any other place ⛅ 20°.
     public static func snapshot(for place: WeatherPlace, now: TimeInterval) -> WeatherSnapshot {
         switch place.name {
-        case "洛杉矶": return WeatherSnapshot(condition: .clear, temperature: 24, high: 27, low: 16, windSpeed: 12, isDay: true, fetchedAt: now)
-        case "上海": return WeatherSnapshot(condition: .rain, temperature: 19, high: 21, low: 17, windSpeed: 18, isDay: true, fetchedAt: now)
+        case "洛杉矶": return WeatherSnapshot(condition: .clear, temperature: 24, high: 27, low: 16, windSpeed: 12, isDay: true, fetchedAt: now)   // i18n-ignore: test data
+        case "上海": return WeatherSnapshot(condition: .rain, temperature: 19, high: 21, low: 17, windSpeed: 18, isDay: true, fetchedAt: now)   // i18n-ignore: test data
         default: return WeatherSnapshot(condition: .partlyCloudy, temperature: 20, high: 23, low: 15, windSpeed: 10, isDay: true, fetchedAt: now)
         }
     }

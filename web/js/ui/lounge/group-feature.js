@@ -135,7 +135,7 @@ export function createGroupFeature({ deviceId, isQuiet = () => false, openRoom =
     };
     controller = createLoungeController({
       channel, wander: !dev.noWander,
-      stickerLabel: (id) => stickerById(id)?.label ?? null,
+      stickerLabel: (id) => { const l = stickerById(id)?.label; return l ? i18n.t(l) : null; },
       stickerAllowed: (id) => !!stickerApi.byId(id),
       onGather: async (msg) => {
         // 勿扰 / 专注, or (Windows) a fullscreen app in front: only the badge, the room does not pop up

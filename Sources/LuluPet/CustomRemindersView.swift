@@ -17,14 +17,14 @@ struct CustomRemindersView: View {
                                          self.editing = nil
                                      })
             } else {
-                Text("自定义提醒").font(.headline)
+                Text(L("自定义提醒")).font(.headline)
                 Text(model.customRemindersSynced
-                     ? "到点桌宠会冒气泡提醒你。和你在网页版 / Windows / 手机上的自定义提醒同步。同一次提醒只在你正在用的那台设备上出现，在哪台点了「完成了」「等会儿」，别的设备也跟着收起。桌宠藏起来、全屏或 Mac 睡着时先不打扰，回来后补一次；错过超过 2 小时的就不补了。"
-                     : "到点桌宠会冒气泡提醒你。一个人模式：只在这台 Mac 上。桌宠藏起来、全屏或 Mac 睡着时先不打扰，回来后补一次；错过超过 2 小时的就不补了。")
+                     ? L("到点桌宠会冒气泡提醒你。和你在网页版 / Windows / 手机上的自定义提醒同步。同一次提醒只在你正在用的那台设备上出现，在哪台点了「完成了」「等会儿」，别的设备也跟着收起。桌宠藏起来、全屏或 Mac 睡着时先不打扰，回来后补一次；错过超过 2 小时的就不补了。")
+                     : L("到点桌宠会冒气泡提醒你。一个人模式：只在这台 Mac 上。桌宠藏起来、全屏或 Mac 睡着时先不打扰，回来后补一次；错过超过 2 小时的就不补了。"))
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if model.customReminders.isEmpty {
-                    Text("还没有自定义提醒").foregroundStyle(.secondary)
+                    Text(L("还没有自定义提醒")).foregroundStyle(.secondary)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
@@ -36,8 +36,8 @@ struct CustomRemindersView: View {
                                             .font(.footnote).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Button("编辑…") { editing = reminder }
-                                        .accessibilityLabel("编辑\(reminder.title)")
+                                    Button(L("编辑…")) { editing = reminder }
+                                        .accessibilityLabel(L("编辑{title}", ["title": reminder.title]))
                                 }
                             }
                         }
@@ -46,15 +46,15 @@ struct CustomRemindersView: View {
                     .frame(height: 210)
                 }
                 HStack {
-                    Button("添加提醒…") {
+                    Button(L("添加提醒…")) {
                         editing = CustomReminder(title: "", schedule: .interval(minutes: 60), anchor: .now)
                     }
                     .disabled(model.customReminders.count >= CustomReminder.maxCount)
                     if model.customReminders.count >= CustomReminder.maxCount {
-                        Text("最多 \(CustomReminder.maxCount) 条").font(.footnote).foregroundStyle(.secondary)
+                        Text(L("最多 {max} 条", ["max": CustomReminder.maxCount])).font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
+                    Button(L("完成")) { dismiss() }.keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -66,10 +66,10 @@ struct CustomRemindersView: View {
     private func summary(_ reminder: CustomReminder) -> String {
         let schedule: String
         switch reminder.schedule {
-        case .interval(let minutes): schedule = "每隔 \(minutes) 分钟"
-        case .daily(let minutes): schedule = "每天 " + minutes.map(EyeDrops.formatTime).joined(separator: "、")
+        case .interval(let minutes): schedule = L("每隔 {n} 分钟", ["n": minutes])
+        case .daily(let minutes): schedule = L("每天 {times}", ["times": minutes.map(EyeDrops.formatTime).joined(separator: L10n.language == "zh" ? "、" : ", ")])
         }
-        return reminder.anchor == nil ? "已暂停 · \(schedule)" : schedule
+        return reminder.anchor == nil ? L("已暂停 · {schedule}", ["schedule": schedule]) : schedule
     }
 
     private func save(_ title: String, schedule: CustomReminder.Schedule, enabled: Bool, id: UUID) {
@@ -134,37 +134,37 @@ private struct CustomReminderEditor: View {
     var body: some View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let titleTooLong = trimmedTitle.count > CustomReminder.titleLimit
-        Text(isNew ? "添加提醒" : "编辑提醒").font(.headline)
-        TextField("提醒名称", text: $title, prompt: Text("例如：休息一下"))
+        Text(isNew ? L("添加提醒") : L("编辑提醒")).font(.headline)
+        TextField(L("提醒名称"), text: $title, prompt: Text(L("例如：休息一下")))
         if titleTooLong {
-            Text("名称最多 \(CustomReminder.titleLimit) 个字（现在 \(trimmedTitle.count) 个）。")
+            Text(L("名称最多 {max} 个字（现在 {n} 个）。", ["max": CustomReminder.titleLimit, "n": trimmedTitle.count]))
                 .font(.footnote).foregroundStyle(.red)
         }
-        Picker("提醒方式", selection: $mode) {
-            Text("按间隔").tag(Mode.interval)
-            Text("每天定时").tag(Mode.daily)
+        Picker(L("提醒方式"), selection: $mode) {
+            Text(L("按间隔")).tag(Mode.interval)
+            Text(L("每天定时")).tag(Mode.daily)
         }
         .pickerStyle(.segmented)
         if mode == .interval {
-            TextField("间隔分钟数", text: $interval, prompt: Text("例如：45"))
-            Text("每隔 N 分钟（从开启或修改时算起），输入 1 到 \(CustomReminder.Schedule.intervalRange.upperBound) 分钟。")
+            TextField(L("间隔分钟数"), text: $interval, prompt: Text(L("例如：45")))
+            Text(L("每隔 N 分钟（从开启或修改时算起），输入 1 到 {max} 分钟。", ["max": CustomReminder.Schedule.intervalRange.upperBound]))
                 .font(.footnote).foregroundStyle(.secondary)
         } else {
-            TextField("每天的提醒时间", text: $dailyTimes, prompt: Text("10:00, 12:00, 16:00"))
-            Text("按这台 Mac 的时间、24 小时制填写；多个时间用逗号分隔（最多 \(CustomReminder.Schedule.maxDailyTimes) 个），例如 10:00, 12:00, 16:00。")
+            TextField(L("每天的提醒时间"), text: $dailyTimes, prompt: Text("10:00, 12:00, 16:00"))
+            Text(L("按这台 Mac 的时间、24 小时制填写；多个时间用逗号分隔（最多 {max} 个），例如 10:00, 12:00, 16:00。", ["max": CustomReminder.Schedule.maxDailyTimes]))
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        Toggle("启用提醒", isOn: $enabled)
+        Toggle(L("启用提醒"), isOn: $enabled)
         HStack {
             if !isNew {
-                Button("删除…", role: .destructive) { confirmDelete = true }
-                    .confirmationDialog("删除这条提醒？", isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button("删除", role: .destructive, action: delete)
+                Button(L("删除…"), role: .destructive) { confirmDelete = true }
+                    .confirmationDialog(L("删除这条提醒？"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button(L("删除"), role: .destructive, action: delete)
                     }
             }
             Spacer()
-            Button("取消", action: cancel).keyboardShortcut(.cancelAction)
-            Button("保存") {
+            Button(L("取消"), action: cancel).keyboardShortcut(.cancelAction)
+            Button(L("保存")) {
                 guard let schedule, !trimmedTitle.isEmpty, !titleTooLong else { return }
                 save(trimmedTitle, schedule, enabled)
             }

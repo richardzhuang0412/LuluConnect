@@ -223,6 +223,22 @@ public enum VisitGeometry {
                        y: min(max(origin.y, target.minY), max(target.minY, target.maxY - size.height)))
     }
 
+    /// Whether a pet window counts as on a display: its middle (30 % off each side) is, at least partly.
+    public static func isOnScreen(origin: CGPoint, size: CGSize, screens: [CGRect]) -> Bool {
+        let middle = CGRect(origin: origin, size: size).insetBy(dx: size.width * 0.3, dy: size.height * 0.3)
+        return screens.contains { $0.intersects(middle) }
+    }
+
+    /// Where the resting pet goes after the displays changed; nil = stays. Its display is gone → onto the nearest one.
+    /// `saved` = the spot the user chose, given only while the pet is away from it for that reason: back there once
+    /// that display is connected again. `screens` = visible frames.
+    public static func originAfterScreenChange(current: CGPoint, saved: CGPoint?, size: CGSize, screens: [CGRect]) -> CGPoint? {
+        if let saved, saved != current, isOnScreen(origin: saved, size: size, screens: screens) { return saved }
+        if isOnScreen(origin: current, size: size, screens: screens) { return nil }
+        let origin = clampHome(origin: current, size: size, screens: screens)
+        return origin == current ? nil : origin
+    }
+
     /// Seconds to run `distance` points.
     public static func runDuration(_ distance: CGFloat, speed: CGFloat = Visits.runSpeed) -> TimeInterval {
         TimeInterval(abs(distance) / speed)

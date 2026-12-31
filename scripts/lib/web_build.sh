@@ -29,20 +29,25 @@ web_run_tests() {
   fi
 }
 
-# web_english_gate DEST: take the English download page and the link to it out of a copy of web/ until ENGLISH_RELEASED
-# (the app's own flag; unreadable = not yet). Fails when either is still there. Also used by the app bundles.
+# web_english_gate DEST: take the English download and help pages (en/) and the links to them out of a copy of web/ until ENGLISH_RELEASED
+# (the app's own flag; unreadable = not yet). Fails when any is still there. Also used by the app bundles.
 web_english_gate() {
   local dest="$1"
   if grep -q '^export const ENGLISH_RELEASED = true;' "$dest/js/core/i18n.js"; then return 0; fi
   rm -rf "$dest/en"
-  sed -i.bak '/href="en\//d' "$dest/download.html" && rm -f "$dest/download.html.bak"
-  if [[ -e "$dest/en" ]] || grep -Eq "href=[\"']/?en/" "$dest/download.html"; then
-    echo "✗ the English download page is in $dest, but English is not released" >&2; return 1
-  fi
+  [[ ! -e "$dest/en" ]] || { echo "✗ the English pages are in $dest, but English is not released" >&2; return 1; }
+  local page
+  for page in download.html help.html; do
+    [[ -f "$dest/$page" ]] || continue
+    sed -i.bak '/href="en\//d' "${dest:?}/${page:?}" && rm -f "${dest:?}/${page:?}.bak"
+    if grep -Eq "href=[\"']/?en/" "$dest/$page"; then
+      echo "✗ $page in $dest still links to an English page, but English is not released" >&2; return 1
+    fi
+  done
 }
 
 # web_stage DEST VERSION: copy what is served into DEST — web/ minus tests, dev harnesses and notes — and write
-# version.json; the English download page is left out until ENGLISH_RELEASED. Nothing else (no source maps, no build step: the web app is plain static files).
+# version.json; the English pages are left out until ENGLISH_RELEASED. Nothing else (no source maps, no build step: the web app is plain static files).
 web_stage() {
   local dest="$1" ver="$2"
   mkdir -p "$dest"

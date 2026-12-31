@@ -226,7 +226,8 @@ export function kindOf(transport, method, segs = [], root = "pairs") {
 }
 
 /** (v0.36.1: a request refused as 「不是官方客户端」 by core/official.js is counted as status "blocked", not "4xx"; in the observe-only mode "report" a served request that WOULD have been refused
- * is counted as "wouldblock" instead of its own status.)
+ * is counted as "wouldblock" instead of its own status. A ≤ 0.25 client refused by core/cutoff.js is counted as "cutoff"
+ * (after 0.38.0; "4xx" before): no active room, still a source, so its retries stay visible.)
  * Status class: "2xx" (101 counts as success), "2xxedge" (v0.30.3: a ≤ 0.25 client's tools read answered from the
  * Worker's edge cache, worker/src/edge-cache.js, without the Durable Object), "3xx", "4xx", "429", "429room" /
  * "429writes" (the room's request / write bucket, core/relay.js THROTTLE_HEADER), "429streams" / "429subs" (the room's
@@ -295,12 +296,12 @@ export async function describeRequest(request, url = new URL(request.url)) {
  * Counts a described request once its answer is known. Rooms only when the relay knew the id; devices on success;
  * sources (per-source volume) unless the id was unknown (404: scanners must not make a source per guess).
  */
-export function recordRequest(collector, d, status, { why = null, blocked = false, overQuota = false, wouldBlock = false, throttle = null, memo = false, edge = false, country = null, at } = {}) {
+export function recordRequest(collector, d, status, { why = null, blocked = false, overQuota = false, cutoff = false, wouldBlock = false, throttle = null, memo = false, edge = false, country = null, at } = {}) {
   if (!collector || !d) return;
-  const cls = blocked ? "blocked" : overQuota ? "overquota" : wouldBlock && status < 400 ? "wouldblock" : statusClass(status, throttle, memo, edge);
+  const cls = blocked ? "blocked" : overQuota ? "overquota" : cutoff ? "cutoff" : wouldBlock && status < 400 ? "wouldblock" : statusClass(status, throttle, memo, edge);
   collector.add({
     section: d.section, client: d.client, kind: d.kind, status: cls, country, at,
-    room: !blocked && !overQuota && status !== 404 && status < 500 ? d.room : null,   // a refused request is no active room / source
+    room: !blocked && !overQuota && !cutoff && status !== 404 && status < 500 ? d.room : null,   // a refused request is no active room / source
     device: cls === "2xx" ? d.device : null,
     source: !blocked && !overQuota && status !== 404 ? d.source ?? d.room ?? null : null,
     ua: d.ua ?? null, tag: d.tag ?? null,

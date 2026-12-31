@@ -9,6 +9,7 @@
 import { v2, TZ } from "./deps.js";
 import { store } from "./store.js";
 import { isActive } from "./activity.js";
+import * as i18n from "../core/i18n.js";
 
 const SETTINGS_EVERY_MS = 30 * 60_000;   // v0.25.1 (was 10 min)
 const KEEP_DAYS = 14;
@@ -249,11 +250,11 @@ export function createEyedrops({ sync, deviceId, scheduler, show, hide, onChange
     /** Today's `time` had already passed when the settings were last changed today (so it isn't reminded today). */
     beforeSetup: (time) => settings.at > 0 && E.dayKey(settings.at, TZ) === todayKey() && E.slotInstant(todayKey(), time, TZ) < settings.at,
     showing: () => showingSlot,
-    syncLine: () => (!sync ? "只在这个浏览器" : syncState === "ok" ? "已和家里的 Mac 同步 ✓" : syncState === "failed" ? "同步失败，稍后重试" : "同步中…"),
+    syncLine: () => (!sync ? i18n.t("只在这个浏览器") : syncState === "ok" ? i18n.t("已和家里的 Mac 同步 ✓") : syncState === "failed" ? i18n.t("同步失败，稍后重试") : i18n.t("同步中…")),
     /** Title / PiP bar: 「👁️ 2/4」, 「👁️ 该滴了」 while a reminder is up; "" when off. */
     titleBit() {
       if (!settings.enabled) return "";
-      return showingSlot ? "👁️ 该滴了" : E.badge(progress());
+      return showingSlot ? i18n.t("👁️ 该滴了") : E.badge(progress());
     },
     markDone, undo, later, apply,
     refresh: () => pullSettings(),

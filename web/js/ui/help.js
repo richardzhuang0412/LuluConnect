@@ -6,23 +6,25 @@
 // #update, #uninstall, #windows-blocked, #solo, #feedback (怎么给作者提意见).
 
 import { h } from "./dom.js";
-import { t } from "../core/i18n.js";
+import { t, getLang } from "../core/i18n.js";
 
 export const HELP_URL = "https://app.richzlulupet.com/help";
+/** The public help page in the app's language: HELP_URL, or its English copy (web/en/help.html, /en/help). */
+export const helpURL = (hash = "") => (getLang() === "en" ? HELP_URL.replace(/help$/, "en/help") : HELP_URL) + hash;
 /** The download / install guide (download.html; files come from our own domain, reachable from mainland China). */
 export const DOWNLOAD_URL = "https://app.richzlulupet.com/download";
 
 /** Where 「帮助」 goes: [how, url]. `desktop` = window.luluDesktop (Windows) or null; `base` = this page's URL. */
 export function helpTarget(section = "", { desktop = null, base = "" } = {}) {
   const hash = section ? `#${section}` : "";
-  if (desktop?.isDesktop && typeof desktop.openExternal === "function") return ["external", HELP_URL + hash];
-  return ["tab", new URL(`help.html${hash}`, base).href];
+  if (desktop?.isDesktop && typeof desktop.openExternal === "function") return ["external", helpURL(hash)];
+  return ["tab", new URL(`${getLang() === "en" ? "en/" : ""}help.html${hash}`, base).href];
 }
 
 /** Where 「下载 / 安装教程」 goes: the download page, the same way as helpTarget. */
 export function downloadTarget({ desktop = null, base = "" } = {}) {
-  if (desktop?.isDesktop && typeof desktop.openExternal === "function") return ["external", DOWNLOAD_URL];
-  return ["tab", new URL("download.html", base).href];
+  if (desktop?.isDesktop && typeof desktop.openExternal === "function") return ["external", getLang() === "en" ? DOWNLOAD_URL.replace(/download$/, "en/download") : DOWNLOAD_URL];
+  return ["tab", new URL(`${getLang() === "en" ? "en/" : ""}download.html`, base).href];
 }
 
 /** A button that opens the download / install guide (also the place to hand a friend the install steps). */

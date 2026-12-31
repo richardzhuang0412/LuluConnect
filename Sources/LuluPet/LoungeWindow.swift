@@ -58,7 +58,7 @@ final class LoungeModel: ObservableObject {
         var coming: String
     }
 
-    @Published var title = "🏠 客厅"
+    @Published var title = L("🏠 客厅")
     @Published var who = ""
     @Published var size: RoomLayout.Size = .m
     @Published var banner: Banner?
@@ -96,7 +96,7 @@ private struct LoungeTop: View {
                 Text(model.title).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(LoungeStyle.ink).lineLimit(1)
                 Text(model.who).font(.system(size: 12, design: .rounded)).foregroundStyle(LoungeStyle.muted).lineLimit(1)
                 Spacer(minLength: 4)
-                Button { model.onGather() } label: { Text("🎮 开黑集合").font(.system(size: 12, weight: .semibold, design: .rounded)) }
+                Button { model.onGather() } label: { Text(L("🎮 开黑集合")).font(.system(size: 12, weight: .semibold, design: .rounded)) }
                     .buttonStyle(Pill(primary: true)).demoAnchor("lounge-gather")
                 if model.size != .s {
                     HStack(spacing: 2) {
@@ -105,8 +105,8 @@ private struct LoungeTop: View {
                         }
                     }
                 }
-                Button("—") { model.onCollapse() }.buttonStyle(Pill(ghost: true)).help("收起").demoAnchor("lounge-collapse")
-                Button("✕") { model.onClose() }.buttonStyle(Pill(ghost: true)).help("关上客厅")
+                Button("—") { model.onCollapse() }.buttonStyle(Pill(ghost: true)).help(L("收起")).demoAnchor("lounge-collapse")
+                Button("✕") { model.onClose() }.buttonStyle(Pill(ghost: true)).help(L("关上客厅"))
             }
             .padding(.horizontal, 12)
             .frame(height: LoungeStyle.barHeight)
@@ -117,9 +117,9 @@ private struct LoungeTop: View {
                     if !b.coming.isEmpty { Text(b.coming).font(.system(size: 12, design: .rounded)).foregroundStyle(LoungeStyle.muted).lineLimit(1) }
                     Spacer(minLength: 4)
                     if b.canAnswer {
-                        answer("来了", .in, primary: true)
-                        answer("等我 5 分钟", .later)
-                        answer("这次不了", .out)
+                        answer(L("来了@@gather"), .in, primary: true)
+                        answer(L("等我 5 分钟"), .later)
+                        answer(L("这次不了"), .out)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -163,7 +163,7 @@ private struct LoungeBottom: View {
         VStack(spacing: 0) {
             if model.emoteBar {
                 HStack(spacing: 6) {
-                    Text("我的宠物：").font(.system(size: 12, design: .rounded)).foregroundStyle(LoungeStyle.muted)
+                    Text(L("我的宠物：")).font(.system(size: 12, design: .rounded)).foregroundStyle(LoungeStyle.muted)
                     ForEach(LoungeModel.emotes, id: \.token) { e in
                         Button(e.label) { model.onEmote(e.token) }.buttonStyle(.plain).font(.system(size: 20)).help(e.help)
                             .padding(.horizontal, 6).background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.965, green: 0.937, blue: 0.9)))
@@ -173,25 +173,25 @@ private struct LoungeBottom: View {
                 .padding(.horizontal, 12).frame(height: LoungeStyle.emoteHeight).background(Color.white)
             }
             HStack(spacing: 6) {
-                Text("发给").font(.system(size: 12, design: .rounded)).foregroundStyle(LoungeStyle.muted)
+                Text(L("发给")).font(.system(size: 12, design: .rounded)).foregroundStyle(LoungeStyle.muted)
                 Menu {
-                    Button("大家") { model.to = "" }
+                    Button(L("大家@@to")) { model.to = "" }
                     ForEach(model.recipients) { r in Button("@\(r.nick)") { model.to = r.id } }
                 } label: {
-                    Text(model.to.isEmpty ? "大家" : "@" + (model.recipients.first { $0.id == model.to }?.nick ?? "?")).font(.system(size: 12, weight: .bold, design: .rounded))
+                    Text(model.to.isEmpty ? L("大家@@to") : "@" + (model.recipients.first { $0.id == model.to }?.nick ?? "?")).font(.system(size: 12, weight: .bold, design: .rounded))
                 }
                 .menuStyle(.borderlessButton).fixedSize()
-                TextField("说点什么…（回车发送）", text: $model.draft)
+                TextField(L("说点什么…（回车发送）"), text: $model.draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, design: .rounded))
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Capsule().fill(Color.white)).overlay(Capsule().stroke(Color.black.opacity(0.12)))
                     .focused($focused)
                     .onSubmit { send() }
-                Button("发送") { send() }.buttonStyle(Pill()).disabled(model.draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("😀") { model.showStickers.toggle() }.buttonStyle(Pill()).help("表情")
+                Button(L("发送")) { send() }.buttonStyle(Pill()).disabled(model.draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("😀") { model.showStickers.toggle() }.buttonStyle(Pill()).help(L("表情"))
                     .popover(isPresented: $model.showStickers) { stickerGrid }
-                Button("👉") { model.onPoke() }.buttonStyle(Pill()).help("戳一下")
+                Button("👉") { model.onPoke() }.buttonStyle(Pill()).help(L("戳一下"))
             }
             .padding(.horizontal, 12).frame(height: LoungeStyle.composeHeight).background(Color.white.opacity(0.55))
             ScrollViewReader { proxy in
@@ -206,10 +206,10 @@ private struct LoungeBottom: View {
                                     .foregroundStyle(line.system || line.former ? LoungeStyle.muted : LoungeStyle.ink).lineLimit(2)
                                 if line.unsent {
                                     Button { model.onResend(line.id) } label: {
-                                        Text("没发出去 · 重发").font(.system(size: 11.5, weight: .medium, design: .rounded)).underline()
+                                        Text(L("没发出去 · 重发")).font(.system(size: 11.5, weight: .medium, design: .rounded)).underline()
                                             .foregroundStyle(Color(red: 0.84, green: 0.27, blue: 0.27))
                                     }
-                                    .buttonStyle(.plain).help("再发一次")
+                                    .buttonStyle(.plain).help(L("再发一次"))
                                     .layoutPriority(1)
                                 }
                             }
@@ -222,7 +222,7 @@ private struct LoungeBottom: View {
                                     .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 1.0, green: 0.95, blue: 0.9)))
                                     .contentShape(Rectangle())
                                     .onTapGesture { if h.link { NSWorkspace.shared.open(UnsentHelp.helpURL) } }
-                                    .help(h.link ? "打开帮助：怎么建自己的数据库" : "")
+                                    .help(h.link ? L("打开帮助：怎么建自己的数据库") : "")
                             }
                         }
                         if let s = model.status { Text(s).font(.system(size: 12, design: .rounded)).foregroundStyle(.red) }
@@ -515,7 +515,7 @@ final class LoungeWindow: NSPanel {
         bottom = NSHostingView(rootView: LoungeBottom(model: model))
         super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 300),
                    styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-        title = "噜噜客厅"
+        title = L("噜噜客厅")
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = true }

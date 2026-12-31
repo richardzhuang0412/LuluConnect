@@ -30,7 +30,7 @@ final class CustomRemindersController {
     }
 
     private typealias R = CustomReminderRules
-    static let header = "⏰ 自定义提醒"
+    static var header: String { L("⏰ 自定义提醒@@bubble") }
 
     /// The settings sheet redraws.
     var onChange: (() -> Void)?
@@ -250,8 +250,8 @@ final class CustomRemindersController {
         NSLog("[lulu] custom: shown %@ occ %lld", id, occ)
         env.showBubble(BubbleItem(
             header: Self.header, content: .text(r.title), message: nil,
-            buttons: [BubbleButton(title: "完成了", action: { [weak self] in self?.finish(id, serial: s, snooze: false) }),
-                      BubbleButton(title: "等会儿", action: { [weak self] in self?.finish(id, serial: s, snooze: true) })],
+            buttons: [BubbleButton(title: L("完成了"), action: { [weak self] in self?.finish(id, serial: s, snooze: false) }),
+                      BubbleButton(title: L("等会儿"), action: { [weak self] in self?.finish(id, serial: s, snooze: true) })],
             onClose: { [weak self] in self?.finish(id, serial: s, snooze: false) },
             onShown: { [weak self] in
                 // Queued behind another bubble and closed elsewhere meanwhile: take it away again.

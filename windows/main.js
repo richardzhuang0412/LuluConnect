@@ -1009,7 +1009,8 @@ function createTray() {
 // 在系统浏览器里打开（不再打开本地 .md / GitHub）。固定地址，经过同一个 isWebURL 检查。
 const FIREBASE_GUIDE_URL = "https://app.richzlulupet.com/help#firebase";
 function openFirebaseGuide() {
-  if (isWebURL(FIREBASE_GUIDE_URL)) shell.openExternal(FIREBASE_GUIDE_URL);
+  const url = i18n.getLang() === "en" ? FIREBASE_GUIDE_URL.replace("/help", "/en/help") : FIREBASE_GUIDE_URL;
+  if (isWebURL(url)) shell.openExternal(url);
 }
 
 // 全局快捷键：Windows 和纯 X11 的 Linux 有；Wayland 会话（Ubuntu / Fedora 的默认）不注册：那里要走 GNOME 的「全局快捷键」

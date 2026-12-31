@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRelay } from "../node/server.mjs";
-import { approvedAppRows, displayClient, buildReport, category, macVersionsFromGit, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR, upgradeAdoption, latestRelease, LATEST_SHARE_MIN, LATEST_SHARE_AFTER_DAYS, OLD_SHARE_MAX } from "../../scripts/relay_daily_report.mjs";
+import { approvedAppRows, displayClient, buildReport, category, macVersionsFromGit, refusedOld, projection, abnormalSources, trendDays, sparkline, digest, PLAN, ABNORMAL_FACTOR, upgradeAdoption, latestRelease, LATEST_SHARE_MIN, LATEST_SHARE_AFTER_DAYS, OLD_SHARE_MAX } from "../../scripts/relay_daily_report.mjs";
 import { dayHour, addDays } from "../core/stats.js";
 
 const SCRIPT = new URL("../../scripts/relay_daily_report.mjs", import.meta.url).pathname;
@@ -362,4 +362,35 @@ test("feedback section: id, whether it can be replied to, and new follow-ups (§
   assert.match(markdown, /`fedcba9876543210` · 不可回复/);
   assert.match(markdown, /### 新的追问[\s\S]*`0123456789abcdef`[\s\S]*> 还是坏的/);
   assert.match(summary.join("\n"), /新追问 1 条/);
+});
+
+test("停用旧版: refused ≤ 0.25 requests are a line of their own, not messages, errors, presence or DO requests (old relay: 4xx, new relay: cutoff)", () => {
+  for (const status of ["4xx", "cutoff"]) {
+    const x = {
+      [`pairs|windows 0.25.0|rest.w.messages|${status}`]: 700, [`pairs|mac b411|rest.w.presence|${status}`]: 200, [`pairs|windows 0.24.0|sse.messages|${status}`]: 100,
+      "-|windows 0.25.0|preflight|2xx": 50,
+      "pairs|windows 0.37.0|rest.w.messages|2xx": 30, "pairs|windows 0.37.0|rest.w.messages|4xx": 5, "pairs|windows 0.37.0|ws.w.presence|2xx": 200,
+    };
+    const macVersions = [{ version: "0.25.0", build: 411 }];
+    const d = digest(x, macVersions);
+    assert.equal(d.refused, 1000);
+    assert.equal(d.refusedAs4xx, status === "4xx" ? 1000 : 0);
+    assert.deepEqual(d.byStatus, { cutoff: 1000, "2xx": 280, "4xx": 5 });
+    assert.equal(Object.entries(d.byCategory).find(([c]) => c.startsWith("消息"))[1], 35);
+    assert.equal(d.byCategory["在线心跳"], 200);
+    assert.deepEqual(d.billing, { worker: 1085, do: 45 }, "30 + 5 HTTP + 200 frames / 20; the Worker still answers the refused ones");
+    const day = "2026-12-30", distinct = { rooms: { pairs: 1, groups: 0 }, devices: 1, devicesByClient: { "windows 0.37.0": 1 }, final: false };
+    const { markdown } = buildReport({ day, macVersions, dayData: { day, hours: { 1: { x, cc: {} } }, distinct }, daysData: { days: [
+      { day: addDays(day, -1), hours: 24, x: { "pairs|windows 0.25.0|rest.w.messages|4xx": 800 }, distinct }, { day, hours: 1, x, distinct }] } });
+    assert.match(markdown, /\| 消息写入 \| 35 \| \+35 \|/);
+    assert.match(markdown, /\| 出错（4xx \/ 429 \/ 5xx） \| 5 \|/);
+    assert.match(markdown, /\| 旧版被拒（≤ 0\.25 已停用，403） \| 1,000 \| \+200（\+25\.0%） \|/);
+    assert.match(markdown, /每台活跃设备每天约 285 次/);
+    assert.match(markdown, /已停用的旧版（≤ 0\.25）还在重试 1,000 次/);
+    assert.doesNotMatch(markdown, /Retry-After/);
+    assert.equal(markdown.includes("这版中转还没把被拒的旧版分开记"), status === "4xx");
+  }
+  assert.equal(refusedOld("windows 0.26.0", "rest.w.messages", "4xx"), false);
+  assert.equal(refusedOld("windows 0.25.0", "rest.w.messages", "429"), false);
+  assert.equal(refusedOld("windows 0.25.0", "invalid", "4xx"), false);
 });

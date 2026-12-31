@@ -9,7 +9,7 @@ import { resizeTimes, commitTimes } from "./eyedrop-times.js";
 import { createCustomRemindersCard } from "./custom-reminders-card.js";
 
 const DOT = { done: "✓", showing: "⏰", upcoming: "○", missed: "–", unconfirmed: "–", past: "·" };
-const DOT_TITLE = { done: "滴了", showing: "正在提醒", upcoming: "还没到", missed: "错过了", unconfirmed: "没确认", past: "今天已过（设好之前就过了，今天不提醒）" };
+const DOT_TITLE = { done: i18n.tk("滴了"), showing: i18n.tk("正在提醒"), upcoming: i18n.tk("还没到"), missed: i18n.tk("错过了"), unconfirmed: i18n.tk("没确认"), past: i18n.tk("今天已过（设好之前就过了，今天不提醒）") };
 
 /** A small switch (checkbox role=switch). */
 export function toggle(checked, label, onChange) {
@@ -29,7 +29,7 @@ export function stepper(value, { min, max, step = 1, label, format = (v) => Stri
 /** ⓘ with the long explanation (hover / tap). */
 export function info(text) {
   const tip = h("span.info-tip", { role: "tooltip" }, text);
-  const b = h("button.info", { type: "button", "aria-label": "这是什么？", "aria-expanded": "false" }, "?", tip);
+  const b = h("button.info", { type: "button", "aria-label": i18n.t("这是什么？"), "aria-expanded": "false" }, "?", tip);
   b.addEventListener("click", (e) => { e.stopPropagation(); const on = !b.classList.contains("open"); b.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); });
   b.addEventListener("blur", () => b.classList.remove("open"));
   return b;
@@ -49,28 +49,28 @@ export function createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettin
   function pomodoroCard() {
     const p = pomodoro.state();
     const pill = (label, filled, fn) => h(filled ? "button.pill-btn.filled" : "button.pill-btn", { type: "button", onclick: () => { fn(); render(); } }, label);
-    const buttons = p.phase === "idle" ? [pill("开始专注", true, pomodoro.start)]
-      : [pill(pomodoro.isPaused() ? "继续" : "暂停", true, pomodoro.pauseResume),
-        p.phase !== "focus" ? pill("跳过休息", false, pomodoro.skipBreak) : null,
-        pill("结束", false, pomodoro.stop)];
+    const buttons = p.phase === "idle" ? [pill(i18n.t("开始专注"), true, pomodoro.start)]
+      : [pill(pomodoro.isPaused() ? i18n.t("继续") : i18n.t("暂停"), true, pomodoro.pauseResume),
+        p.phase !== "focus" ? pill(i18n.t("跳过休息"), false, pomodoro.skipBreak) : null,
+        pill(i18n.t("结束"), false, pomodoro.stop)];
     const s = reminders.settings();
     const minutes = (key, label, max) => h("div.tool-row",
       h("span.tool-label", label),
-      stepper(Math.round(s.pomodoro[key] / 60), { min: 1, max, label, format: (v) => `${v} 分钟` },
+      stepper(Math.round(s.pomodoro[key] / 60), { min: 1, max, label, format: (v) => i18n.t("{n} 分钟", { n: v }) },
         (v) => save({ ...s, pomodoro: { ...s.pomodoro, [key]: v * 60 } })));
     return card(".pomodoro",
-      head("🍅 番茄钟", info(toolsCopy.pomodoroHint)),
+      head(i18n.t("🍅 番茄钟"), info(toolsCopy.pomodoroHint)),
       h("div.tool-state", { class: p.phase !== "idle" ? "on" : null }, pomodoro.stateLine()),
       h("div.pill-row", buttons),
       h("details.tool-more",
-        h("summary", pomodoro.durations() + " · 调时长"),
-        minutes("focus", "专注", 120),
-        minutes("shortBreak", "短休息", 60),
-        minutes("longBreak", "长休息", 120),
-        h("div.tool-row", h("span.tool-label", "几轮一次长休息"),
-          stepper(s.pomodoro.roundsPerLong, { min: 1, max: 8, label: "几轮一次长休息", format: (v) => `${v} 轮` },
+        h("summary", i18n.t("{durations} · 调时长", { durations: pomodoro.durations() })),
+        minutes("focus", i18n.t("专注"), 120),
+        minutes("shortBreak", i18n.t("短休息"), 60),
+        minutes("longBreak", i18n.t("长休息"), 120),
+        h("div.tool-row", h("span.tool-label", i18n.t("几轮一次长休息")),
+          stepper(s.pomodoro.roundsPerLong, { min: 1, max: 8, label: i18n.t("几轮一次长休息"), format: (v) => i18n.t("{n} 轮", { n: v }) },
             (v) => save({ ...s, pomodoro: { ...s.pomodoro, roundsPerLong: v } }))),
-        h("div.tool-note", "新的时长从下一个阶段开始算")));
+        h("div.tool-note", i18n.t("新的时长从下一个阶段开始算"))));
   }
 
   function reminderCard(kind) {
@@ -82,11 +82,11 @@ export function createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettin
       head(`${C.emoji(kind)} ${C.name(kind)}`, info(C.explanation(kind, s[kind + "Interval"])),
         toggle(on, C.name(kind), (v) => save({ ...s, [kind + "Enabled"]: v }))),
       h("div.tool-row", { class: on ? null : "off" },
-        h("span.tool-label", `每用电脑 ${minutes} 分钟`),
-        stepper(minutes, { min: 5, max: 180, step: 5, label: "间隔", disabled: !on, format: (v) => `${v}` },
+        h("span.tool-label", i18n.t("每用电脑 {n} 分钟", { n: minutes })),
+        stepper(minutes, { min: 5, max: 180, step: 5, label: i18n.t("间隔"), disabled: !on, format: (v) => `${v}` },
           (v) => save({ ...s, [kind + "Interval"]: v * 60 }))),
       on ? h("div.tool-live", reminders.cycleLine(kind)) : null,
-      kind === "water" ? h("div.tool-live", `今天喝了 ${reminders.cups()} 杯 💧`) : null);
+      kind === "water" ? h("div.tool-live", i18n.t("今天喝了 {n} 杯 💧", { n: reminders.cups() })) : null);
   }
 
   function eyedropsCard() {
@@ -99,15 +99,16 @@ export function createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettin
       eyedrops.apply({ ...next, times: v.times });
       render();
     };
-    const dots = h("div.eye-dots", { role: "list", "aria-label": "今天的眼药水" }, p.slots.map((d) => {
+    const dots = h("div.eye-dots", { role: "list", "aria-label": i18n.t("今天的眼药水") }, p.slots.map((d) => {
       const slot = eyedrops.todaySlot(d.time);
       const e = eyedrops.entry(d.time);
       const state = d.state === "missed" && eyedrops.beforeSetup(d.time) ? "past" : d.state;
-      const where = state === "done" && d.device ? (d.device.startsWith("web-") ? "网页" : "Mac") : state === "past" ? "今天已过" : "";
+      const where = state === "done" && d.device ? (d.device.startsWith("web-") ? i18n.t("网页") : "Mac") : state === "past" ? i18n.t("今天已过") : "";
+      const status = where && state === "done" ? i18n.t("滴了（{device}）", { device: where }) : i18n.t(DOT_TITLE[state] ?? "");
       return h("button.eye-dot", { type: "button", role: "listitem", dataset: { state },
-        title: `${d.time} ${DOT_TITLE[state] ?? ""}${where && state === "done" ? `（${where}）` : ""} · 点一下${state === "done" ? "撤销" : "补记「滴了」"}`,
+        title: `${d.time} ${state === "done" ? i18n.t("{status} · 点一下撤销", { status }) : i18n.t("{status} · 点一下补记「滴了」", { status })}`,
         onclick: () => {
-          if (d.state === "done") { if (!eyedrops.undo(slot)) toast(e ? "只能撤销这个网页标的" : "已经撤销了"); }
+          if (d.state === "done") { if (!eyedrops.undo(slot)) toast(e ? i18n.t("只能撤销这个网页标的") : i18n.t("已经撤销了")); }
           else eyedrops.markDone(slot);
           render();
         } },
@@ -129,7 +130,7 @@ export function createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettin
     if (editingTimes) {
       const err = h("div.tool-note.eye-times-error", { role: "alert", hidden: !timesError }, timesError ?? "");
       const group = h("div.eye-times", draftTimes.map((t, i) => {
-        const input = h("input.time-input", { type: "time", value: t, step: "60", "aria-label": `第 ${i + 1} 次的时间` });
+        const input = h("input.time-input", { type: "time", value: t, step: "60", "aria-label": i18n.t("第 {n} 次的时间", { n: i + 1 }) });
         input.addEventListener("change", () => {
           draftTimes[i] = input.value;
           if (timesError && eyedrops.validate(draftTimes).ok) { timesError = null; err.hidden = true; }
@@ -144,16 +145,16 @@ export function createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettin
       times = [group, err];
     }
     return card(".eyedrops",
-      head("👁️💧 眼药水", info("到点宠物冒气泡提醒你滴眼药水；点「滴了」打卡，「等会儿」15 分钟后再提醒，同一次最多提醒 3 遍。设置和打卡跟家里的 Mac 同步。勿扰、专注时也照常提醒。"),
-        toggle(s.enabled, "眼药水提醒", (v) => apply({ enabled: v }))),
+      head(i18n.t("👁️💧 眼药水"), info(i18n.t("到点宠物冒气泡提醒你滴眼药水；点「滴了」打卡，「等会儿」15 分钟后再提醒，同一次最多提醒 3 遍。设置和打卡跟家里的 Mac 同步。勿扰、专注时也照常提醒。")),
+        toggle(s.enabled, i18n.t("眼药水提醒"), (v) => apply({ enabled: v }))),
       s.enabled ? [
-        h("div.eye-progress", h("strong", `👁️ 今天 ${p.done}/${p.total}`), h("span.muted.small", eyedrops.syncLine())),
+        h("div.eye-progress", h("strong", i18n.t("👁️ 今天 {done}/{total}", { done: p.done, total: p.total })), h("span.muted.small", eyedrops.syncLine())),
         dots,
         h("div.tool-row",
-          h("span.tool-label", `一天 ${n} 次`),
-          stepper(n, { min: 1, max: 8, label: "一天几次" }, (v) => {
+          h("span.tool-label", i18n.t("一天 {n} 次", { n })),
+          stepper(n, { min: 1, max: 8, label: i18n.t("一天几次") }, (v) => {
             const next = resizeTimes(s.times, v);
-            if (next.length < v) { toast("再加就太挤啦：两次之间至少隔 30 分钟"); return; }
+            if (next.length < v) { toast(i18n.t("再加就太挤啦：两次之间至少隔 30 分钟")); return; }
             draftTimes = null; timesError = null;
             apply({ times: next });
           }),
@@ -162,10 +163,10 @@ export function createToolsTab({ pomodoro, reminders, eyedrops, custom, onSettin
               if (editingTimes && !commit()) return;        // invalid: stay editing, the error shows, the last valid set stays saved
               editingTimes = !editingTimes; draftTimes = null; timesError = null;
               render();
-            } }, editingTimes ? "改好了" : "改时间")),
+            } }, editingTimes ? i18n.t("改好了@@button") : i18n.t("改时间"))),
         times,
-        h("label.tool-row.check-row", toggle(s.notify, "同时发系统通知", (v) => apply({ notify: v })), h("span", "同时发系统通知")),
-      ] : h("div.tool-note", "打开后选一天几次，时间会自动填好，也可以单独改。"));
+        h("label.tool-row.check-row", toggle(s.notify, i18n.t("同时发系统通知"), (v) => apply({ notify: v })), h("span", i18n.t("同时发系统通知"))),
+      ] : h("div.tool-note", i18n.t("打开后选一天几次，时间会自动填好，也可以单独改。")));
   }
 
   function save(next) { reminders.update(next); onSettingsChange?.(); render(); }

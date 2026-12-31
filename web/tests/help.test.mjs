@@ -9,8 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generatePairCode } from "../js/help-page.js";
-import { HELP_URL, helpTarget, downloadTarget, DOWNLOAD_URL } from "../js/ui/help.js";
+import { HELP_URL, helpURL, helpTarget, downloadTarget, DOWNLOAD_URL } from "../js/ui/help.js";
 import { isValid, PAIR_CODE_ALPHABET } from "../js/core/paircode.js";
+import { setLang } from "../js/core/i18n.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(join(repo, p), "utf8");
@@ -21,7 +22,7 @@ test("help: included in the staged site (public build, own Firebase Hosting) wit
   const dir = mkdtempSync(join(tmpdir(), "lulupet-help-"));
   try {
     execFileSync("bash", ["-c", 'source scripts/lib/web_build.sh && web_stage "$1/public" 0.0.0', "_", dir], { cwd: repo, stdio: "pipe" });
-    for (const f of ["help.html", "css/help.css", "js/help-page.js", "js/ui/help.js", "js/core/paircode.js"]) {
+    for (const f of ["help.html", "en/help.html", "css/help.css", "js/help-page.js", "js/ui/help.js", "js/core/paircode.js"]) {
       assert.ok(existsSync(join(dir, "public", f)), `${f} staged`);
     }
   } finally {
@@ -77,7 +78,7 @@ test("help: the rules block is exactly docs/firebase-setup.md's pairs + groups r
 });
 
 test("help: no real database host, pair code or e-mail (same checks as the Windows privacy scan)", () => {
-  for (const f of ["web/help.html", "web/js/help-page.js", "web/js/ui/help.js", "web/css/help.css"]) {
+  for (const f of ["web/help.html", "web/en/help.html", "web/js/help-page.js", "web/js/ui/help.js", "web/css/help.css"]) {
     const s = read(f);
     assert.doesNotMatch(s, /[A-Za-z0-9-]+\.(firebaseio\.com|firebasedatabase\.app)/, f);
     assert.doesNotMatch(s, /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, f);
@@ -121,6 +122,53 @@ test("download guide button: a tab next to the app in browsers, the public page 
   assert.equal(DOWNLOAD_URL, "https://app.richzlulupet.com/download");
   assert.deepEqual(downloadTarget({ base: "https://app.richzlulupet.com/" }), ["tab", "https://app.richzlulupet.com/download.html"]);
   assert.deepEqual(downloadTarget({ desktop: { isDesktop: true, openExternal() {} }, base: "http://127.0.0.1:5/" }), ["external", DOWNLOAD_URL]);
+  setLang("en");
+  assert.deepEqual(downloadTarget({ base: "https://app.richzlulupet.com/" }), ["tab", "https://app.richzlulupet.com/en/download.html"]);
+  assert.deepEqual(downloadTarget({ desktop: { isDesktop: true, openExternal() {} } }), ["external", "https://app.richzlulupet.com/en/download"]);
+  setLang("zh");
   assert.ok(read("web/js/ui/settings-tab.js").includes("downloadButton()"), "settings has the entry");
   assert.ok(html.includes('href="download.html"'), "help page links to it");
+});
+
+const en = read("web/en/help.html");
+const all = (s, re) => [...s.matchAll(re)].map((m) => m[1] ?? m[0]);
+
+test("help (English): the same ids, links, steps, FAQ items, rules and CSP as the Chinese page, and a link both ways", () => {
+  for (const re of [/\sid="([^"]+)"/g, /<(li|details|h2|h3|h4|tr|button|pre|code)\b/g, /data-copy="([^"]+)"/g, /href="(https?:[^"]+)"/g, /href="(#[^"]*)"/g]) {
+    assert.deepEqual(all(en, re), all(html, re), String(re));
+  }
+  const pre = /<pre class="code" id="rules"[^>]*>[\s\S]*?<\/pre>/;
+  assert.equal(pre.exec(en)[0], pre.exec(html)[0]);
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/;
+  assert.equal(csp.exec(en)[1], csp.exec(html)[1]);
+  assert.match(en, /<html lang="en">/);
+  for (const ref of all(en, /(?:href|src)="(\.\.\/[^"#]+\.\w+)"/g)) assert.ok(existsSync(join(repo, "web/en", ref)), ref);
+  assert.ok(en.includes('href="download.html"') && en.includes("app.richzlulupet.com/en/download"), "the English download page");
+  assert.match(html, /<a href="en\/help\.html" hreflang="en" lang="en" aria-label="English" title="English">EN<\/a>/);
+  assert.match(en, /<a href="\.\.\/help\.html" hreflang="zh-CN" lang="zh-CN">中文<\/a>/);
+  assert.match(read("web/en/download.html"), /<a href="help\.html#install">Help<\/a>/);
+});
+
+test("help (English): Chinese only in the language link and the installed app name; no em dashes; straight apostrophes", () => {
+  const marked = all(en, /<\w+[^>]* lang="zh-CN"[^>]*>([^<]*)<\/\w+>/g);
+  assert.deepEqual([...new Set(marked)].sort(), ["中文", "噜噜桌宠"]);
+  const rest = en.replace(/<\w+[^>]* lang="zh-CN"[^>]*>[^<]*<\/\w+>/g, "");
+  assert.ok(!/\p{Script=Han}/u.test(rest), "no other Chinese");
+  assert.ok(!/[—’‘]/.test(en));
+});
+
+test("help: in English 「帮助」 opens en/help.html next to the app, /en/help from the desktop shells", () => {
+  const desktop = { isDesktop: true, openExternal() {} };
+  setLang("en");
+  try {
+    assert.deepEqual(helpTarget("", { base: "https://app.richzlulupet.com/" }), ["tab", "https://app.richzlulupet.com/en/help.html"]);
+    assert.deepEqual(helpTarget("firebase", { base: "https://x.web.app/?setup=solo" }), ["tab", "https://x.web.app/en/help.html#firebase"]);
+    assert.deepEqual(helpTarget("relay-full", { desktop, base: "http://127.0.0.1:1/" }), ["external", "https://app.richzlulupet.com/en/help#relay-full"]);
+    assert.equal(helpURL("#relay-full"), "https://app.richzlulupet.com/en/help#relay-full");
+  } finally { setLang("zh"); }
+  assert.equal(helpURL("#relay-full"), "https://app.richzlulupet.com/help#relay-full");
+  // every shell that opens the public help page by itself has the English address too
+  for (const f of ["windows/main.js", "android/renderer/android-early.js", "ios/renderer/ios-early.js"]) assert.match(read(f), /replace\("\/help", "\/en\/help"\)/, f);
+  assert.match(read("Sources/LuluCore/RelayLink.swift"), /app\.richzlulupet\.com\/en\/help#relay-full/);
+  assert.match(read("ios/LuluPet/WebHost.swift"), /hasPrefix\("\/en\/help"\)/);
 });

@@ -161,16 +161,20 @@ final class WebHost: NSObject {
         return String(arr.dropFirst().dropLast())
     }
 
-    // MARK: help (bundled web/help.html in a sheet, instead of the public page in Safari)
+    // MARK: help (bundled web/help.html or web/en/help.html in a sheet, instead of the public page in Safari)
 
-    private func openHelp(_ hash: String) {
+    private static func isHelp(_ url: URL) -> Bool { url.path.hasPrefix("/help") || url.path.hasPrefix("/en/help") }
+
+    private func openHelp(_ link: URL) {
+        let page = link.path.hasPrefix("/en/") ? "en/help.html" : "help.html"
+        let hash = link.fragment.map { "#\($0)" } ?? ""
         let controller = UIViewController()
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(AssetSchemeHandler(), forURLScheme: AssetSchemeHandler.scheme)
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
         controller.view = view
-        let url = URL(string: "\(AssetSchemeHandler.origin)/help.html\(hash)")!
+        let url = URL(string: "\(AssetSchemeHandler.origin)/\(page)\(hash)")!
         view.load(URLRequest(url: url))
         controller.title = LuluL10n.text("help")
         controller.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak controller] _ in
@@ -188,8 +192,8 @@ final class WebHost: NSObject {
 
     func openExternal(_ raw: String) {
         guard let url = URL(string: raw), let scheme = url.scheme?.lowercased() else { return }
-        if url.host == "app.richzlulupet.com", url.path.hasPrefix("/help") {
-            openHelp(url.fragment.map { "#\($0)" } ?? "")
+        if url.host == "app.richzlulupet.com", Self.isHelp(url) {
+            openHelp(url)
             return
         }
         guard scheme == "https" || scheme == "http" || scheme == "mailto" else { return }
@@ -284,8 +288,8 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
-            if url.scheme == AssetSchemeHandler.scheme, url.path.hasPrefix("/help") {
-                openHelp(url.fragment.map { "#\($0)" } ?? "")
+            if url.scheme == AssetSchemeHandler.scheme, Self.isHelp(url) {
+                openHelp(url)
             } else {
                 openExternal(url.absoluteString)
             }

@@ -48,9 +48,9 @@ public enum Changelog {
 
     /// The card's text: 「升级到 v0.12.2 啦 · 3 条新功能」, plus 「还有 2 件事待设置」 on a second line when `todos` > 0.
     public static func cardText(current: String, newItems: Int, todos: Int) -> String {
-        var line = "升级到 v\(current) 啦"
-        if newItems > 0 { line += " · \(newItems) 条新功能" }
-        if todos > 0 { line += "\n还有 \(todos) 件事待设置" }
+        var line = L("升级到 v{version} 啦", ["version": current])
+        if newItems > 0 { line += " · " + L("{n} 条新功能", ["n": newItems]) }
+        if todos > 0 { line += "\n" + L("还有 {n} 件事待设置", ["n": todos]) }
         return line
     }
 
@@ -98,23 +98,23 @@ public enum SetupTodos {
                                partnerOlder: Bool, partnerCutoff: CutoffNotice.Warning? = nil, dismissed: Set<String>) -> [SetupTodo] {
         var out: [SetupTodo] = []
         if !hasCity {
-            out.append(SetupTodo(id: cityID, title: "设置我的城市", detail: "设了城市，宠物就能告诉你天气，TA 也能看到你那边的天气",
-                                 button: "去设置", action: .openSettingsCity))
+            out.append(SetupTodo(id: cityID, title: L("设置我的城市"), detail: L("设了城市，宠物就能告诉你天气，TA 也能看到你那边的天气"),
+                                 button: L("去设置"), action: .openSettingsCity))
         }
         if !waterOn && !standOn {
-            out.append(SetupTodo(id: remindersID, title: "开启喝水 / 站立提醒", detail: "宠物会按时提醒你喝水、站起来动一动",
-                                 button: "去设置", action: .openToolsTab))
+            out.append(SetupTodo(id: remindersID, title: L("开启喝水 / 站立提醒"), detail: L("宠物会按时提醒你喝水、站起来动一动"),
+                                 button: L("去设置"), action: .openToolsTab))
         }
         if paired && partnerOlder {
             // `partnerCutoff` = the stop applies to TA: the row says so (the red line before and on the day), as the web's does
             let stop = partnerCutoff.map { w in
-                if w.phase == .over, let v = w.version { return "TA 还在用 v\(v)，已被停用，TA 更新后才能收到消息。复制提醒，用微信等发给 TA" }
+                if w.phase == .over, let v = w.version { return L("TA 还在用 v{version}，已被停用，TA 更新后才能收到消息。复制提醒，用微信等发给 TA", ["version": v]) }
                 return w.line
             }
             let maybe = partnerCutoff != nil && partnerCutoff?.version == nil
-            out.append(SetupTodo(id: partnerUpgradeID, title: maybe ? "TA 的版本可能比你旧" : "TA 的版本比你旧",
-                                 detail: stop ?? "让 TA 也升级，就能一起用上新功能",
-                                 button: "怎么升级", action: .howToUpgradePartner))
+            out.append(SetupTodo(id: partnerUpgradeID, title: maybe ? L("TA 的版本可能比你旧") : L("TA 的版本比你旧"),
+                                 detail: stop ?? L("让 TA 也升级，就能一起用上新功能"),
+                                 button: L("怎么升级"), action: .howToUpgradePartner))
         }
         return out.filter { !dismissed.contains($0.id) }
     }

@@ -361,3 +361,19 @@ test("controller (v0.25.1): idle walks are written only while another online mem
   await walkOnce();
   assert.equal(ch.rooms.length, written + 1, "阿杰 offline: local only again");
 });
+
+test("English: the record lines, and the page has the newest 12 versions of the changelog", async () => {
+  const i18n = await import("../js/core/i18n.js");
+  const en = (await import("../js/i18n/en.js")).default;
+  i18n.setDictionary(en);
+  i18n.setLang("en");
+  try {
+    const members = { m1: { nick: "Rui" }, m2: { nick: "Momo" } };
+    const say = (m) => describeGroupMessage({ id: "1", ts: 1, from: "m2", ...m }, members, { me: "m1", stickerLabel: () => "Kiss" }).text;
+    assert.equal(say({ kind: "join" }), "Momo joined the group");
+    assert.equal(say({ kind: "poke", to: "m1" }), "poked me");
+    assert.equal(say({ kind: "sticker", stickerId: "x" }), "[Sticker] Kiss");
+    assert.equal(say({ kind: "gatherReply", answer: "in" }), "Momo: I'm in ✓");
+    for (const e of manifest.changelog.slice(0, 12)) for (const item of e.items) assert.doesNotMatch(i18n.t(item), /\p{Script=Han}/u);
+  } finally { i18n.setLang("zh"); i18n.setDictionary({}); }
+});

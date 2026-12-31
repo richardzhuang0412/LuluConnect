@@ -57,21 +57,21 @@ struct ToolsTabView: View {
         let count = Binding(get: { max(1, e.settings.times.count) }, set: { e.setCount($0) })
         return card {
             HStack {
-                Text("👁️💧 眼药水").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Self.accent)
+                Text(L("👁️💧 眼药水")).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Self.accent)
                 InfoBadge(text: EyeDropsPanelModel.explanation)
                 Spacer(minLength: 0)
                 Toggle("", isOn: on).labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(Self.accent)
             }
             if on.wrappedValue {
                 Stepper(value: count, in: 1...8) {
-                    Text("一天 \(count.wrappedValue) 次")
+                    Text(L("一天 {n} 次", ["n": count.wrappedValue]))
                         .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit()
                 }
                 .controlSize(.small)
                 // Refreshes once a minute, only while this tab is on screen (○ → ⏰ → –).
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("👁️ 今天 \(e.progress.done)/\(e.progress.total)")
+                        Text(L("👁️ 今天 {done}/{total}", ["done": e.progress.done, "total": e.progress.total]))
                             .font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(Self.accent)
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), alignment: .leading, spacing: 4) {
@@ -82,11 +82,11 @@ struct ToolsTabView: View {
                 HStack(spacing: 4) {
                     Text(e.syncLine).font(.system(size: 10, design: .rounded)).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Button("改时间…") { e.openSettings() }
+                    Button(L("改时间…")) { e.openSettings() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(Self.accent)
-                        .help("到设置 → 小工具 里改每次的时间")
+                        .help(L("到设置 → 小工具 里改每次的时间"))
                 }
             }
         }
@@ -98,11 +98,14 @@ struct ToolsTabView: View {
         let symbol: String
         let help: String
         switch slot.state {
-        case .done: symbol = "✓"; help = "滴了" + (eyedrops.deviceLabel(slot.device).map { "（\($0)）" } ?? "") + (slot.device == eyedrops.myDevice ? " · 点一下撤销" : "")
-        case .showing: symbol = "⏰"; help = "正在提醒 · 点一下打卡"
-        case .upcoming: symbol = "○"; help = "还没到 · 点一下提前打卡"
-        case .missed: symbol = "–"; help = "错过了 · 点一下补记"
-        case .unconfirmed: symbol = "–"; help = "提醒了 3 遍没确认 · 点一下补记"
+        case .done:
+            symbol = "✓"
+            let status = eyedrops.deviceLabel(slot.device).map { L("滴了（{device}）", ["device": $0]) } ?? L("滴了")
+            help = slot.device == eyedrops.myDevice ? L("{status} · 点一下撤销", ["status": status]) : status
+        case .showing: symbol = "⏰"; help = L("正在提醒 · 点一下打卡")
+        case .upcoming: symbol = "○"; help = L("还没到 · 点一下提前打卡")
+        case .missed: symbol = "–"; help = L("错过了 · 点一下补记")
+        case .unconfirmed: symbol = "–"; help = L("提醒了 3 遍没确认 · 点一下补记")
         }
         let done = slot.state == .done
         return Button { eyedrops.toggle(slot.time) } label: {
@@ -129,7 +132,7 @@ struct ToolsTabView: View {
     private var pomodoroCard: some View {
         card {
             HStack(spacing: 4) {
-                Text("🍅 番茄钟").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Self.accent)
+                Text(L("🍅 番茄钟")).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Self.accent)
                 InfoBadge(text: ToolsCopy.pomodoroHint)
             }
             stateLine
@@ -137,11 +140,11 @@ struct ToolsTabView: View {
             HStack(spacing: 4) {
                 Text(ToolsCopy.pomodoroDurations(model.settings.pomodoro))
                     .font(.system(size: 10, design: .rounded)).foregroundStyle(.secondary)
-                Button("调时长…") { onOpenSettings() }
+                Button(L("调时长…")) { onOpenSettings() }
                     .buttonStyle(.plain)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .foregroundStyle(Self.accent)
-                    .help("到设置 → 小工具 里改专注 / 休息时长")
+                    .help(L("到设置 → 小工具 里改专注 / 休息时长"))
             }
         }
     }
@@ -171,11 +174,11 @@ struct ToolsTabView: View {
     private var pomodoroButtons: some View {
         let p = model.pomodoro
         if p.phase == .idle {
-            pill("开始专注", filled: true) { model.act(.start) }
+            pill(L("开始专注"), filled: true) { model.act(.start) }
         } else {
-            pill(p.isPaused ? "继续" : "暂停", filled: true) { model.act(.pauseResume) }
-            if p.phase == .shortBreak || p.phase == .longBreak { pill("跳过休息", filled: false) { model.act(.skipBreak) } }
-            pill("结束", filled: false) { model.act(.stop) }
+            pill(p.isPaused ? L("继续") : L("暂停"), filled: true) { model.act(.pauseResume) }
+            if p.phase == .shortBreak || p.phase == .longBreak { pill(L("跳过休息"), filled: false) { model.act(.skipBreak) } }
+            pill(L("结束"), filled: false) { model.act(.stop) }
         }
     }
 
@@ -197,7 +200,7 @@ struct ToolsTabView: View {
                 Toggle("", isOn: on).labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(Self.accent)
             }
             Stepper(value: minutes, in: 5...180, step: 5) {
-                Text("每用电脑 \(minutes.wrappedValue) 分钟")
+                Text(L("每用电脑 {n} 分钟", ["n": minutes.wrappedValue]))
                     .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit()
             }
             .controlSize(.small)
@@ -212,7 +215,7 @@ struct ToolsTabView: View {
             }
             if water {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    Text("今天喝了 \(model.todayCups()) 杯 💧")
+                    Text(L("今天喝了 {n} 杯 💧", ["n": model.todayCups()]))
                         .font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(Self.accent)
                 }
                 .id(model.cups)   // a cup counted now shows at once

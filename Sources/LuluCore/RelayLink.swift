@@ -73,7 +73,9 @@ public enum UnsentHelp {
     public static var own: String { L("连不上数据库，这条没发出去。过一会儿点重发") }
     public static var refused: String { L("这条没发出去（服务器不收），可以改一改再发") }
     /// Help page section 「噜噜中转现在太挤了」.
-    public static let helpURL = URL(string: "https://app.richzlulupet.com/help#relay-full")!
+    public static var helpURL: URL {
+        URL(string: L10n.language == "en" ? "https://app.richzlulupet.com/en/help#relay-full" : "https://app.richzlulupet.com/help#relay-full")!
+    }
 
     /// The helper: text, and whether 「怎么建」 (→ `helpURL`) follows. trouble nil = the server refused this message.
     public static func line(_ trouble: LinkTrouble?, hosted: Bool) -> (text: String, link: Bool) {

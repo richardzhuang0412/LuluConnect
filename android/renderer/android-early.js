@@ -70,7 +70,10 @@
     closeNotification(tag) { native.closeNotification(String(tag ?? "")); },
     onNotification(cb) { notificationHandlers.add(cb); return () => notificationHandlers.delete(cb); },
     openExternal(url) { native.openExternal(String(url ?? "")); },
-    openFirebaseGuide() { native.openExternal("https://app.richzlulupet.com/help#firebase"); },
+    openFirebaseGuide() {
+      const url = "https://app.richzlulupet.com/help#firebase";
+      native.openExternal(this.getPrefsSync().lang === "en" ? url.replace("/help", "/en/help") : url);
+    },
     copyText(text) { return Promise.resolve(native.copyText(String(text ?? "")) === true); },
     popupMenu(items, pos) {
       return call((id) => native.popupMenu(JSON.stringify(items || []), Math.round(pos?.x ?? -1), Math.round(pos?.y ?? -1), id))

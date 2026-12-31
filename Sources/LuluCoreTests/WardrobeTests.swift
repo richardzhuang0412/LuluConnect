@@ -83,6 +83,20 @@ func runWardrobeTests() {
     check(Wardrobe.effect(of: .setExcluded("bear", false), input(excluded: ["bear", "frog"]), on: dec, calendar: cal) == WardrobeEffect(excluded: ["frog"]), "wardrobe: include again")
     check(Wardrobe.effect(of: .setExcluded("trialhat", true), free, on: dec, calendar: cal) == .none, "wardrobe: trial outfits can't be excluded")
     check(cards(input(excluded: ["bear"]), dec)["bear"]?.badges == ["不自动换"], "wardrobe: 不自动换 badge")
+
+    // English (the shipped dictionary): nothing on the cards stays Chinese
+    let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    L10n.dictionary = L10n.load(dictionaryAt: repo.appendingPathComponent("Resources/i18n/en.json"))
+    L10n.language = "en"
+    for d in [dec, jul, cny, day(2036, 6, 1)] {
+        let all = Wardrobe.sections(input(current: "bear", pinned: "bear", excluded: ["santa"]), on: d, calendar: cal)
+        let words = all.flatMap { [$0.0.title, $0.0.caption ?? ""] + $0.1.filter { !["trialhat", "frog"].contains($0.name) }.map(\.accessibilityLabel) }.joined(separator: " | ")
+        check(words.range(of: "[\\u4E00-\\u9FFF]", options: .regularExpression) == nil, "wardrobe: English cards — \(words)")
+    }
+    check(cards(input(), jul)["xingshi"]?.unavailableReason == "Around Lunar New Year, from 1/22", "wardrobe: English season reason")
+    check(cards(input(), dec)["xmastree"]?.badges == ["Seasonal · Dec"], "wardrobe: English season badge")
+    L10n.language = "zh"; L10n.dictionary = [:]
+
     check(OutfitRules.rotationPool(["a", "b", "c"], excluding: ["b"]) == ["a", "c"], "rotation pool: skips excluded")
     check(OutfitRules.rotationPool(["a", "b"], excluding: ["a", "b"]) == ["a", "b"], "rotation pool: excluding everything = no preference")
     var rng = SeededRNG(seed: 7)

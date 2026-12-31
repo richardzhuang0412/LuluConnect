@@ -116,37 +116,45 @@ export function category(kind) {
 }
 const transport = (kind) => (kind.startsWith("ws.") ? "ws" : kind.startsWith("rest.") || kind.startsWith("sse.") ? "old" : "misc");
 
+/** 停用旧版（relay/core/cutoff.js，2026-12-28 起）：Worker 用 403 拒掉的 ≤ 0.25 请求，没进 DO。新中转记成 "cutoff"；更早的中转记成
+ * 普通的 4xx，这里按「旧版 + 房间请求 + 4xx」认（停用前旧版的 4xx 每天只有几次，会一起算进来）。 */
+export const refusedOld = (label, kind, status) => status === "cutoff" || (status === "4xx" && isOld(label) && /^(rest\.|sse\.|ws\.open$)/.test(kind));
+const REFUSED = "旧版被拒后的重试（≤ 0.25，没进 DO）";
+
 /** 一天的计数（{x: {"sec|client|kind|status": n}}）→ 各维度的合计。 */
 export function digest(x, macVersions = []) {
-  const d = { total: 0, edge: 0, byClient: {}, byPlatform: {}, byCategory: {}, byStatus: {}, bySection: {}, byTransport: {}, clientTransport: {}, clientStatus: {}, kinds: {}, clientKinds: {}, push: {} };
+  const d = { total: 0, edge: 0, refused: 0, refusedAs4xx: 0, byClient: {}, byPlatform: {}, byCategory: {}, byStatus: {}, bySection: {}, byTransport: {}, clientTransport: {}, clientStatus: {}, kinds: {}, clientKinds: {}, push: {} };
   for (const [k, n] of Object.entries(x ?? {})) {
-    const { section, client, kind, status } = parseKey(k);
+    const { section, client, kind, status: raw } = parseKey(k);
     // v0.30 (§40): pushes the relay sent ("push.<service>" by status, "push.coalesced"): not client requests
-    if (kind.startsWith("push.")) { bump(d.push, `${kind}|${status}`, n); continue; }
+    if (kind.startsWith("push.")) { bump(d.push, `${kind}|${raw}`, n); continue; }
     const label = displayClient(client, macVersions);
+    const refused = refusedOld(label, kind, raw), status = refused ? "cutoff" : raw;
     d.total += n;
+    if (refused) { d.refused += n; if (raw !== "cutoff") d.refusedAs4xx += n; }
     bump(d.byClient, label, n);
     bump(d.byPlatform, platformOf(label), n);
-    bump(d.byCategory, category(kind), n);
+    bump(d.byCategory, refused ? REFUSED : category(kind), n);   // 被拒的发送不是消息，被拒的心跳不是在线
     bump(d.byStatus, status, n);
     if (status === "2xxedge") d.edge += n;
     bump(d.bySection, section, n);
-    bump(d.byTransport, transport(kind), n);
-    bump(d.clientTransport, `${label}|${transport(kind)}`, n);
+    bump(d.byTransport, refused ? "misc" : transport(kind), n);
+    bump(d.clientTransport, `${label}|${refused ? "misc" : transport(kind)}`, n);
     if (!status.startsWith("2xx")) bump(d.clientStatus, `${label}|${status}`, n);
+    if (refused) continue;
     bump(d.kinds, kind, n);
     bump((d.clientKinds[label] ??= {}), kind, n);
   }
   // 计费估算（Workers Paid）：Worker 请求 = 除了长连接帧以外的一切；DO 请求 = 进了 Durable Object 的 HTTP / 升级（不含
-  // Worker 自己挡掉的 429memo、边缘缓存答的 2xxedge 和无效请求、预检、健康检查）+ 帧 / 20
+  // Worker 自己挡掉的 429memo 和停用的旧版、边缘缓存答的 2xxedge 和无效请求、预检、健康检查）+ 帧 / 20
   let worker = 0, doReq = 0;
   for (const [k, n] of Object.entries(x ?? {})) {
-    const { kind, status } = parseKey(k);
+    const { client, kind, status } = parseKey(k);
     if (kind.startsWith("push.")) continue;
     const frame = kind.startsWith("ws.") && kind !== "ws.open";
     if (!frame) worker += n;
     if (frame) doReq += n / 20;
-    else if ((kind.startsWith("rest.") || kind.startsWith("sse.") || kind === "ws.open") && status !== "429memo" && status !== "2xxedge") doReq += n;
+    else if ((kind.startsWith("rest.") || kind.startsWith("sse.") || kind === "ws.open") && status !== "429memo" && status !== "2xxedge" && !refusedOld(displayClient(client, macVersions), kind, status)) doReq += n;
   }
   d.billing = { worker, do: Math.round(doReq) };
   return d;
@@ -382,7 +390,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], followups =
   const dist = today.distinct ?? {};
   const rooms = (x) => (x?.rooms?.pairs ?? 0) + (x?.rooms?.groups ?? 0);
   const messages = (g) => g.byCategory["消息（发 / 删；串门、表情、提醒都在里面）"] ?? 0;
-  const errors = (g) => (g.total ? sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => !s.startsWith("2xx") && s !== "3xx" && s !== "blocked" && s !== "wouldblock" && s !== "overquota"))) : 0);
+  const errors = (g) => (g.total ? sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => !s.startsWith("2xx") && s !== "3xx" && s !== "blocked" && s !== "wouldblock" && s !== "overquota" && s !== "cutoff"))) : 0);
   const wouldblock = (g) => g.byStatus.wouldblock ?? 0;   // 观察模式（BLOCK_UNOFFICIAL_CLIENTS = "report"）：照常服务，只记「如果开了会挡」
   const blocked = (g) => g.byStatus.blocked ?? 0;   // 只供官方客户端（BLOCK_UNOFFICIAL_CLIENTS）：被 403 挡掉的非官方请求，不算「出错」
   const throttled = (g) => sum(Object.fromEntries(Object.entries(g.byStatus).filter(([s]) => s.startsWith("429"))));
@@ -403,10 +411,12 @@ export function buildReport({ day, dayData, daysData, feedback = [], followups =
   row("消息写入", messages(D), P ? messages(P) : null, avg((_, g) => messages(g)));
   row("出错（4xx / 429 / 5xx）", errors(D), P ? errors(P) : null, avg((_, g) => errors(g)));
   row("拦下的非官方请求（403）", blocked(D), P ? blocked(P) : null, avg((_, g) => blocked(g)));
+  if (D.refused || P?.refused) row("旧版被拒（≤ 0.25 已停用，403）", D.refused, P?.refused ?? null, avg((_, g) => g.refused));
   if (wouldblock(D) || P && wouldblock(P)) row("非官方请求（观察模式，没拦）", wouldblock(D), P ? wouldblock(P) : null, avg((_, g) => wouldblock(g)));
   row("估算 Worker 请求", D.billing.worker, P?.billing.worker ?? null, avg((_, g) => g.billing.worker));
   row("估算 Durable Object 请求", D.billing.do, P?.billing.do ?? null, avg((_, g) => g.billing.do));
-  L.push("", `每台活跃设备每天约 ${fmt(D.total / Math.max(1, dist.devices ?? 0))} 次请求 / 帧。`, "");
+  if (D.refusedAs4xx) L.push("", "「活跃房间」可能还含只有旧版在重试的房间：这版中转还没把被拒的旧版分开记。");
+  L.push("", `每台活跃设备每天约 ${fmt((D.total - D.refused) / Math.max(1, dist.devices ?? 0))} 次请求 / 帧${D.refused ? "（不含旧版被拒的）" : ""}。`, "");
 
   // 最近 7 天（日活、房间）
   const trend7 = trendDays({ day, byDay });
@@ -599,6 +609,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], followups =
     "429room": "房间请求桶空了", "429writes": "房间写入桶空了", "429memo": "Worker 自己重复的 429（没进 DO）", "5xx": "中转出错 / 超额",
     "wouldblock": "非官方客户端，观察模式下照常服务、只计数（打开 \"1\" 才会 403）",
     "overquota": "获批的第三方 App 超过当天额度，被 429 挡掉（没进 DO）",
+    "cutoff": "已停用的旧版（≤ 0.25），被 403 挡掉（没进 DO），会一直重试到升级或退出",
     "blocked": "非官方客户端，被 403 挡掉（没进 DO；别的 App / 脚本 / 别人的网页）",
     "2xxedge": "成功，Worker 边缘缓存回答（旧版的小工具读取，没进 DO）",
   };
@@ -668,7 +679,7 @@ export function buildReport({ day, dayData, daysData, feedback = [], followups =
 }
 
 /** 规则式建议（按影响排序，最多 4 条）。 */
-export function suggestions({ D, dist, devs, oldReq, oldDev, capableOld, capable, activeHours = 24, abnormal = null, projected = null }) {
+export function suggestions({ D, P = null, dist, devs, oldReq, oldDev, capableOld, capable, activeHours = 24, abnormal = null, projected = null }) {
   const out = [];
   const total = Math.max(1, D.total);
   for (const f of (abnormal?.flagged ?? []).filter((f) => f.n / total > 0.05).slice(0, 1)) {
@@ -685,12 +696,20 @@ export function suggestions({ D, dist, devs, oldReq, oldDev, capableOld, capable
       text: `**按最近 ${projected.days} 天，本月预计超出含量约 $${projected.cost.toFixed(2)}**（Worker ${pct(w.month, w.included)}、DO ${pct(o.month, o.included)} 的含量）。先看上面「单台设备的请求量」和量最大的行为。`,
     });
   }
+  if (D.refused / total > 0.05) {
+    const pre = sum(Object.fromEntries(Object.entries(D.clientKinds ?? {}).filter(([l]) => isOld(l)).map(([l, k]) => [l, k.preflight ?? 0])));
+    out.push({
+      score: D.refused / total,
+      text: `**已停用的旧版（≤ 0.25）还在重试 ${fmt(D.refused)} 次**（比前一天 ${delta(D.refused, P?.refused ?? null)}），加上它们的预检占 Worker 请求 ${pct(D.refused + pre, D.billing.worker)}；都没进 DO，不影响别人。` +
+        "先看几天是否下降；一直不降再考虑在 Cloudflare 最外层拦（代价：旧版可能只显示网络错误，看不到要更新）。",
+    });
+  }
   const perDev = (labels) => {
     let n = 0, d = 0;
     for (const l of labels) { n += D.byClient[l] ?? 0; d += devs[l] ?? 0; }
     return d ? n / d : null;
   };
-  if (oldReq / total > 0.05) {
+  if (!D.refused && oldReq / total > 0.05) {
     const oldLabels = Object.keys(D.byClient).filter(isOld);
     const newLabels = Object.keys(D.byClient).filter((l) => !isOld(l) && /^(mac|windows|linux) \d/.test(l));
     const worst = sorted(Object.fromEntries(oldLabels.map((l) => [l, D.byClient[l]])))[0];

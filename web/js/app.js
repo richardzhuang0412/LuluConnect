@@ -947,7 +947,7 @@ async function run(config, booted) {
 
   function showCustomReminder(rem, occ) {
     if (!world) return;
-    world.bubble({ header: i18n.t("⏰ 自定义提醒"), line: rem.title, tag: "custom-" + rem.id, replace: true, urgent: true, sound: "remind",
+    world.bubble({ header: i18n.t("⏰ 自定义提醒@@bubble"), line: rem.title, tag: "custom-" + rem.id, replace: true, urgent: true, sound: "remind",
       buttons: [{ title: i18n.t("完成了"), primary: true }, { title: i18n.t("等会儿") }] })
       .then((i) => { if (i === 0) custom.done(rem.id); else if (i === 1) custom.snooze(rem.id); });
     notify.notify("own-remind", { title: `⏰ ${rem.title}`, body: i18n.t("「等会儿」10 分钟后再提醒"), remind: "custom:" + rem.id, comply: i18n.t("完成了"), slot: String(occ) });

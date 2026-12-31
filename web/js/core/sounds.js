@@ -3,6 +3,7 @@
 // Manifest input (assets manifest `sounds`, same as sounds.json): {"<event>": "f.m4a" | {file, visitor?, intimate?} | [...]}.
 // Parsed: {entries: {event: [file]}, only: {event: {file: role}}, intimate: {event: [file]}}.
 
+import { tk } from "./i18n.js";
 import { poolPick } from "./reactions.js";
 
 export const SOUND_EVENTS = Object.freeze([
@@ -11,7 +12,7 @@ export const SOUND_EVENTS = Object.freeze([
 ]);
 export const BGM_KEY = "bgm";
 export const SOUND_DEFAULTS = Object.freeze({ enabled: true, volume: 0.25, bgmEnabled: false, bgmFactor: 0.5, throttle: 0.3 });
-export const VOLUME_PRESETS = Object.freeze([{ title: "小", volume: 0.25 }, { title: "中", volume: 0.5 }, { title: "大", volume: 0.8 }]);
+export const VOLUME_PRESETS = Object.freeze([{ title: tk("小"), volume: 0.25 }, { title: tk("中"), volume: 0.5 }, { title: tk("大"), volume: 0.8 }]);
 
 const COUPLE_PREFIXES = [
   ["kiss", "kiss"], ["nuzzle", "nuzzle"], ["hug", "hug"], ["angry", "angry"],

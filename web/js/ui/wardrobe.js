@@ -113,9 +113,9 @@ export function refreshWardrobe() {
 function cardMenu(c, outfits, render, opts) {
   openMenu([
     { header: c.label },
-    { label: "不想自动换到它", checked: c.excluded,
+    { label: i18n.t("不想自动换到它"), checked: c.excluded,
       onClick: () => { if (outfits.setExcluded(c.id, !c.excluded)) render(); } },
-    { note: "自动换装和「随机换一套」不会换到它；想穿时点一下照样能换上。" },
+    { note: i18n.t("自动换装和「随机换一套」不会换到它；想穿时点一下照样能换上。") },
   ], opts);
 }
 
@@ -145,7 +145,7 @@ export function openWardrobe({ outfits }) {
     since: getManifest()?.characters?.[character]?.outfits?.[o.id]?.since ?? null }));
 
   const total = list().length;
-  const sheet = openSheet({ icon: "👗", title: "造型衣橱", subtitle: `${nameOf(character)}的 ${total} 套造型 · 点一下就换上`, body: [] });
+  const sheet = openSheet({ icon: "👗", title: i18n.t("造型衣橱"), subtitle: i18n.t("{pet}的 {n} 套造型 · 点一下就换上", { pet: nameOf(character), n: total }), body: [] });
   sheet.el.classList.add("wd-sheet");
   const body = sheet.el.querySelector(".sheet-body");
   arrowKeys(body);
@@ -161,18 +161,18 @@ export function openWardrobe({ outfits }) {
       excluded: outfits.excluded(), now: Date.now(), tz: TZ });
     const controls = h("div.wd-controls",
       h("div.wd-actions",
-        h("button.pill-btn", { type: "button", disabled: !m.canRandomize, onclick: () => outfits.change() }, "🎲 随机换一套"),
+        h("button.pill-btn", { type: "button", disabled: !m.canRandomize, onclick: () => outfits.change() }, i18n.t("🎲 随机换一套")),
         h("button.pill-btn" + (m.pinned ? ".filled" : ""), { type: "button", disabled: !m.canChoose, "aria-pressed": String(m.pinned),
-          onclick: () => outfits.togglePin() }, m.pinned ? "📌 已固定（点一下取消）" : "📌 固定这套")),
+          onclick: () => outfits.togglePin() }, m.pinned ? i18n.t("📌 已固定（点一下取消）") : i18n.t("📌 固定这套"))),
       h("label.wd-auto",
-        h("span", `自动换装（每 ${AUTO_MINUTES} 分钟）`),
-        h("input.switch", { type: "checkbox", role: "switch", "aria-label": `自动换装（每 ${AUTO_MINUTES} 分钟）`, checked: m.auto,
+        h("span", i18n.t("自动换装（每 {n} 分钟）", { n: AUTO_MINUTES })),
+        h("input.switch", { type: "checkbox", role: "switch", "aria-label": i18n.t("自动换装（每 {n} 分钟）", { n: AUTO_MINUTES }), checked: m.auto,
           disabled: !m.canChoose, onchange: (e) => { if (e.target.checked === outfits.isPinned()) outfits.togglePin(); } })),
-      h("div.set-note", !m.canChoose ? "家里的 Mac 在线，造型跟着 Mac（在 Mac 上换）。"
-        : m.pinned ? "固定了：一直穿这套，不会自己换。" : "没固定：每 30 分钟自己换一套（节日期间常穿节日装）。"));
+      h("div.set-note", !m.canChoose ? i18n.t("家里的 Mac 在线，造型跟着 Mac（在 Mac 上换）。")
+        : m.pinned ? i18n.t("固定了：一直穿这套，不会自己换。") : i18n.t("没固定：每 30 分钟自己换一套（节日期间常穿节日装）。")));
     const sections = m.sections.map((s) => h("section.wd-section", { "aria-label": s.title },
       h("h3.wd-section-title", s.title, h("span.wd-count", ` ${s.cards.length}`)),
-      s.id === "seasonal" ? h("div.set-note", "节日限定的造型只在节日期间能换上；固定着的那套随时都能穿。") : null,
+      s.id === "seasonal" ? h("div.set-note", i18n.t("节日限定的造型只在节日期间能换上；固定着的那套随时都能穿。")) : null,
       h("div.wd-grid", { role: "group", "aria-label": s.title }, s.cards.map((c) => {
         const thumb = outfitThumb(character, c.id);
         const card = h("button.wd-card" + (c.current ? ".current" : ""), {
@@ -186,7 +186,7 @@ export function openWardrobe({ outfits }) {
         hoverPlay(card, thumb, character, c.id);
         if (!c.canExclude) return card;   // 试玩: never picked automatically anyway
         // 「⋯」: read-only (greyed) while my Mac holds the seat, like the rest of the sheet
-        const more = h("button.wd-more", { type: "button", "aria-label": `「${c.label}」的更多选项`, "aria-haspopup": "menu", title: "更多选项",
+        const more = h("button.wd-more", { type: "button", "aria-label": i18n.t("「{outfit}」的更多选项", { outfit: c.label }), "aria-haspopup": "menu", title: i18n.t("更多选项"),
           disabled: !m.canChoose, dataset: { outfit: c.id }, onclick: () => cardMenu(c, outfits, render, { anchor: more, doc: sheet.el.ownerDocument }) }, "⋯");
         if (m.canChoose) menuGestures(card, (at) => cardMenu(c, outfits, render, { ...at, doc: sheet.el.ownerDocument }));
         return h("div.wd-cell", card, more);

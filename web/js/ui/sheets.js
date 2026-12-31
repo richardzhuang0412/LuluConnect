@@ -173,7 +173,7 @@ export function openChangelog(current, seenBefore = null) {
     body: !list.length ? h("div.muted", i18n.t("暂时没有更新记录"))
       : list.slice(0, 12).map((e) => h("div.log-entry",
         h("div.log-head", h("span.log-ver", `v${e.version}`), h("span.log-date", e.date ?? ""), seenBefore && verLess(seenBefore, e.version) ? h("span.log-new", i18n.t("新@@log")) : null),
-        h("ul.log-items", (e.items || []).map((t) => h("li", t))))) });
+        h("ul.log-items", (e.items || []).map((x) => h("li", i18n.t(x)))))) });
 }
 
 /** On start: a version newer than the one last seen → the 「🆕 网页版更新了」 card (not on the very first run). */

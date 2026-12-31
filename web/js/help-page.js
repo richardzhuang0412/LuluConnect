@@ -5,6 +5,20 @@
 import { PAIR_CODE_ALPHABET, PAIR_CODE_LENGTH, isValid } from "./core/paircode.js";
 import { copyText } from "./ui/dom.js";
 
+/** The words this script writes itself, by the page's <html lang>: help.html (Chinese) and en/help.html. */
+const TEXT = {
+  zh: {
+    copied: "复制好了 ✓",   // i18n-ignore: the Chinese page's own words
+    selected: "已选中，按 Ctrl+C / ⌘C 复制",   // i18n-ignore: the Chinese page's own words
+    again: "再生成一个",   // i18n-ignore: the Chinese page's own words
+  },
+  en: {
+    copied: "Copied ✓",
+    selected: "Selected. Press Ctrl+C / ⌘C to copy",
+    again: "Create another",
+  },
+};
+
 /** A new 24-character pair code from crypto randomness (the alphabet has 32 letters: one byte & 31 each, no bias). */
 export function generatePairCode(random = (n) => crypto.getRandomValues(new Uint8Array(n))) {
   const bytes = random(PAIR_CODE_LENGTH);
@@ -36,13 +50,14 @@ function openFromHash() {
 }
 
 function init() {
+  const text = /^en\b/i.test(document.documentElement.lang) ? TEXT.en : TEXT.zh;
   for (const btn of document.querySelectorAll("button[data-copy]")) {
     const label = btn.textContent;
     btn.addEventListener("click", async () => {
       const node = document.getElementById(btn.dataset.copy);
       if (!node || !node.textContent) return;
       const ok = await copy(node.textContent, node);
-      btn.textContent = ok ? "复制好了 ✓" : "已选中，按 Ctrl+C / ⌘C 复制";
+      btn.textContent = ok ? text.copied : text.selected;
       btn.classList.toggle("done", ok);
       setTimeout(() => { btn.textContent = label; btn.classList.remove("done"); }, 2500);
     });
@@ -55,7 +70,7 @@ function init() {
     if (!isValid(code)) return;
     out.textContent = code;
     genCopy.hidden = false;
-    gen.textContent = "再生成一个";
+    gen.textContent = text.again;
   });
   addEventListener("hashchange", openFromHash);
   openFromHash();

@@ -2,6 +2,7 @@
 // actions (idle / happy / react / sleep / quiet), its fidgets and the clips it names itself (`named`: drawn in that
 // outfit, tasks/lessons.md 2026-12-01) — never couple clips, never intimate ones. Pure: takes the manifest.
 
+import { tk } from "../../core/i18n.js";
 const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);
 
 /** The outfit id to draw: `wanted` if the manifest has it, else the character's default. */
@@ -68,10 +69,10 @@ export function fidgetsOf(manifest, character, outfit) {
 
 /** Emote bar: action token (on the wire) → the emoji bubble shown over the sender's pet. Shared with the Mac. */
 export const EMOTES = Object.freeze([
-  { emote: "happy", emoji: "🎉", label: "开心" },
-  { emote: "wave", emoji: "👋", label: "打招呼" },
-  { emote: "react", emoji: "😆", label: "哈哈" },
-  { emote: "quiet", emoji: "🤫", label: "嘘" },
-  { emote: "sleep", emoji: "💤", label: "困了" },
+  { emote: "happy", emoji: "🎉", label: tk("开心") },
+  { emote: "wave", emoji: "👋", label: tk("打招呼") },
+  { emote: "react", emoji: "😆", label: tk("哈哈") },
+  { emote: "quiet", emoji: "🤫", label: tk("嘘") },
+  { emote: "sleep", emoji: "💤", label: tk("困了") },
 ]);
 export const emoteEmoji = (emote) => EMOTES.find((e) => e.emote === emote)?.emoji ?? "✨";

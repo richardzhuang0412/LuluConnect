@@ -929,9 +929,8 @@ final class PetWindow: NSPanel {
     private func savedOrigin() -> NSPoint? {
         guard let s = defaults?.string(forKey: Self.originKey) else { return nil }
         let p = NSPointFromString(s)
-        let rect = NSRect(origin: p, size: frame.size)
         // Only reuse it if the pet would still be (mostly) on a connected screen.
-        return NSScreen.screens.contains { $0.visibleFrame.intersects(rect.insetBy(dx: rect.width * 0.3, dy: rect.height * 0.3)) } ? p : nil
+        return VisitGeometry.isOnScreen(origin: p, size: frame.size, screens: NSScreen.screens.map(\.visibleFrame)) ? p : nil
     }
 
     private func defaultOrigin() -> NSPoint {
@@ -950,7 +949,7 @@ final class PetWindow: NSPanel {
         startHoverWatch()
         PetNeighbors.register(windowNumber: windowNumber)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.avoidNeighbors(reason: "screen change", yieldToOlder: true) }
+            MainActor.assumeIsolated { self?.checkScreens(after: 1.5) }
         }
         avoidNeighbors(reason: "launch", yieldToOlder: true)
         // A pet launched at the same moment may not have been on screen yet: look once more.
@@ -959,6 +958,37 @@ final class PetWindow: NSPanel {
         }
     }
     private var appeared = false
+
+    // MARK: Displays coming and going
+
+    private var screenCheck: DispatchWorkItem?
+    /// Moved off a display that went away; the saved origin still names the spot the user chose there.
+    private var displaced = false
+
+    /// The display the pet stood on may be gone (unplugged): bring it back into view, and to its old spot once that
+    /// display returns. Waits for the displays to settle (one change sends several notifications, waking up drops an
+    /// external display for a moment) and for a visit, run, hug or drag to end.
+    private func checkScreens(after delay: TimeInterval) {
+        screenCheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            guard !self.isRunning, !self.inputLocked, !self.isDragging, self.coupleRestore == nil else {
+                self.checkScreens(after: 5)
+                return
+            }
+            let saved = self.displaced ? self.defaults?.string(forKey: Self.originKey).map(NSPointFromString) : nil
+            guard let origin = VisitGeometry.originAfterScreenChange(current: self.frame.origin, saved: saved, size: self.frame.size,
+                                                                     screens: NSScreen.screens.map(\.visibleFrame)) else {
+                self.avoidNeighbors(reason: "screen change", yieldToOlder: true)
+                return
+            }
+            NSLog("[lulu] pet frame: %@ → %@ (displays changed)", NSStringFromRect(self.frame), NSStringFromPoint(origin))
+            self.displaced = origin != saved
+            self.slide(to: origin, save: false) { [weak self] in self?.avoidNeighbors(reason: "screen change", yieldToOlder: true) }
+        }
+        screenCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
 
     /// If we overlap another instance's pet, slide horizontally (left first, else right) to the
     /// nearest free spot on this screen, animate there and remember it. With `yieldToOlder`, only
@@ -1007,6 +1037,7 @@ final class PetWindow: NSPanel {
     }
 
     fileprivate func saveOrigin() {
+        displaced = false
         defaults?.set(NSStringFromPoint(frame.origin), forKey: Self.originKey)
     }
 }

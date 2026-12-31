@@ -563,3 +563,28 @@ test("v0.30.3 per-source volume: counted per room + client, salted per day, top 
   assert.equal("sources" in store.day(day).distinct, false, "distinct keeps its shape");
   assert.equal(store.day("2026-12-01").sources, null, "a day without counts");
 });
+
+test("Worker: a refused ≤ 0.25 client is counted as \"cutoff\": still a source, but no active room and no device", async (t) => {
+  let now = NOON;
+  t.mock.method(Date, "now", () => now);
+  const statsObj = new RelayStats(fakeCtx());
+  let reached = 0;
+  const env = {
+    RELAY_MODE: "hosted", STATS_TOKEN: TOKEN, STATS_FLUSH_S: "60", REJECT_OLD_CLIENTS: "1",
+    PAIRS: { idFromName: (n) => n, get: () => ({ fetch: async (req) => { if (!new URL(req.url).pathname.endsWith("/oldclient.json")) reached++; return new Response("null", { status: 200 }); } }) },
+    STATS: { idFromName: (n) => n, get: () => ({ fetch: async (url, init) => statsObj.fetch(new Request(url, init)) }) },
+  };
+  const ectx = { waitUntil() {} };
+  workerCollector.take();
+  const put = await worker.fetch(new Request(`https://relay.test/pairs/${RID}/presence/lulu.json`, {
+    method: "PUT", body: JSON.stringify({ lastSeen: 1, device: "win-1", ...ENV }), headers: { "user-agent": UA.winOld },
+  }), env, ectx);
+  assert.equal(put.status, 403);
+  assert.equal(reached, 0);
+  const res = await worker.fetch(new Request(`https://relay.test/_relay/stats?day=${dayHour(NOON).day}`, { headers: { authorization: `Bearer ${TOKEN}` } }), env, ectx);
+  const body = await res.json();
+  const x = Object.values(body.hours)[0].x;
+  assert.deepEqual(Object.entries(x).map(([k, n]) => [k.split("|").slice(2).join("|"), n]), [["rest.w.presence|cutoff", 1]]);
+  assert.deepEqual([body.distinct.rooms.pairs ?? 0, body.distinct.devices], [0, 0]);
+  assert.equal(body.sources.count, 1);
+});

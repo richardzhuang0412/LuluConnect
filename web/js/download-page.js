@@ -97,12 +97,12 @@ export async function loadLatest(fetchFn = globalThis.fetch, timeoutMs = LATEST_
 /** The words this script writes itself, by the page's <html lang>: download.html (Chinese) and en/download.html. */
 const TEXT = {
   zh: {
-    size: (s) => `约 ${s}`,
-    others: "别的系统的下载和安装教程",
-    copied: "已复制",
-    copyFailed: "复制不了，请手动选中",
-    latest: (version, date) => `最新版 v${version}${date ? " · " + date : ""} · 免费，不用注册账号。`,
-    fallback: "国内下载通道暂时没开，先走备用下载，可能会比较慢；如果下不动，过一会儿再试，或者先用网页版。",
+    size: (s) => `约 ${s}`,   // i18n-ignore: the Chinese page's own words
+    others: "别的系统的下载和安装教程",   // i18n-ignore: the Chinese page's own words
+    copied: "已复制",   // i18n-ignore: the Chinese page's own words
+    copyFailed: "复制不了，请手动选中",   // i18n-ignore: the Chinese page's own words
+    latest: (version, date) => `最新版 v${version}${date ? " · " + date : ""} · 免费，不用注册账号。`,   // i18n-ignore: the Chinese page's own words
+    fallback: "国内下载通道暂时没开，先走备用下载，可能会比较慢；如果下不动，过一会儿再试，或者先用网页版。",   // i18n-ignore: the Chinese page's own words
   },
   en: {
     size: (s) => `About ${s}`,

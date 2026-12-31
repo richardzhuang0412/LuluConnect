@@ -123,7 +123,7 @@ export default {
     const out = await route(request, env, url, ctx, state);
     if (env.STATS_FLUSH_S !== undefined) collector.flushMs = Number(env.STATS_FLUSH_S) * 1000;   // tests
     if (state.app) Object.assign(seen, { client: appLabel(state.app.id), ua: null, tag: null });   // §50: counted under the app's own label
-    recordRequest(collector, seen, out.status, { why: state.why ?? null, blocked: out.blocked, overQuota: out.overQuota, wouldBlock: !!state.would, throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
+    recordRequest(collector, seen, out.status, { why: state.why ?? null, blocked: out.blocked, overQuota: out.overQuota, cutoff: out.cutoff, wouldBlock: !!state.would, throttle: out.throttle, memo: out.memo, edge: out.edge, country: request.cf?.country ?? null });
     if (collector.due() || (state.app && appQuota.needsSync(dayOf(Date.now())))) {   // an app's first request of the day asks for the totals at once
       const p = sendStats(env, collector.take(), appQuota.snapshot(dayOf(Date.now())));
       try { ctx.waitUntil(p); } catch { /* no ctx (tests) */ }
@@ -142,7 +142,7 @@ async function route(request, env, url, ctx, state = {}) {
   // header ever reaches a Durable Object (the forwarded URL has no k, the forwarded headers no key).
   const keyedUrl = url.searchParams.has(APP_PARAM) ? url : null;
   const fwdUrl = keyedUrl ? new URL(url.pathname + stripKeyParam(url.search), url) : url;
-  const done = (res, status = res.status, extra = {}) => ({ res, status, throttle: null, memo: false, edge: false, blocked: false, overQuota: false, ...extra });
+  const done = (res, status = res.status, extra = {}) => ({ res, status, throttle: null, memo: false, edge: false, blocked: false, overQuota: false, cutoff: false, ...extra });
   if (request.method === "OPTIONS") return done(new Response(null, { status: 204, headers: CORS }));
   if (url.pathname === "/" || url.pathname === "/_relay/health") return done(json(200, { ok: true, service: "lulupet-relay" }));
   if (url.pathname === PUSH_KEY_PATH) {
@@ -193,7 +193,7 @@ async function route(request, env, url, ctx, state = {}) {
     // most once an hour per room per isolate (a retrying old client must not cost a Durable Object request each time):
     // without it the mark would freeze at the cutoff and the partner's warning would vanish 3 days later while still blocked.
     if (oldSeat) markRoomOld(env, m[2], oldSeat, ctx);
-    return done(json(403, { error: "This version is no longer supported. Please update LuluPet." }));
+    return done(json(403, { error: "This version is no longer supported. Please update LuluPet." }), 403, { cutoff: true });
   }
   const stub = env.PAIRS.get(env.PAIRS.idFromName(m[1] === "groups" ? `g:${m[2]}` : m[2]));
   if (sock) {

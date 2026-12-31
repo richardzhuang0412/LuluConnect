@@ -5,6 +5,7 @@
 // (port.js) and every user action goes back through it, so the same view runs in the panel tab, a Document PiP
 // window and the Windows 客厅 window.
 
+import * as i18n from "../../core/i18n.js";
 import { h, setChildren } from "../dom.js";
 import { RoomModel, DOOR_X, comingSlots, bubbleLifts } from "../../core/room.js";
 import { colorOf, FORMER_COLOR, TEXT_MAX } from "../../core/group.js";
@@ -28,7 +29,7 @@ const TAG_H = 18;         // the nickname pill under the sprite (.lg-tag: 11 px 
 export function tagText(m, gather, meSlot) {
   const replies = gather && meSlot && gather.mine ? { ...gather.replies, [meSlot]: gather.mine } : gather?.replies;
   const coming = gather ? comingSlots({ ...gather, replies }).includes(m.slot) : false;
-  return m.nick + (m.me ? "（我）" : "") + (coming ? " ✓" : "");
+  return m.nick + (m.me ? i18n.t("（我）") : "") + (coming ? " ✓" : "");
 }
 
 const readSize = () => { try { const s = JSON.parse(localStorage.getItem(SIZE_KEY)); return SIZES[s] ? s : "M"; } catch { return "M"; } };
@@ -57,28 +58,28 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
   let bubbleSeq = 0;
 
   // ---- skeleton ----
-  const nameEl = h("b.lg-name", "🏠 客厅");
+  const nameEl = h("b.lg-name", i18n.t("🏠 客厅"));
   const whoEl = h("span.lg-who");
-  const gatherBtn = h("button.lg-btn.primary", { type: "button", onclick: () => port.post({ type: "gather" }) }, "🎮 开黑集合");
+  const gatherBtn = h("button.lg-btn.primary", { type: "button", onclick: () => port.post({ type: "gather" }) }, i18n.t("🎮 开黑集合"));
   const sizeBtns = Object.keys(SIZES).map((s) => h("button.lg-btn.ghost", { type: "button", dataset: { s }, "aria-pressed": String(s === size), onclick: () => setSize(s) }, s));
-  const popBtn = canPopout ? h("button.lg-btn.ghost", { type: "button", title: "弹成置顶小窗", "aria-label": "弹成置顶小窗", onclick: () => port.post({ type: "popout" }) }, "⧉") : null;
-  const collapseBtn = standalone ? null : h("button.lg-btn.ghost", { type: "button", title: "收起", "aria-label": "收起", onclick: () => setCollapsed(true) }, "—");
+  const popBtn = canPopout ? h("button.lg-btn.ghost", { type: "button", title: i18n.t("弹成置顶小窗"), "aria-label": i18n.t("弹成置顶小窗"), onclick: () => port.post({ type: "popout" }) }, "⧉") : null;
+  const collapseBtn = standalone ? null : h("button.lg-btn.ghost", { type: "button", title: i18n.t("收起"), "aria-label": i18n.t("收起"), onclick: () => setCollapsed(true) }, "—");
   const bar = h("div.lg-bar", nameEl, whoEl, h("span.lg-sp"), gatherBtn, h("span.lg-sizes", sizeBtns), popBtn, collapseBtn);
   const banner = h("div.lg-banner", { hidden: true });
   const plate = h("div.lg-plate");
   const stage = h("div.lg-stage", h("div.lg-door", { "aria-hidden": "true" }), plate);
   const emotes = h("div.lg-emotes", { hidden: true }, EMOTES.map((e) =>
-    h("button", { type: "button", title: e.label, "aria-label": e.label, onclick: () => { port.post({ type: "emote", emote: e.emote }); toggleEmotes(false); } }, e.emoji)));
-  const toSel = h("select.lg-to", { "aria-label": "发给", onchange: (e) => { to = e.target.value; } });
-  const input = h("input.lg-say", { type: "text", maxlength: String(TEXT_MAX), placeholder: "说点什么…", enterkeyhint: "send",
+    h("button", { type: "button", title: i18n.t(e.label), "aria-label": i18n.t(e.label), onclick: () => { port.post({ type: "emote", emote: e.emote }); toggleEmotes(false); } }, e.emoji)));
+  const toSel = h("select.lg-to", { "aria-label": i18n.t("发给"), onchange: (e) => { to = e.target.value; } });
+  const input = h("input.lg-say", { type: "text", maxlength: String(TEXT_MAX), placeholder: i18n.t("说点什么…"), enterkeyhint: "send",
     onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); sendText(); } } });
   const row = h("div.lg-row",
-    h("span.lg-tolabel", "发给"), toSel, input,
-    h("button.lg-btn", { type: "button", onclick: () => sendText() }, "发送"),
-    h("button.lg-btn.ghost", { type: "button", title: "表情", "aria-label": "表情", onclick: () => toggleStickers() }, "🙂"),
-    h("button.lg-btn.ghost", { type: "button", title: "戳一下", "aria-label": "戳一下", onclick: () => port.post({ type: "poke", to: to || undefined }) }, "👉"));
+    h("span.lg-tolabel", i18n.t("发给")), toSel, input,
+    h("button.lg-btn", { type: "button", onclick: () => sendText() }, i18n.t("发送")),
+    h("button.lg-btn.ghost", { type: "button", title: i18n.t("表情"), "aria-label": i18n.t("表情"), onclick: () => toggleStickers() }, "🙂"),
+    h("button.lg-btn.ghost", { type: "button", title: i18n.t("戳一下"), "aria-label": i18n.t("戳一下"), onclick: () => port.post({ type: "poke", to: to || undefined }) }, "👉"));
   const stickerGrid = h("div.lg-stickers", { hidden: true });
-  const logEl = h("div.lg-log", { role: "log", "aria-label": "群记录" });
+  const logEl = h("div.lg-log", { role: "log", "aria-label": i18n.t("群记录") });
   const card = h("div.lg-card", bar, banner, stage, emotes, row, stickerGrid, logEl);
   const capsule = h("button.lg-capsule", { type: "button", hidden: true, onclick: () => setCollapsed(false) });
   const notice = h("div.lg-notice", { hidden: true });
@@ -97,7 +98,7 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
     stickerGrid.hidden = !v;
     if (v && !stickerGrid.childElementCount) {
       for (const s of stickers?.list?.() ?? []) {
-        stickerGrid.append(h("button.lg-sticker", { type: "button", title: s.label, "aria-label": s.label,
+        stickerGrid.append(h("button.lg-sticker", { type: "button", title: i18n.t(s.label), "aria-label": i18n.t(s.label),
           onclick: () => { port.post({ type: "sticker", stickerId: s.id, to: to || undefined }); toggleStickers(false); } }, stickers.thumb(s, 40, doc)));
       }
     }
@@ -123,20 +124,20 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
 
   function renderState() {
     const s = snap;
-    const problem = !s ? "正在连接…" : s.state === "closed" || s.state === "removed" || s.state === "unsupported" || s.state === "misconfigured" ? s.reason
-      : s.state === "elsewhere" ? "客厅在这台电脑的另一个标签页里开着" : null;
+    const problem = !s ? i18n.t("正在连接…") : s.state === "closed" || s.state === "removed" || s.state === "unsupported" || s.state === "misconfigured" ? s.reason
+      : s.state === "elsewhere" ? i18n.t("客厅在这台电脑的另一个标签页里开着") : null;
     notice.hidden = !problem;
     notice.textContent = problem ?? "";
     el.dataset.writing = s?.writing ? "1" : "0";   // this device writes my pet now (seat rule)
     const on = (s?.members ?? []).filter((m) => m.online);
-    nameEl.textContent = `🏠 ${s?.name || "客厅"}`;
+    nameEl.textContent = `🏠 ${s?.name || i18n.t("客厅")}`;
     // v0.26: why we can't reach the server — 「断网了」 only when this device has no network
-    whoEl.textContent = s ? `${on.length} 人在` + (s.state === "offline" ? " · " + loungeLinkNote(s.trouble ?? "unreachable") : s.state === "polling" ? " · 慢速同步" : "") : "";
+    whoEl.textContent = s ? i18n.t("{n} 人在", { n: on.length }) + (s.state === "offline" ? " · " + loungeLinkNote(s.trouble ?? "unreachable") : s.state === "polling" ? " · " + i18n.t("慢速同步") : "") : "";
     // door plate: offline members, gray
     setChildren(plate, (s?.members ?? []).filter((m) => !m.online).map((m) => h("div", h("i"), m.nick)));
     plate.hidden = !plate.childElementCount;
     // recipients
-    const opts = [h("option", { value: "" }, "大家")].concat((s?.members ?? []).filter((m) => !m.me).map((m) => h("option", { value: m.slot }, "@" + m.nick)));
+    const opts = [h("option", { value: "" }, i18n.t("大家@@to"))].concat((s?.members ?? []).filter((m) => !m.me).map((m) => h("option", { value: m.slot }, "@" + m.nick)));
     setChildren(toSel, opts);
     if (to && !(s?.members ?? []).some((m) => m.slot === to && !m.me)) to = "";
     toSel.value = to;
@@ -152,12 +153,12 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
     banner.hidden = false;
     const mine = g.from === snap.me.slot;
     const left = Math.max(0, Math.ceil((g.until - Date.now()) / 60_000));
-    const answered = Object.entries(g.replies).map(([slot, a]) => `${member(slot)?.nick ?? "某人"}${a === "in" ? " ✓" : a === "later" ? " 等5分钟" : " ✗"}`);
-    const head = mine ? "🎮 你喊了大家开黑" : `🎮 ${g.nick} 喊大家开黑！`;
-    const parts = [h("span.lg-head", head), h("span.lg-timer", `还有 ${left} 分钟`), answered.length ? h("span.lg-muted", answered.join("、")) : null];
+    const answered = Object.entries(g.replies).map(([slot, a]) => `${member(slot)?.nick ?? i18n.t("某人")}${a === "in" ? " ✓" : a === "later" ? " " + i18n.t("等5分钟") : " ✗"}`);
+    const head = mine ? i18n.t("🎮 你喊了大家开黑") : i18n.t("🎮 {nick} 喊大家开黑！", { nick: g.nick });
+    const parts = [h("span.lg-head", head), h("span.lg-timer", i18n.t("还有 {n} 分钟", { n: left })), answered.length ? h("span.lg-muted", answered.join(i18n.getLang() === "en" ? ", " : "、")) : null];
     if (!mine) {
       const pick = (answer, label) => h(g.mine === answer ? "button.lg-btn.primary" : "button.lg-btn", { type: "button", onclick: () => port.post({ type: "gatherReply", of: g.id, answer }) }, label);
-      parts.push(h("span.lg-answers", pick("in", "来了"), pick("later", "等我 5 分钟"), pick("out", "这次不了")));
+      parts.push(h("span.lg-answers", pick("in", i18n.t("来了@@gather")), pick("later", i18n.t("等我 5 分钟")), pick("out", i18n.t("这次不了"))));
     }
     setChildren(banner, parts);
   }
@@ -177,13 +178,13 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
     const before = logEl.scrollTop;
     setChildren(logEl, lines.map((l) => {
       const color = l.former ? FORMER_COLOR : colorOf(l.color);
-      const retry = l.failed ? h("button.lg-retry", { type: "button", title: "再发一次", onclick: () => port.post({ type: "resend", id: l.id }) }, "没发出去 · 重发") : null;
+      const retry = l.failed ? h("button.lg-retry", { type: "button", title: i18n.t("再发一次"), onclick: () => port.post({ type: "resend", id: l.id }) }, i18n.t("没发出去 · 重发")) : null;
       // v0.26: the first line that did not go out this session: 「噜噜中转现在太挤了，… → 怎么建」 (once)
       const help = l.failed && l.help ? unsentHelpEl(l.help.trouble, l.help.hosted, { cls: "div.lg-unsent-help", publicURL: publicHelp }) : null;
       if (l.sys) return h(l.failed ? "div.sys.failed" : "div.sys", l.text, retry, help);
       const who = h("b", l.nick);
       who.style.color = color;   // CSSOM, not a style attribute (CSP)
-      return h(`div${l.toMe ? ".to-me" : ""}${l.failed ? ".failed" : ""}`, who, "：", l.text, retry, help);
+      return h(`div${l.toMe ? ".to-me" : ""}${l.failed ? ".failed" : ""}`, who, i18n.getLang() === "en" ? ": " : "：", l.text, retry, help);
     }));
     logEl.scrollTop = atBottom ? logEl.scrollHeight : before;
   }
@@ -191,7 +192,7 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
   function renderCapsule() {
     const n = (snap?.members ?? []).filter((m) => m.online).length;
     const last = snap?.log?.at(-1);
-    setChildren(capsule, `🏠 客厅 · ${n} 人在`, unread ? h("span.lg-dot") : null, unread && last ? h("span.lg-muted", ` ${last.nick}：${[...last.text].slice(0, 8).join("")}`) : null);
+    setChildren(capsule, i18n.t("🏠 客厅 · {n} 人在", { n }), unread ? h("span.lg-dot") : null, unread && last ? h("span.lg-muted", ` ${last.nick}${i18n.getLang() === "en" ? ": " : "："}${[...last.text].slice(0, 8).join("")}`) : null);
   }
 
   // ---- pets ----
@@ -219,7 +220,7 @@ export function createLoungeView({ doc = document, port, manifest, url, stickers
     p.tag.style.background = colorOf(m.color);
     p.badge.textContent = m.focus ? "📖" : m.dnd ? m.dnd : m.away ? "💤" : "";
     p.el.classList.toggle("mine", !!m.me);
-    p.el.title = m.me ? "点我发表情，拖我走动" : m.nick;
+    p.el.title = m.me ? i18n.t("点我发表情，拖我走动") : m.nick;
   }
 
   function wantedAction(slot, shown, now) {

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbeee0">
+  <title>LuluPet · Help</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/help.css">
+  <script type="module" src="../js/help-page.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="../"><img src="../icons/favicon-32.png" alt="" width="20" height="20"><span>LuluPet</span></a>
+    <span class="top-title">Help</span>
+    <nav class="top-nav" aria-label="Contents">
+      <a href="#firebase">Firebase</a>
+      <a href="#faq">FAQ</a>
+      <a href="download.html">Download</a>
+      <a href="../help.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="card intro">
+      <h1>LuluPet · Help</h1>
+      <p>There are two parts here: a step-by-step guide to <a href="#firebase">setting up your own free database (Firebase)</a>, and the <a href="#faq">FAQ</a> (how to download, update and uninstall, whether Lulu Relay is safe, and more).</p>
+      <p class="muted small">LuluPet is a free, personal fan project. You don't need an account.</p>
+    </section>
+
+    <!-- ================================================================================================== -->
+    <section class="card" id="firebase">
+      <h2>Your own database (your own Firebase)</h2>
+      <p>When two people use LuluPet, messages pass through a server in the middle. By default that is <a href="#relay">Lulu Relay</a>, run by the author, and there is nothing to set up.
+        If the relay is full or you can't reach it, or you'd rather not use someone else's server, you can spend about 10–15 minutes making a database that is only yours, with Google's free <b>Firebase</b> service.</p>
+
+      <div class="box">
+        <h3 class="box-title">Before you start</h3>
+        <ul>
+          <li>You need a <b>Google Account</b> (a Gmail address is one).</li>
+          <li>Only <b>one of you</b> has to do steps 1–4, then send the “database URL” to your partner.</li>
+          <li><b>Free</b>: Firebase's no-cost plan is enough for two people, and you don't need to add a bank card.</li>
+          <li>It's easiest on a computer (a phone works too, but the pages are cramped).</li>
+        </ul>
+        <p class="warn">In mainland China: Firebase is a Google service, so <b>without a proxy or VPN it may not open, or be very slow</b>.
+          The person who makes the database needs to be able to open Google. After that, both of you need to be able to reach Firebase whenever you use LuluPet, or it will keep saying “Not connected”.
+          If your network makes that hard, staying on Lulu Relay is less trouble.</p>
+      </div>
+
+      <ol class="steps">
+        <li id="firebase-1">
+          <h3>Step 1: Create a Firebase project</h3>
+          <ol>
+            <li>Open <a href="https://console.firebase.google.com" target="_blank" rel="noopener noreferrer">console.firebase.google.com</a> in your browser and sign in with your Google Account.</li>
+            <li>Click <b>Create a project</b> (or <b>Get started with a Firebase project</b>).</li>
+            <li>Give the project any name, such as <code>lulupet</code>, and click <b>Continue</b>. Accept the terms if asked. If it offers the AI assistant (Gemini), you can turn it off.</li>
+            <li>When it asks about <b>Google Analytics</b>, <b>turn it off</b> (you don't need it), then click <b>Create project</b>.</li>
+            <li>Wait for it to finish, then click <b>Continue</b>. You're on the project's home page.</li>
+          </ol>
+        </li>
+
+        <li id="firebase-2">
+          <h3>Step 2: Create a Realtime Database</h3>
+          <ol>
+            <li>Find <b>Realtime Database</b> in the menu on the left. It may be under “Databases &amp; Storage” or “Build”. If you can't find it, search for <b>Realtime Database</b> in the search box at the top.
+              <div class="note">Note: <b>don't</b> choose Firestore Database. That's a different thing.</div></li>
+            <li>Click <b>Create Database</b>.</li>
+            <li>Choose <b>United States (us-central1)</b> as the location and click <b>Next</b>.</li>
+            <li>For the security rules, choose <b>Start in locked mode</b> and click <b>Enable</b>. The next step replaces them with LuluPet's rules.</li>
+          </ol>
+        </li>
+
+        <li id="firebase-3">
+          <h3>Step 3: Paste the security rules</h3>
+          <ol>
+            <li>There are tabs at the top of the database page: <b>Data</b> / <b>Rules</b> / …. Click <b>Rules</b>.</li>
+            <li><b>Delete everything</b> in the editor, click <b>Copy</b> below, and paste. These rules already cover both pairing and groups, so you won't need to change them if you start a group later.</li>
+          </ol>
+          <div class="code-wrap">
+            <div class="code-bar"><span class="muted small">LuluPet's security rules (copy all of it)</span><button class="btn primary" type="button" data-copy="rules">Copy</button></div>
+            <pre class="code" id="rules" tabindex="0">{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "pairs": {
+      "$code": {
+        ".read": "$code.matches(/^[A-HJ-NP-Z2-9]{24}$/)",
+        ".write": "$code.matches(/^[A-HJ-NP-Z2-9]{24}$/)",
+        "messages": {
+          ".indexOn": ["ts"],
+          "$id": {
+            ".validate": "newData.hasChildren(['from','kind','ts']) &amp;&amp; newData.child('ts').isNumber() &amp;&amp; newData.child('ts').val() &lt;= now + 86400000 &amp;&amp; (!newData.child('text').exists() || (newData.child('text').isString() &amp;&amp; newData.child('text').val().length &lt;= 500)) &amp;&amp; (!newData.child('stickerId').exists() || (newData.child('stickerId').isString() &amp;&amp; newData.child('stickerId').val().length &lt;= 64)) &amp;&amp; (!newData.child('outfit').exists() || (newData.child('outfit').isString() &amp;&amp; newData.child('outfit').val().length &lt;= 64)) &amp;&amp; (!newData.child('remind').exists() || (newData.child('remind').isString() &amp;&amp; newData.child('remind').val().length &lt;= 64)) &amp;&amp; (!newData.child('answer').exists() || (newData.child('answer').isString() &amp;&amp; newData.child('answer').val().length &lt;= 64))"
+          }
+        }
+      }
+    },
+    "groups": {
+      "$gid": {
+        ".read": "$gid.matches(/^[a-z2-7]{32}$/)",
+        ".write": "$gid.matches(/^[a-z2-7]{32}$/) &amp;&amp; (!data.child('meta').child('closed').exists() || !newData.exists())",
+        "meta": {
+          "name": {
+            ".validate": "newData.hasChildren(['at','n','c']) &amp;&amp; newData.child('at').isNumber() &amp;&amp; newData.child('n').isString() &amp;&amp; newData.child('c').isString() &amp;&amp; newData.child('c').val().length &lt;= 1024"
+          },
+          "closed": {
+            ".validate": "newData.hasChildren(['at']) &amp;&amp; newData.child('at').isNumber()"
+          },
+          "$other": { ".validate": false }
+        },
+        "members": {
+          "$slot": {
+            ".validate": "$slot.matches(/^m[1-8]$/) &amp;&amp; newData.hasChildren(['k','at','n','c']) &amp;&amp; newData.child('k').isString() &amp;&amp; newData.child('k').val().matches(/^[a-z2-7]{16}$/) &amp;&amp; (!data.exists() || data.child('k').val() === newData.child('k').val()) &amp;&amp; newData.child('at').isNumber() &amp;&amp; newData.child('n').isString() &amp;&amp; newData.child('c').isString() &amp;&amp; newData.child('c').val().length &lt;= 4096"
+          }
+        },
+        "presence": {
+          "$slot": {
+            ".validate": "$slot.matches(/^m[1-8]$/) &amp;&amp; root.child('groups').child($gid).child('members').child($slot).exists() &amp;&amp; newData.hasChildren(['lastSeen','n','c']) &amp;&amp; newData.child('lastSeen').isNumber() &amp;&amp; newData.child('c').isString() &amp;&amp; newData.child('c').val().length &lt;= 4096",
+            "room": {
+              ".validate": "newData.hasChildren(['n','c']) &amp;&amp; newData.child('c').isString() &amp;&amp; newData.child('c').val().length &lt;= 1024"
+            }
+          }
+        },
+        "read": {
+          "$slot": {
+            ".validate": "$slot.matches(/^m[1-8]$/) &amp;&amp; root.child('groups').child($gid).child('members').child($slot).exists() &amp;&amp; newData.hasChildren(['ts']) &amp;&amp; newData.child('ts').isNumber()"
+          }
+        },
+        "messages": {
+          ".indexOn": ["ts"],
+          "$id": {
+            ".validate": "newData.hasChildren(['from','ts','kind','n','c']) &amp;&amp; newData.child('from').isString() &amp;&amp; newData.child('from').val().matches(/^m[1-8]$/) &amp;&amp; newData.child('kind').val() === 'sealed' &amp;&amp; newData.child('ts').isNumber() &amp;&amp; newData.child('ts').val() &lt;= now + 86400000 &amp;&amp; newData.child('c').isString() &amp;&amp; newData.child('c').val().length &lt;= 8192"
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}</pre>
+          </div>
+          <ol start="3">
+            <li>Click <b>Publish</b> at the top right. When it says the rules were published, you're done.
+              <div class="note">A red error in the editor? A bracket was probably missed. Delete everything and paste the whole block again.</div>
+              <div class="note">If the page or an email says your rules allow public access or are insecure, you can ignore it: only someone who knows your pair code (or group code) can read or write your part, and nobody can guess it.</div></li>
+          </ol>
+        </li>
+
+        <li id="firebase-4">
+          <h3>Step 4: Copy the database URL</h3>
+          <ol>
+            <li>Click the <b>Data</b> tab.</li>
+            <li>There is a URL at the top that looks like this:
+              <div class="url-sample">https://<i>your-project</i>-default-rtdb<wbr>.firebaseio.com/</div>
+              Click the copy icon next to it. <b>You both need to enter the same URL</b>, so send it to your partner in any chat app.
+              <div class="note"><b>Don't copy the URL in your browser's address bar</b> (the one starting with console.firebase.google.com). It won't connect.</div>
+              <div class="note">It's also fine if the URL ends in firebasedatabase.app. That only means the location isn't in the US, and it works the same.</div></li>
+          </ol>
+          <p class="muted small">Like the pair code, this URL is only for your partner. Don't post it anywhere public.</p>
+        </li>
+
+        <li id="firebase-5">
+          <h3>Step 5: Switch LuluPet to your Firebase</h3>
+          <p>Your own Firebase uses a <b>24-character pair code</b> (not the same kind as Lulu Relay's codes, which start with <code>R1-</code>). You both need the same one.</p>
+
+          <h4>🍎 Mac</h4>
+          <ol>
+            <li>Click 🍊 in the menu bar at the top right → <b>Settings…</b> → <b>General</b>. (The welcome window you see on first launch has the same options.)</li>
+            <li>Under “Server”, choose <b>Advanced: your own Firebase</b>.</li>
+            <li>Paste the URL from step 4 into “Firebase database URL”.</li>
+            <li>Pair code:
+              <ul>
+                <li><b>Couple</b>: one of you chooses “I'm Lulu” and the other “I'm Lumei”. <b>Only one of you</b> clicks <b>Create</b>, then sends the pair code to the other, who types it into the same field (without clicking <b>Create</b> again).</li>
+                <li><b>Friends</b>: one of you clicks <b>Create</b> and sends the code to the other. Your friend copies the code they got, then clicks <b>Paste</b> (not <b>Create</b>).</li>
+              </ul>
+            </li>
+            <li>Click <b>Save</b> (<b>Start</b> in the welcome window).</li>
+          </ol>
+
+          <h4>🌐 Web app / 🪟 Windows</h4>
+          <ol>
+            <li>Open Settings: in the web app, <b>⚙️ Settings</b> in the panel (in Minimal mode, ⋯ → <b>Settings…</b>). On Windows, 🍊 in the tray at the bottom right → <b>⚙️ Settings &amp; connection…</b>.</li>
+            <li>Under “Connection”, click <b>Change connection…</b>. If you haven't paired yet (just you), click <b>Pair with your partner…</b>.</li>
+            <li>Under “Server”, choose <b>Advanced: your own Firebase</b>, then fill in <b>Firebase database URL</b> and <b>Pair code</b>.</li>
+            <li>Click <b>Next: pick a seat</b>, choose your own side (one seat each. If your partner uses a Mac, choose the one they aren't in), then click <b>Save</b> (<b>Start</b> the first time).</li>
+          </ol>
+
+          <div class="box" id="firebase-code">
+            <h3 class="box-title">No “Create” button in the web app or on Windows?</h3>
+            <p>If one of you uses a Mac, have them click “Create” there. If neither of you has a Mac, make a code here (it's worked out in your browser only and isn't sent anywhere), copy it to your partner, and you both enter the same one:</p>
+            <div class="gen-row">
+              <button class="btn" type="button" id="gen-code">Create a pair code</button>
+              <code class="gen-out" id="gen-out" aria-live="polite"></code>
+              <button class="btn primary" type="button" data-copy="gen-out" id="gen-copy" hidden>Copy</button>
+            </div>
+          </div>
+        </li>
+
+        <li id="firebase-6">
+          <h3>Step 6: Both switch over, then check</h3>
+          <ul>
+            <li><b>You both have to switch</b>: same database URL, same pair code. If only one of you switches, you won't be connected.</li>
+            <li>After switching, your old chat history stays on each of your computers. To delete the old data on the relay, choose “Delete our relay data” in Settings before you switch (it's fine to leave it).</li>
+            <li>Connected: on a Mac, the top line of the 🍊 menu says your partner is online. In the web app and on Windows, they show as online. Double-click your pet to send a ❤️ and try it.</li>
+            <li>Not connecting? Check whether you copied the address bar's URL by mistake, didn't click “Publish”, have pair codes that differ by one character, or can't reach Google on your network.</li>
+          </ul>
+        </li>
+      </ol>
+
+      <div class="box" id="firebase-group">
+        <h3 class="box-title">Want to move your group to your own Firebase too?</h3>
+        <p>A group doesn't move along with your pairing, so you create a new one. The rules from step 3 already cover groups.</p>
+        <ol>
+          <li>One person opens the group's settings (Mac: 🍊 → <b>Group settings…</b>. Web app / Windows: Settings → <b>Groups</b>) and clicks <b>Leave group</b>.</li>
+          <li>Then click <b>Create a group</b>, set “Stored on” to <b>Your own Firebase</b>, enter the database URL from step 4, and once it's created, click <b>Copy invite</b> and send it to your group chat.</li>
+          <li>Everyone else also clicks <b>Leave group</b> first, then <b>Join a group</b> and pastes the new invite text (it already contains the database URL, so there's nothing else to fill in).</li>
+          <li>If you don't want to keep the old group, the last person can click <b>Delete our group data</b> before leaving.</li>
+        </ol>
+        <p class="muted small">“New code” is for removing someone: it creates a new group <b>in the same place</b> (you send the new code privately to the people staying). It doesn't move the group to Firebase. If the group is already on your own Firebase, this is also how you remove someone.</p>
+      </div>
+    </section>
+
+    <!-- ================================================================================================== -->
+    <section class="card" id="faq">
+      <h2>FAQ</h2>
+
+      <details id="install">
+        <summary>How do I download and install it?</summary>
+        <div class="ans">
+          <table class="dl">
+            <tr><th>🍎 Mac</th><td>Apple silicon (M1 or later), macOS 14 or later. Intel Macs are supported from 0.35.<br>
+              Download <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet.zip">LuluPet.zip</a>, double-click to unzip, and <b>drag LuluPet into Applications before you open it</b>.<br>
+              The system blocks it the first time. On macOS 15 / 26, click “Done” in the alert, then go to <b>System Settings → Privacy &amp; Security</b>, scroll down to the message that “LuluPet” was blocked, and click <b>Open Anyway</b>. On macOS 14, right-click LuluPet in Applications → Open. You only do this once.</td></tr>
+            <tr><th>🪟 Windows</th><td>Windows 10 / 11. No administrator rights needed.<br>
+              Most PCs: <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Windows-Setup-x64.exe">LuluPet-Windows-Setup-x64.exe</a><br>
+              ARM PCs (Snapdragon and so on): <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Windows-Setup-arm64.exe">LuluPet-Windows-Setup-arm64.exe</a><br>
+              Not sure which? Look at “System type” in Settings → System → About: x64 means the first one, ARM the second. Double-click to install. If it gets blocked, see <a href="#windows-blocked">below</a>.</td></tr>
+            <tr><th>🐧 Linux</th><td>Use .deb on Ubuntu, Debian and the like, .rpm on Fedora, openSUSE and the like, and .AppImage on other distros (nothing to install).<br>
+              Regular PCs: <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-x64.deb">LuluPet-Linux-x64.deb</a> · <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-x64.rpm">.rpm</a> · <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-x64.AppImage">.AppImage</a><br>
+              ARM computers (Raspberry Pi 5 and so on): <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-arm64.deb">LuluPet-Linux-arm64.deb</a> · <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-arm64.rpm">.rpm</a> · <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Linux-arm64.AppImage">.AppImage</a><br>
+              Not sure which? If <code>uname -m</code> in a terminal says x86_64, take the first; if it says aarch64, the second. Install .deb with <code>sudo apt install ./LuluPet-Linux-x64.deb</code> and .rpm with <code>sudo dnf install ./LuluPet-Linux-x64.rpm</code>, then open “<span lang="zh-CN">噜噜桌宠</span>” (LuluPet) from your app list. The menu is under 🍊 in the tray (top right on GNOME, bottom right on KDE).</td></tr>
+            <tr><th>🤖 Android (beta)</th><td>Android 8 or later. Download <a href="https://github.com/richardzhuang0412/LuluConnect/releases/latest/download/LuluPet-Android.apk">LuluPet-Android.apk</a> in your phone's browser and tap it to install. When the phone asks about “Install unknown apps”, tap “Settings” → allow it, then go back and continue.<br>
+              After opening it, follow the prompts to allow notifications and turn on “Display over other apps”, so your pet can float on top of other apps.<br>
+              <span class="muted small">Beta: it hasn't had much testing on real phones, and some phones' battery savers may close it. See <a href="#android-online">Android: staying online</a>.</span></td></tr>
+            <tr><th>🌐 Web app</th><td>On a work computer, or where you can't install software: open <a href="../">app.richzlulupet.com</a> in Chrome or Edge. Nothing to download (there's a quiet “Minimal mode”).</td></tr>
+            <tr><th>📱 iPhone</th><td>Open <a href="../">app.richzlulupet.com</a> in Safari → tap “Share” → <b>Add to Home Screen</b>. From then on, open it from the icon on your Home Screen.</td></tr>
+          </table>
+          <p>You can mix Mac, Windows, Linux, Android and the web app, with the same pair code or the same group.</p>
+        </div>
+      </details>
+
+      <details id="too-old">
+        <summary>What if it says “Not connected: Database rules denied access”?</summary>
+        <div class="ans">
+          <p><b>On Lulu Relay (the default): your version is usually too old</b> (the relay stopped supporting 0.25 and earlier on the announced cut-off date, 2026-12-28). Modified or unofficial builds see the same message. Installing the latest official version fixes it:</p>
+          <ol>
+            <li>Open the <a href="download.html">download page</a> in your browser (app.richzlulupet.com/en/download).</li>
+            <li>Download the installer for your device and <b>install it over the old one</b> (on a Mac, drag it into Applications and replace the old app. In the web app or on iPhone, just reload the page).</li>
+            <li>Open it and it works: <b>your pairing and chat history are still there</b>, so you don't need to pair again.</li>
+          </ol>
+          <p><b>On your own Firebase</b> you can see the same message too: it means the database's security rules weren't published, or are wrong. Paste the rules again as in <a href="#firebase-3">step 3</a> and click “Publish”.</p>
+        </div>
+      </details>
+
+      <details id="relay">
+        <summary>What is Lulu Relay? Is it safe?</summary>
+        <div class="ans">
+          <p>Lulu Relay is a server run by the author. It passes messages between the two of you (and between friends in a group), with nothing to set up.</p>
+          <p><b>Messages are encrypted before they leave your device</b>. The key is worked out from your pair code (the group code for groups) and exists only on your own devices.</p>
+          <ul>
+            <li><b>The author and the server can't see</b>: the text, stickers and reminders, or your city, outfit and mood.</li>
+            <li><b>The server can see</b>: your IP addresses (which show roughly which city you're in), when you're online, when a message was sent (about how big, and whether it's a message or a reminder), how long Do Not Disturb lasts, and which message you've read up to. For devices with web push turned on, it also has their push address and when they were last used (see the <a href="#push">next question</a>).</li>
+            <li>The author can't send fake messages in your name that would open. The worst case is that messages are held back and never arrive.</li>
+            <li>Messages are kept on the relay for one year at most, and a pairing nobody has used for a long time is deleted entirely. “Delete our relay data” in Settings erases everything right away. Your chat history always stays on your own devices.</li>
+          </ul>
+          <p>The pair code is the key for the two of you: only send it to your partner, and don't post it anywhere public. If you'd rather not use someone else's server, use <a href="#firebase">your own Firebase</a>.</p>
+        </div>
+      </details>
+
+      <details id="push">
+        <summary>Can the web app or iPhone get messages while it's closed?</summary>
+        <div class="ans">
+          <p>Yes. In the web app, go to <b>Settings → Phone &amp; background alerts</b>, turn on “Alert me on phone / in background”, and allow notifications.</p>
+          <ul>
+            <li><b>iPhone / iPad</b>: needs iOS 16.4 or later. First open the web app in Safari → Share → <b>Add to Home Screen</b>, then open it from the icon on your Home Screen and turn it on in Settings. Push can't be turned on in a Safari tab.</li>
+            <li><b>Computers and Android phones</b>: Chrome, Edge and Firefox all work, and so does Safari on macOS.</li>
+            <li>Your partner's messages, stickers, hearts, and their reminders to drink water or stretch are all pushed. The device you're using (with LuluPet open, or a computer you've just used) won't ring twice. Several messages within 30 seconds ring once, but water reminders ring every time.</li>
+            <li><b>On Lulu Relay</b>: the relay sends the push, but the message in the notification is <b>still encrypted</b>. Only your device can open it, with the key worked out from your pair code, and neither the relay nor Apple's or Google's push service can read it. If it can't be opened, the notification only says “You have a new message”. The relay sends no eye drop pushes (eye drop reminders still show on devices where LuluPet is open).</li>
+            <li>The relay keeps the push address of each device with push turned on (the address the push service gives that browser) and when the device was last used, to decide which one to push to. They're deleted when you turn push off, change phones, or choose “Delete our relay data”.</li>
+            <li>The Windows, Linux and Android apps don't use web push: they remind you while they're running.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details id="relay-full">
+        <summary>What do “Lulu Relay is busy” and “Not sent” mean? What should I do?</summary>
+        <div class="ans">
+          <p>Lulu Relay is run by the author, and there's a limit to how many messages it can handle each day. “Lulu Relay is busy” means <b>the relay can't keep up for the moment, and the message marked “Not sent” didn't go out</b> (your partner won't get it, and it won't be sent again by itself).</p>
+          <ul>
+            <li><b>Wait a little, then click “Resend” next to that message</b>. It usually doesn't take long.</li>
+            <li>If this happens often, or you're in a hurry: spend 10 minutes <a href="#firebase">setting up your own Firebase</a> and both switch to it. Your messages then no longer go through Lulu Relay.</li>
+          </ul>
+          <p class="muted small">Your pairing, settings and chat history aren't affected.</p>
+        </div>
+      </details>
+
+      <details id="update">
+        <summary>How do I update?</summary>
+        <div class="ans">
+          <ul>
+            <li><b>Mac</b>: click 🍊 in the menu bar → <b>Check for updates…</b> (when there's a new version, your pet also shows a “New version” bubble). One click downloads, replaces and restarts it. The app has to be in the Applications folder for one-click updates to work.</li>
+            <li><b>Windows</b>: when “⬆️ Update to vX (one click)” appears in the 🍊 tray menu, click it. After you confirm, it downloads, checks the signature, installs and reopens by itself (from v0.29). Older versions show “⬆️ vX is out · Download” instead: download the new installer (links under <a href="#install">How do I download and install it?</a>) and double-click it to install over the old one.</li>
+            <li><b>Linux</b>: with the AppImage, click “⬆️ Update to vX (one click)” in the 🍊 tray menu when it appears (from v0.29). With .deb / .rpm, when “⬆️ vX is out · Download” appears, download the new package and run <code>sudo apt install</code> / <code>sudo dnf install</code> again.</li>
+            <li><b>Android (beta)</b>: when “⬆️ vX is out · Download” appears in the app under Settings → “📱 Android” (you also get a notification), tap it, download the new APK, and open it to install over the old one.</li>
+            <li><b>Web app / iPhone</b>: nothing to download. When you see “Web update available · Refresh”, tap it.</li>
+          </ul>
+          <p>Your pairing, chat history and settings are kept. It's best if you both use the new version.</p>
+        </div>
+      </details>
+
+      <details id="uninstall">
+        <summary>How do I uninstall it?</summary>
+        <div class="ans">
+          <ul>
+            <li><b>Mac</b>: 🍊 → <b>Quit</b>, then drag LuluPet from Applications to the Trash.</li>
+            <li><b>Windows</b>: Settings → Apps → Installed apps → find “<span lang="zh-CN">噜噜桌宠</span>” (LuluPet) → Uninstall. It asks whether to delete your data too: choose No and you can carry on where you left off if you reinstall.</li>
+            <li><b>Linux</b>: <code>sudo apt remove lulupet</code> / <code>sudo dnf remove lulupet</code> (with the AppImage, just delete the file). Your pairing, chat history and settings stay in <code>~/.config/lulupet</code> for a reinstall. Delete that folder if you don't want them.</li>
+            <li><b>Android</b>: first tap “Quit” on the “Lulu is online” notification, then press and hold the app icon → Uninstall (this erases the pairing and chat history on the phone).</li>
+            <li><b>Web app</b>: Settings → Connection → Change connection… → <b>Clear this device</b>, or delete this site's data in your browser. If you installed it as an app, remove it like any other app.</li>
+            <li><b>iPhone</b>: press and hold the LuluPet icon on your Home Screen → delete it.</li>
+          </ul>
+          <p class="muted small">If you use your own Firebase, the data is in your own project. To remove it, delete that project on the Firebase website.</p>
+        </div>
+      </details>
+
+      <details id="windows-blocked">
+        <summary>Windows blocks it the first time. What do I do?</summary>
+        <div class="ans">
+          <ul>
+            <li>Your browser says the file isn't commonly downloaded or may be harmful: choose <b>Keep</b>.</li>
+            <li>A blue “<b>Windows protected your PC</b>” screen appears when you double-click the installer: click “<b>More info</b>” → “<b>Run anyway</b>”.</li>
+          </ul>
+          <p>This happens because the installer has no paid Microsoft code-signing certificate, so Windows doesn't recognize it. It isn't a virus warning, and you only see it the first time you install.</p>
+          <p class="muted small">Once installed, your pet is on the desktop and the menu is under 🍊 in the tray at the bottom right (right-clicking the pet works too).</p>
+        </div>
+      </details>
+
+      <details id="android-online">
+        <summary>Android: staying online (start after restart, battery optimization, phone makers' background settings)</summary>
+        <div class="ans">
+          <p>The Android app stays connected through the ongoing “Lulu is online” notification. Your phone may cut it off to save power, and then your partner's messages don't arrive. Three steps:</p>
+          <ul>
+            <li><b>Start after restart</b>: in the app, turn on Settings → “📱 Android” → “Start after restart” (it turns on by itself the first time you open the floating pet). Then you don't need to open the app after restarting your phone.</li>
+            <li><b>Battery optimization</b>: in the same place, tap “Turn off battery optimization”. When the system asks about running in the background and ignoring battery optimization, choose <b>Allow</b>. When it shows “Battery optimization: off ✓”, you're set.</li>
+            <li><b>Your phone's own background limits</b> (the app recognizes the maker, and Settings shows instructions and a button to open that maker's background settings):
+              <ul>
+                <li><b>Xiaomi / Redmi</b>: Security app → Manage apps → Permissions → Autostart: turn on <span lang="zh-CN">噜噜桌宠</span> (LuluPet). Set its Battery saver to <b>No restrictions</b>, and lock its card in recent apps.</li>
+                <li><b>Huawei / Honor</b>: Settings → Battery → App launch → turn off “Manage automatically” for the app (so you <b>manage it manually</b>), then turn on all three: Auto-launch, Secondary launch and Run in background.</li>
+                <li><b>OPPO / OnePlus / realme</b>: Settings → Apps → Auto launch: turn on the app. In its Battery usage, allow background activity.</li>
+                <li><b>vivo / iQOO</b>: i Manager → App manager → Permissions → Autostart: turn on the app. Then allow it under Settings → Battery → Background power consumption (“high background power use” on older versions).</li>
+                <li><b>Samsung</b>: Settings → Battery → Background usage limits: make sure the app isn't in Sleeping apps or Deep sleeping apps. In Apps → the app → Battery, choose “Unrestricted”.</li>
+              </ul>
+            </li>
+          </ul>
+          <p class="muted small">LuluPet uses very little power: when nothing is happening, it's one tiny heartbeat every 55 seconds. If you “Force stop” it in system settings, you have to open the app once before it starts after a restart again.</p>
+        </div>
+      </details>
+
+      <details id="solo">
+        <summary>Can I use it on my own? What if I only want to join a group with friends?</summary>
+        <div class="ans">
+          <p>Both work, with <b>no pairing and no account</b>.</p>
+          <ul>
+            <li><b>Mac</b>: choose <b>Just me</b> on first launch. To join a group: 🍊 → <b>Groups…</b>, and paste the invite text your friend sent (it starts with <code>G1-</code>).</li>
+            <li><b>Web app / Windows</b>: on first launch choose <b>Just me / group only (no pairing)</b>, then pick Lulu or Lumei and an outfit (tap <b>👀 Preview</b> to see a picture of each). You can change it later, with pictures, under 🍊 → <b>Wardrobe</b>. If you have a group invite, paste it on the same page and click <b>Join and start</b>. Later you can also create or join a group under Settings → <b>Groups</b>.</li>
+          </ul>
+          <p>To pair with your partner later: on a Mac, change the mode under 🍊 → Settings… → General. In the web app and on Windows, use Settings → Connection → “Pair with your partner…”.</p>
+        </div>
+      </details>
+
+      <details id="multi-pair">
+        <summary>Can I pair with more than one person?</summary>
+        <div class="ans">
+          <p>Yes, with up to <b>5</b> (say, your partner plus some friends). The other person doesn't need to upgrade.</p>
+          <ul>
+            <li>Under Settings → <b>Pairs</b> you can use <b>Add pair…</b>, <b>Make current</b>, <b>Nickname</b> and <b>Unpair</b>. After unpairing, the chat history stays on this device and comes back if you add the same pair code again. The list of pairs is saved per device, so on another device you add their code again.</li>
+            <li><b>The current pair</b>: the weather card, online status and your pet's own visits follow only this person. Messages, stickers and sounds from others still arrive, with their name.</li>
+            <li>With 2 or more pairs, sending text, a sticker, ❤️ or a reminder, or visiting, first asks <b>Who is it for?</b> (the current pair is preselected; Return sends, Esc cancels and keeps your draft). A reply goes back to whoever sent the message.</li>
+            <li>With 2 or more pairs, <b>History</b> has a <b>Whose history</b> row at the top. Click someone to see your history with them; it doesn't change who you're playing with. While the history is open in front of you, the unread messages of the person you're viewing count as read (nobody else's do). In <b>Minimal mode</b>, the text box says who you're writing to, and the <b>Who is it for?</b> list starts with that person too. Clicking “View” on someone else only opens your chat with them and doesn't switch.</li>
+            <li>A second friend's visit waits until the first one has left (up to 3 can wait. After 2 minutes without a turn, their message is simply left with your pet).</li>
+            <li>Eye drops and custom reminders sync through your first pairing only. Background push for extra pairs works only on Lulu Relay.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details id="custom-reminders">
+        <summary>Which devices do custom reminders ring on?</summary>
+        <div class="ans">
+          <p>Write your own reminders under <b>Tools → ⏰ Custom reminders</b> (Mac: 🍊 → Settings… → Tools → Manage…), either at an interval (every 45 minutes) or at set times each day (<code>10:00, 12:00, 16:00</code>).</p>
+          <ul>
+            <li><b>Paired</b>: your Mac, web app, Windows, Linux and Android share one list (edit it on any of them; it syncs within a few seconds to half an hour, and opening Tools fetches it right away). Your partner can't see your reminders.</li>
+            <li>Each reminder shows <b>only on the device you're using</b>. With several open, the one you're using when it's due reminds you. If you've been away for a few minutes and pick up another device, it reminds you there, and the bubble on the first one closes by itself.</li>
+            <li>Choose “Done” or “Later” (remind again in 10 minutes) on one device and the others close theirs too, so it doesn't ring again.</li>
+            <li><b>Just you</b>: they stay on this device (this browser) and don't sync.</li>
+            <li>Reminders missed by more than 2 hours are skipped. They still remind you during Do Not Disturb and focus.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details id="friend-mode">
+        <summary>What's the difference between couple mode and friend mode?</summary>
+        <div class="ans">
+          <ul>
+            <li><b>Couple</b>: one Lulu and one Lumei, who hug or kiss at random when they meet.</li>
+            <li><b>Friends</b>: you can both pick the same character. Friendly actions come first, and affectionate ones still work. Stickers like hugs and kisses are listed further down, and random interactions when the pets meet are only friendly ones; they hug or kiss only when you send a hug or kiss yourself. If both pets are the same character, each is happy and shows hearts on its own.</li>
+            <li>Groups (the lounge) have no affectionate stickers.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details id="feedback">
+        <summary>How do I send feedback to the author?</summary>
+        <div class="ans">
+          <p>You can write to the author right in the app: bugs, feature ideas and kind words are all welcome.</p>
+          <ul>
+            <li><b>Mac</b>: 🍊 → <b>Send feedback…</b> (or “💬 Feedback…” at the bottom of Settings → General).</li>
+            <li><b>Web app / Windows / Linux / Android</b>: Settings → More → <b>💬 Feedback</b>. On Windows and Linux there's also “💬 Feedback…” in the 🍊 tray menu.</li>
+          </ul>
+          <p>Pick a type, write what you want to say, and click “Send”. What's sent is your text, the platform and version number, and a random reply code that belongs to this one message only (it doesn't say who you are). The server also records your country or region (two letters). No chat history, pair code or anything else is sent, and nothing is sent automatically.</p>
+          <p>The author's reply appears in the app (your pet tells you once). Read it and answer under <b>My feedback</b> in the feedback window. Contact details are optional, only for when you want the author to reach you somewhere else.</p>
+        </div>
+      </details>
+    </section>
+
+    <footer class="foot">
+      <a class="btn" href="../">Back to LuluPet</a>
+      <p class="muted small">LuluPet is a free, non-commercial fan project. The capybara Lulu character belongs to its original creator.</p>
+    </footer>
+  </main>
+</body>
+</html>

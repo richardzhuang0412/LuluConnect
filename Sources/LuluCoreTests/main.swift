@@ -335,6 +335,18 @@ do {
     check(VisitGeometry.clampHome(origin: CGPoint(x: 2500, y: 8), size: size, screens: [main]) == CGPoint(x: 1290, y: 8), "clampHome: display unplugged → clamped to the nearest one")
     check(VisitGeometry.clampHome(origin: CGPoint(x: 500, y: 5000), size: size, screens: [main]) == CGPoint(x: 500, y: 686), "clampHome: far above → clamped down")
     check(VisitGeometry.clampHome(origin: CGPoint(x: 5, y: 5), size: size, screens: []) == CGPoint(x: 5, y: 5), "clampHome: no screens → unchanged")
+    // feedback 0fc35908: the external display is unplugged while the pet stands on it
+    let external = CGRect(x: 1440, y: 0, width: 2560, height: 1400)
+    let onExternal = CGPoint(x: 2500, y: 8), pulled = CGPoint(x: 1290, y: 8)
+    func after(_ current: CGPoint, _ saved: CGPoint?, _ screens: [CGRect]) -> CGPoint? {
+        VisitGeometry.originAfterScreenChange(current: current, saved: saved, size: size, screens: screens)
+    }
+    check(after(onExternal, nil, [main]) == pulled, "screens: display unplugged → onto the one that is left")
+    check(after(onExternal, nil, [main, external]) == nil, "screens: still there → stays")
+    check(after(pulled, onExternal, [main, external]) == onExternal, "screens: plugged in again → back to its spot")
+    check(after(pulled, onExternal, [main]) == nil, "screens: another change without it → stays")
+    check(after(CGPoint(x: -40, y: 8), nil, [main]) == nil, "screens: partly past the edge on purpose → stays")
+    check(after(onExternal, nil, []) == nil, "screens: none at all (lid closed) → waits")
     // B1: the end deadline of a timed 勿扰 exists even once `isOn` is false (the timer must still fire to close the span).
     var dst = DNDState()
     check(dst.endDeadline == nil, "dnd: off → no end deadline")

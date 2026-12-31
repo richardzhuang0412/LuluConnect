@@ -9,9 +9,9 @@ public enum WardrobeSection: String, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .daily: return "日常"
-        case .seasonal: return "节日限定"
-        case .trial: return "试玩造型"
+        case .daily: return L("日常")
+        case .seasonal: return L("节日限定")
+        case .trial: return L("试玩造型")
         }
     }
 
@@ -19,8 +19,8 @@ public enum WardrobeSection: String, Sendable, CaseIterable {
     public var caption: String? {
         switch self {
         case .daily: return nil
-        case .seasonal: return "只在节日期间穿，那几天会更常换到它"
-        case .trial: return "还在试穿的造型：不会自动换到，想穿就点一下"
+        case .seasonal: return L("只在节日期间穿，那几天会更常换到它")
+        case .trial: return L("还在试穿的造型：不会自动换到，想穿就点一下")
         }
     }
 }
@@ -60,11 +60,11 @@ public struct WardrobeCard: Equatable, Sendable, Identifiable {
     /// Badge texts, in display order: 当前, 已固定, 节日限定 · 12 月, 新, 不自动换.
     public var badges: [String] {
         var b: [String] = []
-        if current { b.append("当前") }
-        if pinned { b.append("已固定") }
-        if section == .seasonal { b.append(seasonText.map { "节日限定 · \($0)" } ?? "节日限定") }
-        if isNew { b.append("新") }
-        if excluded { b.append("不自动换") }
+        if current { b.append(L("当前@@outfit")) }
+        if pinned { b.append(L("已固定")) }
+        if section == .seasonal { b.append(seasonText.map { L("节日限定 · {when}", ["when": $0]) } ?? L("节日限定")) }
+        if isNew { b.append(L("新@@outfit")) }
+        if excluded { b.append(L("不自动换")) }
         return b
     }
 
@@ -73,7 +73,7 @@ public struct WardrobeCard: Equatable, Sendable, Identifiable {
 
     /// VoiceOver: "圣诞树，节日限定 · 12 月，当前" / "圣诞老人，不能穿：12 月才能穿".
     public var accessibilityLabel: String {
-        ([title] + badges + (unavailableReason.map { ["不能穿：\($0)"] } ?? [])).joined(separator: "，")
+        ([title] + badges + (unavailableReason.map { [L("不能穿：{reason}", ["reason": $0])] } ?? [])).joined(separator: L10n.language == "zh" ? "，" : ", ")
     }
 }
 
@@ -128,7 +128,7 @@ public enum WardrobeIntent: Equatable, Sendable {
 
 public enum Wardrobe {
     /// Window / menu title.
-    public static let title = "造型衣橱"
+    public static var title: String { L("造型衣橱") }
     /// 🍊 → 选择造型 top row and the 设置 button.
     public static var openMenuTitle: String { L("打开造型衣橱…") }
 
@@ -141,7 +141,7 @@ public enum Wardrobe {
             let seasonal = !trial && input.seasons[o] != nil
             let wearable = isWearable(o, input, on: date, calendar: calendar)
             return WardrobeCard(
-                name: o, title: input.labels[o] ?? o,
+                name: o, title: input.labels[o].map { L($0) } ?? o,
                 section: trial ? .trial : seasonal ? .seasonal : .daily,
                 current: o == input.current, pinned: o == input.pinned,
                 season: season,
@@ -167,10 +167,10 @@ public enum Wardrobe {
     public static func seasonText(_ season: OutfitSeason, from date: Date, calendar: Calendar = OutfitSeason.calendar) -> String {
         switch season {
         case .christmas:
-            return "12 月"
+            return L("12 月")
         case .springFestival:
-            guard let w = springFestivalWindow(from: date, calendar: calendar) else { return "春节前后" }
-            return "春节前后（\(monthDay(w.start, calendar))–\(monthDay(w.end, calendar))）"
+            guard let w = springFestivalWindow(from: date, calendar: calendar) else { return L("春节前后") }
+            return L("春节前后（{from}–{to}）", ["from": monthDay(w.start, calendar), "to": monthDay(w.end, calendar)])
         }
     }
 
@@ -178,12 +178,12 @@ public enum Wardrobe {
     public static func unavailableReason(_ season: OutfitSeason?, from date: Date, calendar: Calendar = OutfitSeason.calendar) -> String {
         switch season {
         case .christmas?:
-            return "12 月才能穿"
+            return L("12 月才能穿")
         case .springFestival?:
-            guard let w = springFestivalWindow(from: date, calendar: calendar) else { return "春节前后才能穿" }
-            return "春节前后才能穿，\(monthDay(w.start, calendar))起"
+            guard let w = springFestivalWindow(from: date, calendar: calendar) else { return L("春节前后才能穿") }
+            return L("春节前后才能穿，{from}起", ["from": monthDay(w.start, calendar)])
         case nil:
-            return "现在不能穿"
+            return L("现在不能穿")
         }
     }
 
@@ -204,7 +204,7 @@ public enum Wardrobe {
 
     private static func monthDay(_ d: Date, _ calendar: Calendar) -> String {
         let c = calendar.dateComponents([.month, .day], from: d)
-        return "\(c.month ?? 0)月\(c.day ?? 0)日"
+        return L("{m}月{d}日", ["m": c.month ?? 0, "d": c.day ?? 0])
     }
 
     /// Whether a card for `o` may be put on by hand on `date`: everyday and trial outfits always, a seasonal one in its

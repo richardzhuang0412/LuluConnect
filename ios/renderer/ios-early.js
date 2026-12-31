@@ -56,7 +56,10 @@
     closeNotification(tag) { post("closeNotification", { tag: String(tag ?? "") }); },
     onNotification(cb) { notificationHandlers.add(cb); return () => notificationHandlers.delete(cb); },
     openExternal(url) { post("openExternal", { url: String(url ?? "") }); },
-    openFirebaseGuide() { post("openExternal", { url: "https://app.richzlulupet.com/help#firebase" }); },
+    openFirebaseGuide() {
+      const url = "https://app.richzlulupet.com/help#firebase";
+      post("openExternal", { url: uiPrefs.lang === "en" ? url.replace("/help", "/en/help") : url });
+    },
     copyText(text) { return post("copyText", { text: String(text ?? "") }).then((v) => v === true); },
     setInGroup() {},
     setLoungeBadge() {},

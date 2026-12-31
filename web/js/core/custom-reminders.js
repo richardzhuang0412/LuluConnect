@@ -24,6 +24,7 @@
 
 import { ACTIVE_WINDOW_MS } from "./devices.js";
 import { addDays, dayString, localToMs, parseDay } from "./tz.js";
+import * as i18n from "./i18n.js";
 
 export const WIRE_VERSION = 1;
 export const TITLE_LIMIT = 40;
@@ -65,9 +66,9 @@ export function titleLength(s) {
 /** Trimmed title, or {error} (empty / longer than TITLE_LIMIT). */
 export function checkTitle(s) {
   const t = String(s ?? "").trim();
-  if (!t) return { error: "填一下提醒名称" };
+  if (!t) return { error: i18n.t("填一下提醒名称") };
   const n = titleLength(t);
-  if (n > TITLE_LIMIT) return { error: `名称最多 ${TITLE_LIMIT} 个字（现在 ${n} 个）` };
+  if (n > TITLE_LIMIT) return { error: i18n.t("名称最多 {max} 个字（现在 {n} 个）", { max: TITLE_LIMIT, n }) };
   return { title: t };
 }
 
@@ -108,10 +109,10 @@ export const formatTime = (m) => `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
 
 /** The list line under a reminder's title. */
 export function summary(rem) {
-  if (rem.unknown) return "新版本的提醒（这个版本看不懂，只能删除）";
-  const s = rem.schedule.kind === "interval" ? `每隔 ${rem.schedule.minutes} 分钟`
-    : "每天 " + rem.schedule.minutes.map(formatTime).join("、");
-  return rem.enabled ? s : `已暂停 · ${s}`;
+  if (rem.unknown) return i18n.t("新版本的提醒（这个版本看不懂，只能删除）");
+  const s = rem.schedule.kind === "interval" ? i18n.t("每隔 {n} 分钟", { n: rem.schedule.minutes })
+    : i18n.t("每天 {times}", { times: rem.schedule.minutes.map(formatTime).join(i18n.getLang() === "en" ? ", " : "、") });
+  return rem.enabled ? s : i18n.t("已暂停 · {schedule}", { schedule: s });
 }
 
 /** A fresh lower-case UUID. */

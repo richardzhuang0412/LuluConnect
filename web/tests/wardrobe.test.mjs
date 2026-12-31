@@ -10,6 +10,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as W from '../js/core/wardrobe.js';
 import * as O from '../js/core/outfits.js';
+import { setDictionary, setLang } from '../js/core/i18n.js';
+import EN from '../js/i18n/en.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ASSETS = join(HERE, '..', 'assets');
@@ -178,6 +180,18 @@ test('lazy: the pictures are not on the first screen — requested only by an op
   assert.match(build, /BUDGET_OUTFIT_THUMBS = 256 \* KB/);
 });
 
+test('English: section titles, badges, seasons and the accessible name', () => {
+  setDictionary(EN);
+  setLang('en');
+  try {
+    const m = model({ now: JULY });
+    const words = JSON.stringify([m.sections.map((s) => s.title), m.sections.flatMap((s) => s.cards.map((c) => [W.badges(c), c.availability]))]);
+    assert.doesNotMatch(words, /\p{Script=Han}/u, words);
+    assert.equal(m.sections[0].title, 'Everyday');
+    assert.match(W.cardName(card(m, 'xmastree')), /, Seasonal, New, Only in December, Can't change now$/);
+  } finally { setLang('zh'); setDictionary({}); }
+});
+
 test('wiring: 🍊 menu, 设置 →「我」, the tray, 群资料 / 一个人用 「看看样子」', () => {
   const app = read('web/js/app.js');
   assert.match(app, /\{ label: i18n\.t\("造型衣橱 👗…"\), hint: outfits\.label\(\), onClick: \(\) => wardrobe\(\) \},\n\s+\{ label: i18n\.t\("换个造型"\)/);
@@ -195,16 +209,16 @@ test('wiring: 🍊 menu, 设置 →「我」, the tray, 群资料 / 一个人用
   const w = read('web/js/ui/wardrobe.js');
   // tap = the 选择造型 path (partner sync, history, pin follow); 固定 / 自动 / 随机 = the controller's own
   assert.match(w, /onclick: \(\) => \{ if \(card\.dataset\.longPressed\) \{ delete card\.dataset\.longPressed; return; \} if \(!c\.current && c\.enabled\) outfits\.choose\(c\.id\); \}/);
-  assert.match(w, /disabled: !m\.canRandomize, onclick: \(\) => outfits\.change\(\) \}, "🎲 随机换一套"\)/);
+  assert.match(w, /disabled: !m\.canRandomize, onclick: \(\) => outfits\.change\(\) \}, i18n\.t\("🎲 随机换一套"\)\)/);
   // 「⋯」 / right-click / long-press →「不想自动换到它」; read-only while my Mac holds the seat; no 「⋯」 on 试玩 cards
-  assert.match(w, /\{ label: "不想自动换到它", checked: c\.excluded,\n\s+onClick: \(\) => \{ if \(outfits\.setExcluded\(c\.id, !c\.excluded\)\) render\(\); \} \}/);
+  assert.match(w, /\{ label: i18n\.t\("不想自动换到它"\), checked: c\.excluded,\n\s+onClick: \(\) => \{ if \(outfits\.setExcluded\(c\.id, !c\.excluded\)\) render\(\); \} \}/);
   assert.match(w, /if \(!c\.canExclude\) return card;/);
   assert.match(w, /disabled: !m\.canChoose, dataset: \{ outfit: c\.id \},\s*onclick: \(\) => cardMenu\(/);
   assert.match(w, /if \(m\.canChoose\) menuGestures\(card,/);
   assert.match(w, /excluded: outfits\.excluded\(\), now: Date\.now\(\), tz: TZ \}\);/);
   assert.doesNotMatch(w, /outfitSeen|markSeen|store\./, 'no per-device 「新」 list any more');
-  assert.match(w, /onclick: \(\) => outfits\.togglePin\(\) \}, m\.pinned \? "📌 已固定（点一下取消）" : "📌 固定这套"\)/);
-  assert.match(w, /`自动换装（每 \$\{AUTO_MINUTES\} 分钟）`/);
+  assert.match(w, /onclick: \(\) => outfits\.togglePin\(\) \}, m\.pinned \? i18n\.t\("📌 已固定（点一下取消）"\) : i18n\.t\("📌 固定这套"\)\)/);
+  assert.match(w, /i18n\.t\("自动换装（每 \{n\} 分钟）", \{ n: AUTO_MINUTES \}\)/);
   assert.match(w, /if \(e\.pointerType !== "mouse" \|\| reduceMotion\(\) \|\| stop\) return;/, 'hover animation: mouse only, not with reduced motion');
 });
 

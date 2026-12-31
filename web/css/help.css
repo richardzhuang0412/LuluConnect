@@ -52,7 +52,8 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--paper-2); b
 }
 .brand { display: flex; align-items: center; gap: 6px; font-weight: 800; color: var(--ink); text-decoration: none; }
 .top-title { color: var(--ink-2); font-weight: 600; }
-.top-nav { margin-left: auto; display: flex; gap: 6px; }
+.brand { white-space: nowrap; flex: none; }   /* the language link makes the bar full: the links wrap, not the name */
+.top-nav { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; min-width: 0; }
 .top-nav a {
   text-decoration: none; color: var(--ink); font-size: 13px; font-weight: 600;
   border: 1px solid var(--line-2); background: var(--card); border-radius: 999px; padding: 3px 11px; white-space: nowrap;
@@ -132,6 +133,8 @@ details[open] > summary::after { content: "－"; }
 @media (max-width: 520px) {
   body { font-size: 14.5px; }
   .top-title { display: none; }
+  .top-nav { gap: 4px; }
+  .top-nav a { padding: 3px 8px; }
   .card { padding: 14px 13px 8px; border-radius: 12px; }
   .page { padding: 10px 8px 32px; }
   .dl th, .dl td { display: block; padding: 4px 0; }

@@ -79,7 +79,7 @@ final class WhatsNewModel: ObservableObject {
     func runCheckUpdate() {
         guard !checkingUpdate else { return }
         checkingUpdate = true
-        updateStatus = "正在检查…"
+        updateStatus = L("正在检查…")
         checkUpdate { [weak self] text in
             DispatchQueue.main.async { self?.updateStatus = text; self?.checkingUpdate = false }
         }
@@ -96,7 +96,7 @@ final class WhatsNewWindow: NSWindow {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 480),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         appearance = NSAppearance(named: .aqua)   // drawn light like Settings, also in Dark Mode
-        title = "噜噜桌宠 · 更新日志"
+        title = L("噜噜桌宠 · 更新日志")
         isReleasedWhenClosed = false
         setLuluLevel(.normal)
         let host = NSHostingView(rootView: WhatsNewView(model: model))
@@ -131,8 +131,8 @@ private struct WhatsNewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("", selection: $model.page) {
-                Text("更新内容").tag(WhatsNewModel.Page.updates)
-                Text(model.todos.isEmpty ? "待设置" : "待设置（\(model.todos.count)）").tag(WhatsNewModel.Page.todos)
+                Text(L("更新内容")).tag(WhatsNewModel.Page.updates)
+                Text(model.todos.isEmpty ? L("待设置") : L("待设置（{n}）", ["n": model.todos.count])).tag(WhatsNewModel.Page.todos)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -159,9 +159,9 @@ private struct WhatsNewView: View {
 
     private var updatesPage: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header("🍊", "更新内容", model.current.map { "当前版本 v\($0)" } ?? "噜噜桌宠的新变化")
+            header("🍊", L("更新内容"), model.current.map { L("当前版本 v{version}", ["version": $0]) } ?? L("噜噜桌宠的新变化"))
             HStack(spacing: 8) {
-                Button("检查更新") { model.runCheckUpdate() }
+                Button(L("检查更新")) { model.runCheckUpdate() }
                     .controlSize(.small)
                     .disabled(model.checkingUpdate)
                 if let s = model.updateStatus {
@@ -172,14 +172,14 @@ private struct WhatsNewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if model.entries.isEmpty {
-                        Text("暂时没有更新记录").font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+                        Text(L("暂时没有更新记录")).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                     }
                     ForEach(model.entries, id: \.version) { e in
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 Text("v\(e.version)").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Self.accent)
                                 if model.isNew(e) {
-                                    Text("新").font(.system(size: 10, weight: .bold, design: .rounded))
+                                    Text(L("新@@log")).font(.system(size: 10, weight: .bold, design: .rounded))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 5).padding(.vertical, 1)
                                         .background(Capsule().fill(Self.accent))
@@ -189,7 +189,7 @@ private struct WhatsNewView: View {
                             ForEach(Array(e.items.enumerated()), id: \.offset) { _, item in
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                                     Text("•").foregroundStyle(.secondary)
-                                    Text(item).fixedSize(horizontal: false, vertical: true)
+                                    Text(L(item)).fixedSize(horizontal: false, vertical: true)
                                 }
                                 .font(.system(size: 12, design: .rounded))
                                 .foregroundStyle(Color(white: 0.2))
@@ -207,10 +207,10 @@ private struct WhatsNewView: View {
 
     private var todosPage: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header("🧰", "待设置", model.todos.isEmpty ? "没有要设置的事情啦" : "几件还没设置的小事，不急着做")
+            header("🧰", L("待设置"), model.todos.isEmpty ? L("没有要设置的事情啦") : L("几件还没设置的小事，不急着做"))
             if model.todos.isEmpty {
                 Spacer()
-                Text("都设置好啦 ✓").font(.system(size: 15, weight: .semibold, design: .rounded))
+                Text(L("都设置好啦 ✓")).font(.system(size: 15, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color(red: 0.36, green: 0.62, blue: 0.38))
                     .frame(maxWidth: .infinity)
                 Spacer()
@@ -238,16 +238,16 @@ private struct WhatsNewView: View {
             }
             HStack(spacing: 8) {
                 if todo.action == .howToUpgradePartner, model.pingStatus != .unavailable {
-                    Button(model.pingStatus == .sent ? "已经叫过 TA 了 ✓" : model.pingStatus == .copy ? "复制提醒给 TA" : "📣 叫 TA 升级") { model.sendPing() }
+                    Button(model.pingStatus == .sent ? L("已经叫过 TA 了 ✓") : model.pingStatus == .copy ? L("复制提醒给 TA") : L("📣 叫 TA 升级")) { model.sendPing() }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(model.pingStatus == .sent)
-                    Button(model.showUpgradeHelp ? "收起" : todo.button) { model.go(todo) }
+                    Button(model.showUpgradeHelp ? L("收起") : todo.button) { model.go(todo) }
                         .controlSize(.small)
                 } else {
-                    Button(todo.action == .howToUpgradePartner && model.showUpgradeHelp ? "收起" : todo.button) { model.go(todo) }
+                    Button(todo.action == .howToUpgradePartner && model.showUpgradeHelp ? L("收起") : todo.button) { model.go(todo) }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                 }
-                Button("不用了") { model.skip(todo) }
+                Button(L("不用了@@todo")) { model.skip(todo) }
                     .controlSize(.small)
             }
         }

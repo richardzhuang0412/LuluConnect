@@ -3,7 +3,7 @@
 // My own pet: dragging (≤ 2 Hz + final sample, RoomWriter), idle wandering while a view is open, walking to the
 // middle when I answer a 集合 with 来了. Everyone else's pets move only by their own samples.
 
-import { currentTa } from "../../core/i18n.js";
+import { currentTa, getLang, t, tk } from "../../core/i18n.js";
 import { RoomWriter, homeX, DOOR_X, gatherX, comingSlots, GATHER_MIDDLE, GATHER_ASIDE } from "../../core/room.js";
 import { groupOnline, groupAway, LOGGED_KINDS, GATHER_MS, isRoomPos, GROUP_SLOTS } from "../../core/group.js";
 import { dndActive, focusActive } from "../../core/presence.js";
@@ -19,26 +19,26 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
  * One line of the group record, in plain Chinese (null = not shown). `members` = slot → member. Same wording as the
  * Mac's GroupLogLine (Sources/LuluCore/GroupRoom.swift); the web puts the nick in front of system lines.
  */
-const ANSWERS = { in: "来了 ✓", later: "等我 5 分钟", out: "这次不了" };
+const ANSWERS = { in: tk("来了 ✓"), later: tk("等我 5 分钟"), out: tk("这次不了") };
 export function describeGroupMessage(m, members, { stickerLabel = () => null, me = null } = {}) {
   if (!LOGGED_KINDS.includes(m.kind) && !(m.kind === "gatherReply" && ANSWERS[m.answer])) return null;
   const cur = members[m.from];
   const former = !cur || (m.k && cur.k !== m.k);
-  const nick = m.nick || cur?.nick || "某人";
+  const nick = m.nick || cur?.nick || t("某人");
   const to = m.to ? members[m.to] : null;
-  const toNick = m.to ? (m.to === me ? "我" : to?.nick ?? "某人") : null;
+  const toNick = m.to ? (m.to === me ? t("我@@to") : to?.nick ?? t("某人")) : null;
   const at = toNick ? `@${toNick} ` : "";
   let text, sys = false;
   switch (m.kind) {
     case "text": text = at + m.text; break;
-    case "sticker": text = `${at}[表情] ${stickerLabel(m.stickerId) ?? ""}`.trim(); break;
-    case "poke": text = toNick ? `戳了戳 ${toNick}` : "戳了戳大家"; break;
-    case "gather": text = "喊大家开黑！🎮"; break;
-    case "gatherReply": text = `${nick} ${ANSWERS[m.answer]}`; sys = true; break;
-    case "join": text = `${nick} 加入了群`; sys = true; break;
-    case "leave": text = `${nick} 退出了这个群`; sys = true; break;
-    case "rename": text = `${nick} 把群名改成了「${m.name}」`; sys = true; break;
-    case "recode": text = `${nick} 换了新群码，这个群要关了`; sys = true; break;
+    case "sticker": { const v = stickerLabel(m.stickerId); text = at + (v ? t("[表情] {v}", { v }) : t("[表情]")); break; }
+    case "poke": text = toNick ? t("戳了戳 {v}", { v: toNick }) : t("戳了戳大家"); break;
+    case "gather": text = t("喊大家开黑！🎮"); break;
+    case "gatherReply": text = `${nick}${getLang() === "en" ? ":" : ""} ${t(ANSWERS[m.answer])}`; sys = true; break;
+    case "join": text = t("{nick} 加入了群", { nick }); sys = true; break;
+    case "leave": text = t("{nick} 退出了这个群", { nick }); sys = true; break;
+    case "rename": text = t("{nick} 把群名改成了「{name}」", { nick, name: m.name }); sys = true; break;
+    case "recode": text = t("{nick} 换了新群码，这个群要关了", { nick }); sys = true; break;
     default: return null;
   }
   return { id: m.id, ts: m.ts, from: m.from, nick, color: m.color ?? cur?.color ?? 0, former, kind: m.kind, text, sys, toMe: !!me && m.to === me };

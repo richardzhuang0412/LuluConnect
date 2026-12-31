@@ -3,10 +3,10 @@
 
 web/*.html say `noindex, nofollow` and web/robots.txt disallows everything: right for a pair's own private copy
 (scripts/deploy_web.sh) and for the app itself. On the author's public site two pages are meant to be found by a
-search for 「噜噜桌宠」: /download, its English version /en/download, and /help. This rewrites those staged pages (robots
+search for 「噜噜桌宠」: /download, /help, and their English versions /en/download and /en/help. This rewrites those staged pages (robots
 meta, description, canonical, hreflang, Open Graph), and writes robots.txt + sitemap.xml. The app page (index.html) stays noindex.
 
-Without a staged en/download.html (web_stage leaves it out until English is released) /en/download is mentioned nowhere.
+Without a staged en/ (web_stage leaves it out until English is released) the English pages are mentioned nowhere.
 
 Usage: web_seo.py <staged public dir> <https://domain>
 """
@@ -23,9 +23,12 @@ PAGES = {
                          "LuluPet is a desktop pet for two that runs over to your partner's or friend's screen to visit and deliver "
                          "messages. Download it for Windows, Mac (Apple silicon and Intel), Linux or Android, with picture "
                          "guides. Free, no account needed."),
+    "en/help.html": ("/en/help", "LuluPet Help · Installation guides and FAQ",
+                     "Help for LuluPet, a desktop pet for two: how to install it on Windows, Mac, Linux and Android, how to set "
+                     "up your own Firebase database, and what to do when it won't connect."),
 }
 # The same page in two languages: each points at both (hreflang), the Chinese one being the default.
-ALTERNATES = [("zh-CN", "/download"), ("en", "/en/download"), ("x-default", "/download")]
+PAIRS = [("/download", "/en/download"), ("/help", "/en/help")]
 # IndexNow key (public by design: the file /<key>.txt proves the site owner asked for a crawl; api.indexnow.org → Bing etc.).
 INDEXNOW_KEY = "54c04489064c4188cd9b5dc4c5484abf"
 NOINDEX = '<meta name="robots" content="noindex, nofollow">'
@@ -37,10 +40,11 @@ def esc(s):
 
 def rewrite(html, origin, path, title, desc, english):
     url = origin + path
-    both = english and any(p == path for _, p in ALTERNATES)
+    pair = next((p for p in PAIRS if path in p), None) if english else None
     if NOINDEX not in html:
         raise SystemExit("web_seo: robots meta not found")
-    alternates = [f'<link rel="alternate" hreflang="{lang}" href="{origin}{p}">' for lang, p in ALTERNATES if both]
+    alternates = [f'<link rel="alternate" hreflang="{lang}" href="{origin}{p}">'
+                  for lang, p in (zip(("zh-CN", "en", "x-default"), (*pair, pair[0])) if pair else ())]
     tags = "\n  ".join([
         '<meta name="robots" content="index, follow">',
         f'<meta name="description" content="{esc(desc)}">',
@@ -66,9 +70,9 @@ def main(dest, origin):
     for name, (path, title, desc) in pages.items():
         f = dest / name
         f.write_text(rewrite(f.read_text(encoding="utf-8"), origin, path, title, desc, english), encoding="utf-8")
-    en_rule = "Allow: /en/download\n" if english else ""
+    en_rule, en_help = ("Allow: /en/download\n", "Allow: /en/help\n") if english else ("", "")
     (dest / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /download\n{en_rule}Allow: /help\nAllow: /css/\nAllow: /build/\nAllow: /icons/\nAllow: /{INDEXNOW_KEY}.txt\nDisallow: /\n\n"
+        f"User-agent: *\nAllow: /download\n{en_rule}Allow: /help\n{en_help}Allow: /css/\nAllow: /build/\nAllow: /icons/\nAllow: /{INDEXNOW_KEY}.txt\nDisallow: /\n\n"
         f"Sitemap: {origin}/sitemap.xml\n", encoding="utf-8")
     (dest / f"{INDEXNOW_KEY}.txt").write_text(INDEXNOW_KEY, encoding="utf-8")
     urls = "".join(f"  <url><loc>{origin}{p}</loc></url>\n" for p, _, _ in pages.values())

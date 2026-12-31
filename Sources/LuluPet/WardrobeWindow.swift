@@ -221,7 +221,7 @@ final class WardrobeWindow: NSWindow {
     init(model: WardrobeModel) {
         self.model = model
         super.init(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        title = "噜噜桌宠 · " + Wardrobe.title
+        title = L("噜噜桌宠 · 造型衣橱")
         isReleasedWhenClosed = false
         setLuluLevel(.normal)
         contentView = NSHostingView(rootView: WardrobeView(model: model, preview: model.preview))
@@ -292,13 +292,13 @@ private struct WardrobeView: View {
                     Text(subtitle).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Button { model.randomize() } label: { Label("随机换一套", systemImage: "dice") }
+                Button { model.randomize() } label: { Label(L("随机换一套"), systemImage: "dice") }
                     .disabled(!model.canRandomize)
-                    .help("从会自动换到的造型里随机挑一套")
+                    .help(L("从会自动换到的造型里随机挑一套"))
             }
             HStack(spacing: 12) {
                 Toggle(isOn: Binding(get: { model.autoRotate }, set: { model.setAutoRotate($0) })) {
-                    Text("自动换装（每 30 分钟）").font(.system(size: 13, weight: .semibold, design: .rounded))
+                    Text(L("自动换装（每 {n} 分钟）", ["n": 30])).font(.system(size: 13, weight: .semibold, design: .rounded))
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
@@ -307,10 +307,10 @@ private struct WardrobeView: View {
                 Spacer(minLength: 0)
                 if let c = model.current {
                     if c.pinned {
-                        Button { model.unpin() } label: { Label("取消固定", systemImage: "pin.slash") }.controlSize(.small)
+                        Button { model.unpin() } label: { Label(L("取消固定"), systemImage: "pin.slash") }.controlSize(.small)
                     } else {
-                        Button { model.pin(c) } label: { Label("固定这套", systemImage: "pin") }.controlSize(.small)
-                            .help("一直穿「\(c.title)」，不再自动换")
+                        Button { model.pin(c) } label: { Label(L("固定这套"), systemImage: "pin") }.controlSize(.small)
+                            .help(L("一直穿「{outfit}」，不再自动换", ["outfit": c.title]))
                     }
                 }
             }
@@ -319,14 +319,17 @@ private struct WardrobeView: View {
 
     private var subtitle: String {
         let n = model.input?.outfits.count ?? 0
-        let now = model.current.map { "，正在穿「\($0.title)」" } ?? ""
-        return "\(model.petName) 一共有 \(n) 套造型\(now)。点一下就换上，TA 那边也会看到。"
+        guard let c = model.current else {
+            return L("{pet} 一共有 {n} 套造型。点一下就换上，TA 那边也会看到。", ["pet": model.petName, "n": n])
+        }
+        return L("{pet} 一共有 {n} 套造型，正在穿「{outfit}」。点一下就换上，TA 那边也会看到。",
+                 ["pet": model.petName, "n": n, "outfit": c.title])
     }
 
     private var rotationNote: String {
-        if let c = model.current, c.pinned { return "已固定「\(c.title)」，不会自动换" }
+        if let c = model.current, c.pinned { return L("已固定「{outfit}」，不会自动换", ["outfit": c.title]) }
         let skipped = model.cards.filter(\.excluded).count
-        return skipped > 0 ? "会跳过 \(skipped) 套标了「不自动换」的" : "节日期间会更常换到节日造型"
+        return skipped > 0 ? L("会跳过 {n} 套标了「不自动换」的", ["n": skipped]) : L("节日期间会更常换到节日造型")
     }
 
     // MARK: grid
@@ -338,7 +341,7 @@ private struct WardrobeView: View {
                     ForEach(model.sections, id: \.0) { section, cards in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text("\(section.title)（\(cards.count)）")
+                                Text(section.title + (L10n.language == "zh" ? "（\(cards.count)）" : " (\(cards.count))"))
                                     .font(.system(size: 13, weight: .bold, design: .rounded))
                                     .accessibilityAddTraits(.isHeader)
                                 if let caption = section.caption {
@@ -401,15 +404,15 @@ private struct WardrobeView: View {
     private var empty: some View {
         VStack(spacing: 8) {
             Spacer()
-            Text("还没有设置桌宠").font(.system(size: 14, weight: .semibold, design: .rounded))
-            Text("设置好以后，这里会列出 TA 所有的造型").font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+            Text(L("还没有设置桌宠")).font(.system(size: 14, weight: .semibold, design: .rounded))
+            Text(L("设置好以后，这里会列出 TA 所有的造型")).font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
             Spacer()
         }
         .frame(maxWidth: .infinity)
     }
 
     private var footer: some View {
-        Text("点一下换上 · 「⋯」或右键：固定这套 / 不想自动换到它 · 方向键选择，回车换上，P 固定")
+        Text(L("点一下换上 · 「⋯」或右键：固定这套 / 不想自动换到它 · 方向键选择，回车换上，P 固定"))
             .font(.system(size: 11, design: .rounded))
             .foregroundStyle(.secondary)
     }
@@ -447,14 +450,14 @@ private struct CardView: View {
             model.hover(card.name, inside)
         }
         .contextMenu { actions }
-        .help(card.unavailableReason ?? (card.current ? "正在穿" : "点一下换上「\(card.title)」"))
+        .help(card.unavailableReason ?? (card.current ? L("正在穿") : L("点一下换上「{outfit}」", ["outfit": card.title])))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.accessibilityLabel)
-        .accessibilityHint(card.wearable ? (card.current ? "正在穿" : "换上这套") : "")
+        .accessibilityHint(card.wearable ? (card.current ? L("正在穿") : L("换上这套")) : "")
         .accessibilityAddTraits(card.current ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.wear(card) }
-        .accessibilityAction(named: card.pinned ? "取消固定" : "固定这套") { card.pinned ? model.unpin() : model.pin(card) }
-        .accessibilityAction(named: card.excluded ? "可以自动换到它" : "不想自动换到它") { model.setExcluded(card, !card.excluded) }
+        .accessibilityAction(named: card.pinned ? L("取消固定") : L("固定这套")) { card.pinned ? model.unpin() : model.pin(card) }
+        .accessibilityAction(named: card.excluded ? L("可以自动换到它") : L("不想自动换到它")) { model.setExcluded(card, !card.excluded) }
     }
 
     private var background: Color {
@@ -507,16 +510,16 @@ private struct CardView: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button(card.current ? "正在穿" : "换上「\(card.title)」") { model.wear(card) }
+        Button(card.current ? L("正在穿") : L("换上「{outfit}」", ["outfit": card.title])) { model.wear(card) }
             .disabled(card.current || !card.wearable)
         if card.pinned {
-            Button("取消固定") { model.unpin() }
+            Button(L("取消固定")) { model.unpin() }
         } else {
-            Button("固定这套（不再自动换）") { model.pin(card) }.disabled(!card.wearable)
+            Button(L("固定这套（不再自动换）")) { model.pin(card) }.disabled(!card.wearable)
         }
         if card.canExclude {
             Divider()
-            Toggle("不想自动换到它", isOn: Binding(get: { card.excluded }, set: { model.setExcluded(card, $0) }))
+            Toggle(L("不想自动换到它"), isOn: Binding(get: { card.excluded }, set: { model.setExcluded(card, $0) }))
         }
     }
 }
@@ -547,19 +550,19 @@ private struct FlowBadges: View {
 
     private var badgeItems: [Badge] {
         var b: [Badge] = []
-        if card.current { b.append(Badge(text: "当前", color: WardrobeStyle.accent, filled: true)) }
-        if card.pinned { b.append(Badge(text: "已固定", color: WardrobeStyle.accent, filled: false)) }
+        if card.current { b.append(Badge(text: L("当前@@outfit"), color: WardrobeStyle.accent, filled: true)) }
+        if card.pinned { b.append(Badge(text: L("已固定"), color: WardrobeStyle.accent, filled: false)) }
         if card.section == .seasonal {
             // A short season ("12 月") shares the 节日限定 badge; a long one (春节 dates) gets its own line.
             if let t = card.seasonText, t.count <= 5 {
-                b.append(Badge(text: "节日限定 · " + t, color: WardrobeStyle.festive, filled: false))
+                b.append(Badge(text: L("节日限定 · {when}", ["when": t]), color: WardrobeStyle.festive, filled: false))
             } else {
-                b.append(Badge(text: "节日限定", color: WardrobeStyle.festive, filled: false))
+                b.append(Badge(text: L("节日限定"), color: WardrobeStyle.festive, filled: false))
                 if let t = card.seasonText { b.append(Badge(text: t, color: WardrobeStyle.festive, filled: false)) }
             }
         }
-        if card.isNew { b.append(Badge(text: "新", color: WardrobeStyle.fresh, filled: true)) }
-        if card.excluded { b.append(Badge(text: "不自动换", color: .secondary, filled: false)) }
+        if card.isNew { b.append(Badge(text: L("新@@outfit"), color: WardrobeStyle.fresh, filled: true)) }
+        if card.excluded { b.append(Badge(text: L("不自动换"), color: .secondary, filled: false)) }
         return b
     }
 

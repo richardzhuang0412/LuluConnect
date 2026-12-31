@@ -310,8 +310,9 @@ test("main.js: 「双人 Firebase 配置教程」 opens the web help page's #fir
   const m = /const FIREBASE_GUIDE_URL = "([^"]+)";/.exec(main);
   assert.ok(m, "FIREBASE_GUIDE_URL");
   assert.equal(m[1], HELP_URL + "#firebase");
-  const fn = main.slice(main.indexOf("function openFirebaseGuide()"), main.indexOf("function openFirebaseGuide()") + 200);
-  assert.match(fn, /isWebURL\(FIREBASE_GUIDE_URL\)\) shell\.openExternal\(FIREBASE_GUIDE_URL\)/);
+  const fn = main.slice(main.indexOf("function openFirebaseGuide()"), main.indexOf("function openFirebaseGuide()") + 260);
+  assert.match(fn, /getLang\(\) === "en" \? FIREBASE_GUIDE_URL\.replace\("\/help", "\/en\/help"\) : FIREBASE_GUIDE_URL/);
+  assert.match(fn, /isWebURL\(url\)\) shell\.openExternal\(url\)/);
   assert.doesNotMatch(fn, /openPath|firebase-setup\.md/);
 });
 

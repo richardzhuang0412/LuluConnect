@@ -39,7 +39,7 @@ test("bundle: a staged copy becomes one hashed bundle per page; import.meta.url 
       for (const [, href] of html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)) assert.match(href, /^build\/\w+\.[0-9a-f]{10}\.css$/, h);
       for (const [, ref] of html.matchAll(/ (?:src|href)="([^"#:]+\.\w+)"/g)) {
         assert.ok(existsSync(join(dir, ref)), `${h}: ${ref} exists`);
-        assert.ok(ref.startsWith("build/") || ref === "manifest.webmanifest" || ref === "js/boot.js" || /^(help|(en\/)?download)\.html$/.test(ref), `${h}: ${ref} is hashed`);
+        assert.ok(ref.startsWith("build/") || ref === "manifest.webmanifest" || ref === "js/boot.js" || /^(en\/)?(help|download)\.html$/.test(ref), `${h}: ${ref} is hashed`);
       }
     }
     const app = readFileSync(join(dir, readFileSync(join(dir, "index.html"), "utf8").match(/src="(build\/app\.[^"]+)"/)[1]), "utf8");

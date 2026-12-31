@@ -591,7 +591,7 @@ private struct ToolsPage: View {
             HStack {
                 Text(title).font(.system(size: 12, design: .rounded))
                 Spacer(minLength: 0)
-                Text("\(m.wrappedValue) 分钟").font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                Text(L("{n} 分钟", ["n": m.wrappedValue])).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
             }
         }
     }
@@ -601,40 +601,40 @@ private struct ToolsPage: View {
             HStack(spacing: 8) {
                 Text("🧰").font(.system(size: 26))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("小工具").font(.system(size: 17, weight: .bold, design: .rounded))
-                    Text(eyedrops.attached ? "番茄钟、喝水、站立、眼药水和自定义提醒；改了马上生效" : "番茄钟、喝水、站立和自定义提醒；改了马上生效")
+                    Text(L("小工具")).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(eyedrops.attached ? L("番茄钟、喝水、站立、眼药水和自定义提醒；改了马上生效") : L("番茄钟、喝水、站立和自定义提醒；改了马上生效"))
                         .font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
                 }
             }
-            section("🍅 番茄钟") {
-                minutes("专注", $model.settings.pomodoro.focus, 1...120)
-                minutes("短休息", $model.settings.pomodoro.shortBreak, 1...60)
-                minutes("长休息", $model.settings.pomodoro.longBreak, 1...120)
+            section(L("🍅 番茄钟")) {
+                minutes(L("专注"), $model.settings.pomodoro.focus, 1...120)
+                minutes(L("短休息"), $model.settings.pomodoro.shortBreak, 1...60)
+                minutes(L("长休息"), $model.settings.pomodoro.longBreak, 1...120)
                 Stepper(value: $model.settings.pomodoro.roundsPerLong, in: 1...12) {
                     HStack {
-                        Text("几轮一次长休息").font(.system(size: 12, design: .rounded))
+                        Text(L("几轮一次长休息")).font(.system(size: 12, design: .rounded))
                         Spacer(minLength: 0)
-                        Text("\(model.settings.pomodoro.roundsPerLong) 轮").font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Text(L("{n} 轮", ["n": model.settings.pomodoro.roundsPerLong])).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                     }
                 }
-                hint(ToolsCopy.pomodoroHint + "。新的时长从下一个阶段开始算；在菜单 🍊 → 番茄钟 或双击面板的「小工具」里开始")
+                hint(ToolsCopy.pomodoroHint + L("。新的时长从下一个阶段开始算；在菜单 🍊 → 番茄钟 或双击面板的「小工具」里开始"))
             }
             Divider().padding(.vertical, -4)
-            section("💧 喝水提醒") {
+            section(L("💧 喝水提醒")) {
                 Toggle(isOn: $model.settings.waterEnabled) {
-                    Text("开启").font(.system(size: 12, design: .rounded))
+                    Text(L("开启")).font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
-                minutes("间隔", $model.settings.waterInterval, 5...180, step: 5)
+                minutes(L("间隔"), $model.settings.waterInterval, 5...180, step: 5)
                     .disabled(!model.settings.waterEnabled)
                 hint(ToolsCopy.explanation(.water, interval: model.settings.waterInterval))
             }
-            section("🧍 站立提醒") {
+            section(L("🧍 站立提醒")) {
                 Toggle(isOn: $model.settings.standEnabled) {
-                    Text("开启").font(.system(size: 12, design: .rounded))
+                    Text(L("开启")).font(.system(size: 12, design: .rounded))
                 }
                 .toggleStyle(.checkbox)
-                minutes("间隔", $model.settings.standInterval, 5...180, step: 5)
+                minutes(L("间隔"), $model.settings.standInterval, 5...180, step: 5)
                     .disabled(!model.settings.standEnabled)
                 hint(ToolsCopy.explanation(.stand, interval: model.settings.standInterval))
             }
@@ -643,15 +643,15 @@ private struct ToolsPage: View {
                 eyedropsSection
             }
             Divider().padding(.vertical, -4)
-            section("⏰ 自定义提醒") {
+            section(L("⏰ 自定义提醒")) {
                 HStack {
                     Text(customRemindersSummary).font(.system(size: 12, design: .rounded))
                     Spacer(minLength: 0)
-                    Button("管理…") { showCustomReminders = true }
+                    Button(L("管理…")) { showCustomReminders = true }
                 }
                 hint(model.customRemindersSynced
-                     ? "自己写提醒什么，按间隔或每天定时，比如「休息一下」「吃药」。和你的网页版 / Windows / 手机同步，只在你正在用的那台上提醒"
-                     : "自己写提醒什么，按间隔或每天定时，比如「休息一下」「吃药」。一个人模式：只在这台 Mac 上")
+                     ? L("自己写提醒什么，按间隔或每天定时，比如「休息一下」「吃药」。和你的网页版 / Windows / 手机同步，只在你正在用的那台上提醒")
+                     : L("自己写提醒什么，按间隔或每天定时，比如「休息一下」「吃药」。一个人模式：只在这台 Mac 上"))
             }
         }
         .padding(22)
@@ -661,26 +661,26 @@ private struct ToolsPage: View {
     /// 「还没有」 / 「3 条（1 条暂停了）」.
     private var customRemindersSummary: String {
         let all = model.customReminders
-        guard !all.isEmpty else { return "还没有" }
+        guard !all.isEmpty else { return L("还没有") }
         let paused = all.filter { $0.anchor == nil }.count
-        return paused == 0 ? "\(all.count) 条" : "\(all.count) 条（\(paused) 条暂停了）"
+        return paused == 0 ? L("{n} 条@@reminders", ["n": all.count]) : L("{n} 条（{paused} 条暂停了）", ["n": all.count, "paused": paused])
     }
 
     // MARK: 眼药水 (v0.18)
 
     private var eyedropsSection: some View {
         let e = eyedrops
-        return section("👁️💧 眼药水") {
+        return section(L("👁️💧 眼药水")) {
             Toggle(isOn: Binding(get: { e.settings.enabled }, set: { e.setEnabled($0) })) {
-                Text("开启").font(.system(size: 12, design: .rounded))
+                Text(L("开启")).font(.system(size: 12, design: .rounded))
             }
             .toggleStyle(.checkbox)
             Group {
                 Stepper(value: Binding(get: { max(1, e.settings.times.count) }, set: { e.setCount($0) }), in: 1...8) {
                     HStack {
-                        Text("一天几次").font(.system(size: 12, design: .rounded))
+                        Text(L("一天几次")).font(.system(size: 12, design: .rounded))
                         Spacer(minLength: 0)
-                        Text("\(e.settings.times.count) 次").font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Text(L("{n} 次", ["n": e.settings.times.count])).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                     }
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 4), alignment: .leading, spacing: 6) {
@@ -689,7 +689,7 @@ private struct ToolsPage: View {
                             .labelsHidden()
                             .datePickerStyle(.stepperField)
                             .environment(\.locale, Locale(identifier: "en_GB"))   // 24 小时制
-                            .help("第 \(i + 1) 次")
+                            .help(L("第 {n} 次", ["n": i + 1]))
                     }
                 }
                 if let err = e.error {
@@ -698,9 +698,9 @@ private struct ToolsPage: View {
                 if e.notifyAvailable {
                     Toggle(isOn: Binding(get: { e.settings.notify }, set: { e.setNotify($0) })) {
                         HStack(spacing: 6) {
-                            Text("同时发系统通知").font(.system(size: 12, design: .rounded))
+                            Text(L("同时发系统通知")).font(.system(size: 12, design: .rounded))
                             if e.notifyDenied {
-                                Text("系统设置里没允许通知").font(.system(size: 11, design: .rounded)).foregroundStyle(.red)
+                                Text(L("系统设置里没允许通知")).font(.system(size: 11, design: .rounded)).foregroundStyle(.red)
                             }
                         }
                     }
@@ -708,7 +708,7 @@ private struct ToolsPage: View {
                 }
             }
             .disabled(!e.settings.enabled)
-            hint(EyeDropsPanelModel.explanation + " 相邻两次至少隔 30 分钟；改次数会换成建议的时间。")
+            hint(EyeDropsPanelModel.explanation + L(" 相邻两次至少隔 30 分钟；改次数会换成建议的时间。"))
             Text(e.syncLine)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(e.syncOK ? Color.green : Color.secondary)
