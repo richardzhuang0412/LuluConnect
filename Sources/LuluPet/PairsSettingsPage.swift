@@ -50,7 +50,7 @@ final class PairsSettingsModel: ObservableObject {
         a.addButton(withTitle: L("取消"))
         a.window.initialFirstResponder = field
         NSApp.activate()
-        guard a.runModal() == .alertFirstButtonReturn else { return }
+        guard a.runLuluModal() == .alertFirstButtonReturn else { return }
         actions.setAlias(field.stringValue, id)
     }
 }

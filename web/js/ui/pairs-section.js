@@ -43,7 +43,7 @@ export function addPairHooks(rt) {
 export async function deleteOurRelayData({ rt, config, deleteRelayData, leaveRelay, reload = () => globalThis.location.reload(),
   confirm = (text) => globalThis.window.confirm(text), say = (text) => toast(text, 6000), onRemoving = () => {}, onRemoveFailed = () => {} }) {
   if (!rt || rt.count() < 2) {
-    if (await deleteRelayData(config)) leaveRelay();
+    if (await deleteRelayData(config, rt?.primary()?.channel)) leaveRelay();
     return;
   }
   const primary = rt.primary();

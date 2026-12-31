@@ -1,8 +1,8 @@
 import Foundation
 
 /// v0.5 seasonal outfits. An outfit with a `"season"` in assets/sprites.json (copied into
-/// `Resources/Sprites/<character>/outfits.json`) is only worn while that season is on, and during it
-/// gets priority: it is the launch outfit and is picked more often by the rotation.
+/// `Resources/Sprites/<character>/outfits.json`) can be put on by hand any day (since 0.39), but the app only picks it
+/// by itself while that season is on: then it is the launch outfit and comes up more often in the rotation.
 public enum OutfitSeason: String, Sendable, CaseIterable {
     /// 春节: from 15 days before to 15 days after Chinese New Year's day (inclusive).
     case springFestival
@@ -49,7 +49,7 @@ public enum OutfitRules {
     /// Relative rotation weight of an in-season seasonal outfit (a normal outfit weighs 1).
     public static let seasonalWeight = 4
 
-    /// Whether `outfit` may be worn on `date`: no season, or its season is on. An unknown season name
+    /// Whether the app may pick `outfit` by itself on `date`: no season, or its season is on. An unknown season name
     /// (not an `OutfitSeason`) is never in season.
     public static func isEligible(_ outfit: String, seasons: [String: String], on date: Date, calendar: Calendar = OutfitSeason.calendar) -> Bool {
         guard let raw = seasons[outfit] else { return true }
@@ -61,7 +61,7 @@ public enum OutfitRules {
         seasons[outfit] != nil && isEligible(outfit, seasons: seasons, on: date, calendar: calendar)
     }
 
-    /// `outfits` (preference order) that may be worn on `date`.
+    /// `outfits` (preference order) the app may pick by itself on `date`.
     public static func eligible(_ outfits: [String], seasons: [String: String], on date: Date, calendar: Calendar = OutfitSeason.calendar) -> [String] {
         outfits.filter { isEligible($0, seasons: seasons, on: date, calendar: calendar) }
     }
@@ -143,36 +143,31 @@ public struct OutfitHistory: Equatable, Sendable {
 /// v0.8 选择造型 submenu rows: every outfit of the character in preference order, by label.
 public struct OutfitChoice: Equatable, Sendable {
     public var name: String
-    /// "蕾丝帽", "醒狮新年（节日限定）".
+    /// "蕾丝帽", "醒狮新年（节日造型）".
     public var title: String
     public var current: Bool
-    public var enabled: Bool
     /// v0.28: a trial outfit (outfits.json `"trial": true`), shown in the 「试玩造型」 submenu.
     public var trial: Bool = false
 
-    public init(name: String, title: String, current: Bool, enabled: Bool, trial: Bool = false) {
+    public init(name: String, title: String, current: Bool, trial: Bool = false) {
         self.name = name
         self.title = title
         self.current = current
-        self.enabled = enabled
         self.trial = trial
     }
 
     /// Submenu title for the trial outfits.
     public static var trialMenuTitle: String { L("试玩造型") }
 
-    /// Seasonal outfits are marked 节日限定 and can only be chosen in season (or when it is the pinned one).
-    /// v0.28: `trials` are flagged `trial` and listed after the regular ones (each group in preference order);
-    /// a trial outfit can always be chosen (its season, if any, only matters to the rotation, which skips it).
+    /// Every outfit can be chosen any day; seasonal ones are marked 节日造型.
+    /// v0.28: `trials` are flagged `trial` and listed after the regular ones (each group in preference order).
     public static func list(outfits: [String], labels: [String: String], seasons: [String: String], current: String?,
-                            pinned: String?, on date: Date, calendar: Calendar = OutfitSeason.calendar,
                             trials: Set<String> = []) -> [OutfitChoice] {
         let rows = outfits.map { o in
             let trial = trials.contains(o)
             let seasonal = seasons[o] != nil && !trial
             let label = labels[o] ?? o
-            let ok = !seasonal || o == pinned || OutfitRules.isInSeason(o, seasons: seasons, on: date, calendar: calendar)
-            return OutfitChoice(name: o, title: seasonal ? L("{label}（节日限定）", ["label": L(label)]) : L(label), current: o == current, enabled: ok, trial: trial)
+            return OutfitChoice(name: o, title: seasonal ? L("{label}（节日造型）", ["label": L(label)]) : L(label), current: o == current, trial: trial)
         }
         return rows.filter { !$0.trial } + rows.filter(\.trial)
     }

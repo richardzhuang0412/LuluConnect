@@ -17,6 +17,18 @@ export function weatherLine(snap) {
 }
 
 /**
+ * Who I am in the pair the widget is about: what TA sees on my seat there. `own` = the pet in the app {character,
+ * outfit} (the primary pair's seat); `mine` = that pair's last read of my seat {identity: {character, outfit},
+ * yielding}, undefined until read. Another pair's seat can hold another character (my Mac or an earlier install wrote it).
+ */
+export function myLookIn({ own, primary, mine }) {
+  const seat = mine?.identity;
+  if (primary || !CHARACTERS.includes(seat?.character)) return own;
+  if (mine.yielding) return { character: seat.character, outfit: seat.outfit };   // my Mac is on that seat, in its own outfit
+  return seat.character === own.character ? own : { character: seat.character, outfit: own.outfit };   // app.js publishLook sends mine to every pair
+}
+
+/**
  * solo: 一个人用 (no TA). me / ta: {character, outfit}; taName; badge: partnerBadge() ({dot, text}); online;
  * place: TA's presence place ({name}); weather: weatherLine(…) or null; last: {mine, line, at} (the latest message
  * either way) or null; now (ms). → a plain JSON-able object, version 1.

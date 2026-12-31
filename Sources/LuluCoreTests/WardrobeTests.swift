@@ -1,13 +1,13 @@
 import Foundation
 import LuluCore
 
-/// v0.30 👗 造型衣橱: sections, badges, seasonal availability (with the 春节 window text), pin / 自动换装 interplay,
+/// v0.30 👗 造型衣橱: sections, badges, seasons (with the 春节 window text), pin / 自动换装 interplay,
 /// 「不想自动换到它」 (rotation pool + persistence), keyboard navigation, and the shipped thumbnails / `since` data.
 func runWardrobeTests() {
     var cal = Calendar(identifier: .gregorian)
     cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
     func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12))! }
-    let dec = day(2026, 12, 11), jul = day(2026, 7, 1), cny = day(2027, 2, 6), lateFeb = day(2027, 3, 1)
+    let dec = day(2026, 12, 11), jul = day(2026, 7, 1)
 
     let outfits = ["classic", "bear", "xingshi", "xmastree", "frog", "santa", "trialhat"]
     let seasons = ["xingshi": "springFestival", "xmastree": "christmas", "santa": "christmas", "trialhat": "christmas"]
@@ -17,84 +17,69 @@ func runWardrobeTests() {
         WardrobeInput(outfits: outfits, labels: labels, seasons: seasons, trials: ["trialhat"], since: since,
                       current: current, pinned: pinned, excluded: excluded)
     }
-    func cards(_ i: WardrobeInput, _ d: Date) -> [String: WardrobeCard] {
-        Dictionary(uniqueKeysWithValues: Wardrobe.sections(i, on: d, calendar: cal).flatMap(\.1).map { ($0.name, $0) })
+    func cards(_ i: WardrobeInput) -> [String: WardrobeCard] {
+        Dictionary(uniqueKeysWithValues: Wardrobe.sections(i).flatMap(\.1).map { ($0.name, $0) })
     }
 
     // sections, order
-    let s = Wardrobe.sections(input(), on: dec, calendar: cal)
-    check(s.map(\.0) == [.daily, .seasonal, .trial], "wardrobe: sections 日常 / 节日限定 / 试玩造型")
+    let s = Wardrobe.sections(input())
+    check(s.map(\.0) == [.daily, .seasonal, .trial], "wardrobe: sections 日常 / 节日造型 / 试玩造型")
     check(s[0].1.map(\.name) == ["classic", "bear", "frog"] && s[1].1.map(\.name) == ["xingshi", "xmastree", "santa"] && s[2].1.map(\.name) == ["trialhat"],
           "wardrobe: each section in preference order")
-    check(Wardrobe.sections(WardrobeInput(outfits: ["a", "b"]), on: dec, calendar: cal).map(\.0) == [.daily], "wardrobe: empty sections left out")
-    check(WardrobeSection.allCases.map(\.title) == ["日常", "节日限定", "试玩造型"], "wardrobe: section titles")
+    check(Wardrobe.sections(WardrobeInput(outfits: ["a", "b"])).map(\.0) == [.daily], "wardrobe: empty sections left out")
+    check(WardrobeSection.allCases.map(\.title) == ["日常", "节日造型", "试玩造型"], "wardrobe: section titles")
 
     // badges
-    var c = cards(input(), dec)
+    let c = cards(input())
     check(c["classic"]?.badges == ["当前"] && c["classic"]?.title == "经典", "wardrobe: 当前 badge")
-    check(c["xmastree"]?.badges == ["节日限定 · 12 月"] && c["xmastree"]?.wearable == true, "wardrobe: 圣诞 in December: 节日限定 · 12 月, wearable")
-    check(c["santa"]?.badges == ["节日限定 · 12 月"], "wardrobe: santa (0.28) is not 新 when a 0.30 outfit exists — \(c["santa"]?.badges ?? [])")
+    check(c["xmastree"]?.badges == ["节日造型 · 12 月"], "wardrobe: 圣诞 in December: 节日造型 · 12 月")
+    check(c["santa"]?.badges == ["节日造型 · 12 月"], "wardrobe: santa (0.28) is not 新 when a 0.30 outfit exists — \(c["santa"]?.badges ?? [])")
     check(c["trialhat"]?.isNew == true && c["frog"]?.isNew == false, "wardrobe: 新 = newest since among all outfits (here the trial's 0.30)")
-    check(c["trialhat"]?.season == nil && c["trialhat"]?.section == .trial && c["trialhat"]?.wearable == true && c["trialhat"]?.canExclude == false,
+    check(c["trialhat"]?.season == nil && c["trialhat"]?.section == .trial && c["trialhat"]?.canExclude == false,
           "wardrobe: a trial outfit is never seasonal-locked and can't be excluded")
     let noTrial = WardrobeInput(outfits: ["classic", "bear", "frog"], since: since, current: "classic")
-    let nt = Dictionary(uniqueKeysWithValues: Wardrobe.sections(noTrial, on: dec, calendar: cal).flatMap(\.1).map { ($0.name, $0) })
+    let nt = Dictionary(uniqueKeysWithValues: Wardrobe.sections(noTrial).flatMap(\.1).map { ($0.name, $0) })
     check(nt["frog"]?.isNew == true && nt["bear"]?.isNew == false && nt["classic"]?.isNew == false, "wardrobe: 新 = the newest since (0.28 > 0.5 by version, not string)")
     check(Wardrobe.newestSince([:], among: ["a"]) == nil, "wardrobe: no since → no 新")
     check(c["bear"]?.accessibilityLabel == "小熊", "wardrobe: plain VoiceOver label")
 
-    // seasonal availability
-    c = cards(input(), jul)
-    check(c["xmastree"]?.wearable == false && c["xmastree"]?.unavailableReason == "12 月才能穿", "wardrobe: 圣诞树 in July: 12 月才能穿")
-    check(c["xingshi"]?.wearable == false && c["xingshi"]?.unavailableReason == "春节前后才能穿，1月22日起",
-          "wardrobe: 醒狮 in July 2026 → next window (2027-01-22) — got \(c["xingshi"]?.unavailableReason ?? "-")")
-    check(c["xingshi"]?.accessibilityLabel.contains("不能穿：") == true, "wardrobe: VoiceOver says why")
-    c = cards(input(), cny)
-    check(c["xingshi"]?.wearable == true && c["xingshi"]?.seasonText == "春节前后（1月22日–2月21日）", "wardrobe: 醒狮 at 春节 2027: \(c["xingshi"]?.seasonText ?? "-")")
-    c = cards(input(), lateFeb)
-    check(c["xingshi"]?.wearable == false && c["xingshi"]?.seasonText == "春节前后（1月11日–2月10日）", "wardrobe: after 春节 → next year's window (2028)")
-    c = cards(input(pinned: "xmastree"), jul)
-    check(c["xmastree"]?.wearable == true && c["xmastree"]?.pinned == true && c["xmastree"]?.badges.contains("已固定") == true,
-          "wardrobe: the pinned seasonal outfit stays wearable out of season (like 选择造型)")
-    check(Wardrobe.seasonText(.springFestival, from: day(2036, 6, 1), calendar: cal) == "春节前后", "wardrobe: year missing from the table → 春节前后")
+    // seasonal badges (the app picks these by itself in their season; by hand they can be worn any day)
+    check(c["xmastree"]?.accessibilityLabel == "圣诞树，节日造型 · 12 月", "wardrobe: seasonal VoiceOver label")
+    check(c["xingshi"]?.badges == ["节日造型 · 春节"], "wardrobe: 醒狮 badge")
 
     // pin / 自动换装 interplay
     let free = input(), pinned = input(current: "bear", pinned: "bear")
     check(free.autoRotate && !pinned.autoRotate, "wardrobe: 自动换装 on ⇔ nothing pinned")
-    check(Wardrobe.effect(of: .wear("bear"), free, on: dec, calendar: cal) == WardrobeEffect(wear: "bear"), "wardrobe: click wears, no pin change")
-    check(Wardrobe.effect(of: .wear("classic"), pinned, on: dec, calendar: cal) == WardrobeEffect(wear: "classic", pin: .some("classic")), "wardrobe: click while pinned moves the pin")
-    check(Wardrobe.effect(of: .wear("classic"), free, on: dec, calendar: cal) == .none && Wardrobe.effect(of: .wear("nope"), free, on: dec, calendar: cal) == .none, "wardrobe: current / unknown → nothing")
-    check(Wardrobe.effect(of: .pin("frog"), free, on: dec, calendar: cal) == WardrobeEffect(wear: "frog", pin: .some("frog")), "wardrobe: 固定这套 on another card wears + pins")
-    check(Wardrobe.effect(of: .pin("classic"), free, on: dec, calendar: cal) == WardrobeEffect(pin: .some("classic")), "wardrobe: 固定这套 on the current card only pins")
-    check(Wardrobe.effect(of: .pin("bear"), pinned, on: dec, calendar: cal) == .none, "wardrobe: pinning the pinned one is a no-op")
-    check(Wardrobe.effect(of: .unpin, pinned, on: dec, calendar: cal) == WardrobeEffect(pin: .some(nil)) && Wardrobe.effect(of: .unpin, free, on: dec, calendar: cal) == .none, "wardrobe: 取消固定")
-    check(Wardrobe.effect(of: .setAutoRotate(true), pinned, on: dec, calendar: cal) == WardrobeEffect(pin: .some(nil)), "wardrobe: 自动换装 on = unpin")
-    check(Wardrobe.effect(of: .setAutoRotate(false), free, on: dec, calendar: cal) == WardrobeEffect(pin: .some("classic")), "wardrobe: 自动换装 off = pin what is worn")
-    check(Wardrobe.effect(of: .setAutoRotate(false), pinned, on: dec, calendar: cal) == .none && Wardrobe.effect(of: .setAutoRotate(true), free, on: dec, calendar: cal) == .none, "wardrobe: toggles to the same state do nothing")
+    check(Wardrobe.effect(of: .wear("bear"), free) == WardrobeEffect(wear: "bear"), "wardrobe: click wears, no pin change")
+    check(Wardrobe.effect(of: .wear("classic"), pinned) == WardrobeEffect(wear: "classic", pin: .some("classic")), "wardrobe: click while pinned moves the pin")
+    check(Wardrobe.effect(of: .wear("classic"), free) == .none && Wardrobe.effect(of: .wear("nope"), free) == .none, "wardrobe: current / unknown → nothing")
+    check(Wardrobe.effect(of: .pin("frog"), free) == WardrobeEffect(wear: "frog", pin: .some("frog")), "wardrobe: 固定这套 on another card wears + pins")
+    check(Wardrobe.effect(of: .pin("classic"), free) == WardrobeEffect(pin: .some("classic")), "wardrobe: 固定这套 on the current card only pins")
+    check(Wardrobe.effect(of: .pin("bear"), pinned) == .none, "wardrobe: pinning the pinned one is a no-op")
+    check(Wardrobe.effect(of: .unpin, pinned) == WardrobeEffect(pin: .some(nil)) && Wardrobe.effect(of: .unpin, free) == .none, "wardrobe: 取消固定")
+    check(Wardrobe.effect(of: .setAutoRotate(true), pinned) == WardrobeEffect(pin: .some(nil)), "wardrobe: 自动换装 on = unpin")
+    check(Wardrobe.effect(of: .setAutoRotate(false), free) == WardrobeEffect(pin: .some("classic")), "wardrobe: 自动换装 off = pin what is worn")
+    check(Wardrobe.effect(of: .setAutoRotate(false), pinned) == .none && Wardrobe.effect(of: .setAutoRotate(true), free) == .none, "wardrobe: toggles to the same state do nothing")
 
-    check(Wardrobe.effect(of: .wear("xmastree"), free, on: jul, calendar: cal) == .none && Wardrobe.effect(of: .pin("santa"), free, on: jul, calendar: cal) == .none,
-          "wardrobe: an out-of-season outfit can't be worn or pinned from the wardrobe")
-    check(Wardrobe.effect(of: .wear("classic"), input(current: "xmastree", pinned: "xmastree"), on: jul, calendar: cal) == WardrobeEffect(wear: "classic", pin: .some("classic")),
-          "wardrobe: leaving a pinned out-of-season outfit is fine")
-    check(Wardrobe.effect(of: .wear("trialhat"), free, on: jul, calendar: cal) == WardrobeEffect(wear: "trialhat"), "wardrobe: a trial outfit is never season-locked")
+    check(Wardrobe.effect(of: .wear("xmastree"), free) == WardrobeEffect(wear: "xmastree") && Wardrobe.effect(of: .pin("santa"), free) == WardrobeEffect(wear: "santa", pin: .some("santa")),
+          "wardrobe: a seasonal outfit can be worn and pinned any day")
+    check(Wardrobe.effect(of: .wear("trialhat"), free) == WardrobeEffect(wear: "trialhat"), "wardrobe: a trial outfit can be worn")
 
     // 「不想自动换到它」
-    check(Wardrobe.effect(of: .setExcluded("bear", true), free, on: dec, calendar: cal) == WardrobeEffect(excluded: ["bear"]), "wardrobe: exclude")
-    check(Wardrobe.effect(of: .setExcluded("bear", false), input(excluded: ["bear", "frog"]), on: dec, calendar: cal) == WardrobeEffect(excluded: ["frog"]), "wardrobe: include again")
-    check(Wardrobe.effect(of: .setExcluded("trialhat", true), free, on: dec, calendar: cal) == .none, "wardrobe: trial outfits can't be excluded")
-    check(cards(input(excluded: ["bear"]), dec)["bear"]?.badges == ["不自动换"], "wardrobe: 不自动换 badge")
+    check(Wardrobe.effect(of: .setExcluded("bear", true), free) == WardrobeEffect(excluded: ["bear"]), "wardrobe: exclude")
+    check(Wardrobe.effect(of: .setExcluded("bear", false), input(excluded: ["bear", "frog"])) == WardrobeEffect(excluded: ["frog"]), "wardrobe: include again")
+    check(Wardrobe.effect(of: .setExcluded("trialhat", true), free) == .none, "wardrobe: trial outfits can't be excluded")
+    check(cards(input(excluded: ["bear"]))["bear"]?.badges == ["不自动换"], "wardrobe: 不自动换 badge")
 
     // English (the shipped dictionary): nothing on the cards stays Chinese
     let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     L10n.dictionary = L10n.load(dictionaryAt: repo.appendingPathComponent("Resources/i18n/en.json"))
     L10n.language = "en"
-    for d in [dec, jul, cny, day(2036, 6, 1)] {
-        let all = Wardrobe.sections(input(current: "bear", pinned: "bear", excluded: ["santa"]), on: d, calendar: cal)
-        let words = all.flatMap { [$0.0.title, $0.0.caption ?? ""] + $0.1.filter { !["trialhat", "frog"].contains($0.name) }.map(\.accessibilityLabel) }.joined(separator: " | ")
-        check(words.range(of: "[\\u4E00-\\u9FFF]", options: .regularExpression) == nil, "wardrobe: English cards — \(words)")
-    }
-    check(cards(input(), jul)["xingshi"]?.unavailableReason == "Around Lunar New Year, from 1/22", "wardrobe: English season reason")
-    check(cards(input(), dec)["xmastree"]?.badges == ["Seasonal · Dec"], "wardrobe: English season badge")
+    let all = Wardrobe.sections(input(current: "bear", pinned: "bear", excluded: ["santa"]))
+    let words = all.flatMap { [$0.0.title, $0.0.caption ?? ""] + $0.1.filter { !["trialhat", "frog"].contains($0.name) }.map(\.accessibilityLabel) }.joined(separator: " | ")
+    check(words.range(of: "[\\u4E00-\\u9FFF]", options: .regularExpression) == nil, "wardrobe: English cards — \(words)")
+    check(cards(input())["xingshi"]?.badges == ["Seasonal · Lunar New Year"], "wardrobe: English season badge (春节)")
+    check(cards(input())["xmastree"]?.badges == ["Seasonal · Dec"], "wardrobe: English season badge")
     L10n.language = "zh"; L10n.dictionary = [:]
 
     check(OutfitRules.rotationPool(["a", "b", "c"], excluding: ["b"]) == ["a", "c"], "rotation pool: skips excluded")
@@ -144,7 +129,7 @@ func runWardrobeTests() {
         let all = cat.outfits(for: ch), sinceMap = cat.since(for: ch)
         let missing = all.filter { cat.thumbnailURL(ch, outfit: $0) == nil }
         check(missing.isEmpty, "wardrobe: every \(ch.rawValue) outfit has a thumbnail (missing \(missing))")
-        check(Wardrobe.newestSince(sinceMap, among: all) == AppVersion(ch == .lumei ? "0.38.0" : "0.28"), "wardrobe: \(ch.rawValue) newest outfits")
+        check(Wardrobe.newestSince(sinceMap, among: all) == AppVersion(ch == .lumei ? "0.39.0" : "0.28"), "wardrobe: \(ch.rawValue) newest outfits")
         let thumbs = (try? Data(contentsOf: res.deletingLastPathComponent().appendingPathComponent("OutfitThumbs/\(ch.rawValue)/thumbs.json")))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [String: Int]] } ?? [:]
         check(Set(thumbs.keys) == Set(all) && thumbs.values.allSatisfy { $0["h"] == 160 || ($0["w"] ?? 0) == 200 },
@@ -154,7 +139,9 @@ func runWardrobeTests() {
     check(Set(cat.since(for: .lumei).filter { $0.value == "0.37" }.keys) == ["whitesweater", "bunnyhood", "furcoat", "dino", "queen", "wedding"],
           "wardrobe: six 噜妹 outfits since 0.37")
     check(Set(cat.since(for: .lumei).filter { $0.value == "0.38" }.keys) == ["caveman", "ghost", "penguin", "tiger"],
-          "wardrobe: the four 0.38 噜妹 outfits are the 新 ones")
+          "wardrobe: four 噜妹 outfits since 0.38")
+    check(Set(cat.since(for: .lumei).filter { $0.value == "0.39" }.keys) == ["newyear", "sheep", "xmas", "sailor"],
+          "wardrobe: the four 0.39 噜妹 outfits are the 新 ones")
     check(cat.since(for: .lulu)["santa"] == "0.28" && cat.since(for: .lulu)["classic"] == nil, "wardrobe: since per outfit")
     check(cat.thumbnailURL(.lulu, outfit: "../x") == nil, "wardrobe: thumbnail path stays inside OutfitThumbs")
 }

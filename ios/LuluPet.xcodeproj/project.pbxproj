@@ -363,6 +363,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Config/LuluWidget.entitlements;
+				DEVELOPMENT_LANGUAGE = en;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/LuluWidget-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "噜噜";
@@ -382,6 +383,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Config/LuluWidget.entitlements;
+				DEVELOPMENT_LANGUAGE = en;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/LuluWidget-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "噜噜";

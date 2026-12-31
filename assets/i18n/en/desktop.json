@@ -33,6 +33,8 @@
   "大约 1–2 分钟，会自动重新打开。聊天记录、配对、设置和开机启动都会保留。": "It takes 1–2 minutes and reopens by itself. Chat history, pairing, settings and start at login are all kept.",
   "噜噜桌宠有新版本": "New LuluPet version",
   "v{v} 已发布。点这里，或者托盘 🍊 里的「更新到 v{v}（一键）」。": "v{v} is out. Click here, or choose “Update to v{v} (one click)” from the 🍊 tray icon.",
+  "顶栏里没有 🍊？右键桌宠就行": "No 🍊 tray icon? Right-click the pet",
+  "右键桌宠能打开完整菜单。想让 🍊 回到顶栏，请安装 GNOME 扩展 AppIndicator and KStatusNotifierItem Support，再重新登录。": "Right-click the pet for the full menu. To bring the 🍊 back, install the GNOME extension AppIndicator and KStatusNotifierItem Support, then log in again.",
   "v{v} 已发布，点这里去下载新的安装包。": "v{v} is out. Click to download the new installer.",
   "正在下载 v{v}，下好以后会自动安装并重新打开。": "Downloading v{v}. It installs and reopens by itself.",
   "这次没能自动更新": "The update didn't work this time",

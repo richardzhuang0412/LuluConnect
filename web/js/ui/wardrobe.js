@@ -172,17 +172,17 @@ export function openWardrobe({ outfits }) {
         : m.pinned ? i18n.t("固定了：一直穿这套，不会自己换。") : i18n.t("没固定：每 30 分钟自己换一套（节日期间常穿节日装）。")));
     const sections = m.sections.map((s) => h("section.wd-section", { "aria-label": s.title },
       h("h3.wd-section-title", s.title, h("span.wd-count", ` ${s.cards.length}`)),
-      s.id === "seasonal" ? h("div.set-note", i18n.t("节日限定的造型只在节日期间能换上；固定着的那套随时都能穿。")) : null,
+      s.id === "seasonal" ? h("div.set-note", i18n.t("节日造型随时都能换上，节日期间会默认穿上。")) : null,
       h("div.wd-grid", { role: "group", "aria-label": s.title }, s.cards.map((c) => {
         const thumb = outfitThumb(character, c.id);
         const card = h("button.wd-card" + (c.current ? ".current" : ""), {
-          type: "button", "aria-pressed": String(c.current), "aria-label": cardName(c), title: c.availability ?? c.label,
+          type: "button", "aria-pressed": String(c.current), "aria-label": cardName(c), title: c.seasonText ?? c.label,
           disabled: !c.enabled && !c.current, dataset: { outfit: c.id },
           onclick: () => { if (card.dataset.longPressed) { delete card.dataset.longPressed; return; } if (!c.current && c.enabled) outfits.choose(c.id); },
         }, thumb,
         h("span.wd-label", c.label),
         h("span.wd-badges", badges(c).map((b) => h(`span.wd-badge.${b.kind}`, b.text))),
-        c.seasonal ? h("span.wd-avail" + (c.inSeason ? ".on" : ""), c.availability) : null);
+        c.seasonal ? h("span.wd-avail" + (c.inSeason ? ".on" : ""), c.seasonText) : null);
         hoverPlay(card, thumb, character, c.id);
         if (!c.canExclude) return card;   // 试玩: never picked automatically anyway
         // 「⋯」: read-only (greyed) while my Mac holds the seat, like the rest of the sheet

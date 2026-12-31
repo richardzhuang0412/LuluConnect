@@ -37,7 +37,7 @@ import { createHistorySwitcher } from "./ui/history-switcher.js";
 import { createHelperSlot } from "./ui/unsent.js";
 import { createToolsTab } from "./ui/tools-tab.js";
 import { createSettingsTab, versionLine } from "./ui/settings-tab.js";
-import { widgetSnapshot, weatherLine } from "./ui/native-snapshot.js";
+import { widgetSnapshot, weatherLine, myLookIn } from "./ui/native-snapshot.js";
 import { createGroupFeature } from "./ui/lounge/group-feature.js";
 import { openMenu, closeMenu, menuOpen } from "./ui/menu.js";
 import { openFeedback, startFeedbackReplies } from "./ui/feedback.js";
@@ -1085,7 +1085,8 @@ async function run(config, booted) {
   // ---- the iOS app's home-screen widget: a small snapshot through its bridge (ui/native-snapshot.js; ios/README.md) ----
   // pair.st.lastLine = {mine, line, at}: the latest message either way, kept per pair so a switch never mixes two pairs
   let feedTimer = 0;
-  // The widget follows the current pair; other pairs' messages don't touch it.
+  // The widget follows the current pair ("me" too: what TA sees on my seat there); other pairs' messages don't touch it.
+  const myLookFor = (pair) => myLookIn({ own: { character: myCharacter(), outfit: outfits.current() }, primary: pair.primary, mine: pair.st.mine });
   function feedWidget(msg = null, pair = cur()) {
     if (typeof desktopBridge?.widgetSnapshot !== "function") return;
     if (msg && !(msg.from === pair.config.seat && decodeReply(msg))) {   // my 「喝了 / 等会儿」 answers are not news on a widget
@@ -1096,7 +1097,7 @@ async function run(config, booted) {
     feedTimer = setTimeout(() => {
       const b = state.partnerKnown ? partnerBadge(state.partner, state.online, Date.now(), state.link) : { dot: "⏳", text: i18n.t("看看 TA 在不在…") };
       try {
-        desktopBridge.widgetSnapshot(widgetSnapshot({ solo, me: { character: myCharacter(), outfit: outfits.current() }, ta: partnerLook(),
+        desktopBridge.widgetSnapshot(widgetSnapshot({ solo, me: myLookFor(cur()), ta: partnerLook(),
           taName: taName(), badge: b, online: state.online, place: state.partner?.place,
           weather: weatherLine(snapshotFor(state.partner?.place)), last: cur().st.lastLine ?? null }));
       } catch (e) { console.warn("[lulu] widget", e); }
@@ -1231,7 +1232,8 @@ async function run(config, booted) {
   };
   onPair("mySeat", ({ presence, yielding, identity }, pair) => {
     blindSeatOf(pair).mySeat(presence);
-    if (!pair.primary) return;   // my seat, identity and "the outfit follows the Mac": the primary pair's only
+    pair.st.mine = { identity, yielding: !!yielding };   // what TA sees of me in this pair (the widget's "me")
+    if (!pair.primary) { if (pair === cur()) feedWidget(); return; }   // below: my identity and "the outfit follows the Mac", the primary pair's only
     state.mine = presence || null;
     state.yielding = !!yielding;
     if (identity) state.identity = identity;
@@ -1370,6 +1372,7 @@ async function run(config, booted) {
     renderTitle();
     pairsChanged();
     refreshPickers();
+    settings.render();   // 设置 → 配对 marks the current pair 「当前」 (waits while a field there is being typed in)
     toast(i18n.t("现在和{name}玩", { name: pair.name() }));
   });
 

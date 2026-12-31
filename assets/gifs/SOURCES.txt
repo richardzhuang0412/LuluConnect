@@ -972,3 +972,12 @@ costume_lumei_penguin_idle_01.webp  https://www.bilibili.com/video/BV1f8Yj6aECu 
 costume_lumei_penguin_react_01.webp  https://www.bilibili.com/video/BV1f8Yj6aECu  (小花有点白) 15.35-15.65s
 costume_lumei_tiger_idle_01.webp  https://www.bilibili.com/video/BV1BExk6nEbp  (小花有点白) 19.75-20.9s
 costume_lumei_tiger_react_01.webp  https://www.bilibili.com/video/BV1BExk6nEbp  (小花有点白) 20.95-21.8s
+# 噜妹 4 outfits (v0.39): cut by design/outfits-v2/lumei-holiday/make_holiday.py from paused-video screen captures (no download), already cut out
+costume_lumei_newyear_idle_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=26  (Askonly) 13.13-13.53s
+costume_lumei_newyear_react_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=26  (Askonly) 15.47-15.93s
+costume_lumei_sheep_idle_01.webp  https://www.bilibili.com/video/BV1M8b36WEWR  (小花有点白) 1.07-1.6s
+costume_lumei_sheep_react_01.webp  https://www.bilibili.com/video/BV1M8b36WEWR  (小花有点白) 2.0-3.07s
+costume_lumei_xmas_idle_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=13  (Askonly) 10.33-11.0s
+costume_lumei_xmas_react_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=13  (Askonly) 14.13-14.6s
+costume_lumei_sailor_idle_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=25  (Askonly) 10.0-10.6s
+costume_lumei_sailor_react_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=25  (Askonly) 13.87-14.4s

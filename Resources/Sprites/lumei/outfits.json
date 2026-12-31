@@ -93,5 +93,23 @@
  "tiger": {
   "label": "老虎兜帽",
   "since": "0.38"
+ },
+ "newyear": {
+  "season": "springFestival",
+  "label": "新年小羊红外套",
+  "since": "0.39"
+ },
+ "sheep": {
+  "label": "小羊连体衣",
+  "since": "0.39"
+ },
+ "xmas": {
+  "season": "christmas",
+  "label": "圣诞鹿角红裙",
+  "since": "0.39"
+ },
+ "sailor": {
+  "label": "粉色水手服",
+  "since": "0.39"
  }
 }

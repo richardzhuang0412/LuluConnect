@@ -642,7 +642,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             item.target = self
             item.representedObject = c.name
             item.state = c.current ? .on : .off
-            item.isEnabled = c.enabled
             return item
         }
         for c in choices where !c.trial { m.addItem(row(c)) }

@@ -1,4 +1,10 @@
 {
+  "噜妹新增 4 套造型：新年小羊红外套、小羊连体衣、圣诞鹿角红裙、粉色水手服，在「造型衣橱」里换": "Lumei has 4 new outfits: New Year lamb coat, Lamb onesie, Reindeer dress and Pink sailor dress. Switch in the wardrobe",
+  "节日造型不用等过节了：圣诞、新年的造型随时都能换上，到了节日期间会默认穿上": "No need to wait for the holidays: Christmas and New Year outfits can be worn anytime, and go on by default in season",
+  "修好置顶时确认框被宠物或面板挡住、点不到的问题（Mac、Windows、Linux）": "Fixed on Mac, Windows and Linux: with the pet kept on top, it or a panel could cover a confirmation box so you couldn't click it",
+  "有多个配对时，在 🍊 菜单里换了和谁玩，设置里的「当前」会马上跟着变；iPhone / iPad 小组件里的「我」也不会再认错": "With several pairs: when you switch partner in the 🍊 menu, “Current” in Settings now updates right away, and the iPhone / iPad widget no longer shows the wrong pet as you",
+  "Linux（GNOME）桌面没有托盘图标时会提示一次：右键宠物就能打开完整菜单": "Linux (GNOME): if the desktop has no tray icons, you get a one-time hint that right-clicking the pet opens the full menu",
+  "网页版、Windows、Linux 和手机版：删除中转站上的数据后，不会再留下一条在线状态": "Web, Windows, Linux and phones: deleting your data from the relay no longer leaves an online status behind",
   "英文界面补齐了：小工具、造型衣橱、更新日志、待设置、记录、客厅和帮助页现在都有英文，在设置的「语言」里选 English": "English is now complete: Tools, the wardrobe, What's new, To set up, History, the lounge and the help page are all in English. Choose English under “Language” in Settings",
   "修好 Mac 断开外接屏幕后宠物不见了、只剩气泡的问题：现在会自动回到还在的屏幕，重新接上又回到原来的位置（感谢反馈）": "Fixed on Mac: after you unplugged an external display, your pet was gone and only its bubbles showed. It now moves to a display that's still connected, and returns to its old spot when you plug the other one back in (thanks for the feedback)",
   "新增英文界面：设置里的「语言」可以选 跟随系统 / 中文 / English，Mac、网页版、Windows、Linux、安卓都有。已经在用的设备保持中文，想换再换；小工具、造型衣橱、更新日志等部分页面暂时还是中文": "English is now available: under “Language” in Settings, choose Follow system / Chinese / English, on Mac, web, Windows, Linux and Android. Devices already in use stay in Chinese until you switch; some pages, such as Tools, Wardrobe and What's new, were still in Chinese in this version",

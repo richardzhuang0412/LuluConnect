@@ -24,8 +24,8 @@ export function createSoloSetup({ onSave }) {
 
   // ---- 角色 + 造型 ----
   const outfitSelect = h("select.lg-to", { "aria-label": t("造型@@one"), onchange: (e) => { outfit = e.target.value; lookPick.update(); } });
-  // 节日限定 outfits are left out here (they come by themselves in their season), and so are 试玩 ones (v0.28)
-  const choosable = () => outfitIds(character).filter((o) => !o.season && !o.trial);
+  // 试玩 outfits are left out here (v0.28)
+  const choosable = () => outfitIds(character).filter((o) => !o.trial);
   // v0.30: 「看看样子」 — the same choice as pictures (loaded only when opened)
   const lookPick = lookPicker({ character: () => character, ids: () => choosable().map((o) => o.id), value: () => outfit,
     onPick: (id) => { outfit = id; outfitSelect.value = id; } });

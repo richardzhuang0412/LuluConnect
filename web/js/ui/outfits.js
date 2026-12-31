@@ -101,11 +101,11 @@ export function createOutfits({ scheduler, onChange }) {
       arm();
       onChange();
     },
-    /** 选择造型 rows: [{id, label, enabled, trial}] (节日限定 ones only in their season or when pinned; 试玩 ones last). */
+    /** 选择造型 rows: [{id, label, trial}] (试玩 ones last). */
     list() {
       const labels = Object.fromEntries(ids().map((id) => [id, outfitLabel(character, id)]));
-      return O.choices(ids(), labels, seasons(), own(), dict("outfitPinned")[character] ?? null, Date.now(), TZ, trials())
-        .map((c) => ({ id: c.name, label: c.title, enabled: c.enabled, trial: !!c.trial }));
+      return O.choices(ids(), labels, seasons(), own(), trials())
+        .map((c) => ({ id: c.name, label: c.title, trial: !!c.trial }));
     },
     label: () => outfitLabel(character, yielding ? outfitOf(character, macOutfit) : own()),
   };

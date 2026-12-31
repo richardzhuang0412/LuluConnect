@@ -19,9 +19,9 @@
                           beside the host): arrays of the same specs (name or {"gif", "speed", "name", "frames"}),
                           built to <outfit>/fidget_<i>/ and <outfit>/stay_<i>/ with an index
                           <outfit>/fidgets.json / stay.json = [{"name": <spec name or gif>, "dir": ...}].
-                          v0.5 per-outfit settings: "label" (中文名), "season" ("springFestival" = only
-                          from 15 days before to 15 days after 春节, "christmas" = only in December; the
-                          app gives an in-season outfit priority) and "reactionClips": true (the outfit
+                          v0.5 per-outfit settings: "label" (中文名), "season" (when the app picks it by
+                          itself, with priority: "springFestival" = 15 days before to 15 days after 春节,
+                          "christmas" = December; by hand it can be worn any day) and "reactionClips": true (the outfit
                           gets all reactions.json visitor clips; other outfits only those made of their
                           own GIFs) -> Resources/Sprites/<character>/outfits.json
                           {"<outfit>": {"season": ..., "label": ...}}. Fidgets / stay may be empty lists.

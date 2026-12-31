@@ -591,9 +591,8 @@ func runWebVectorsV2(_ v: [String: Any], now: Int64) {
               && hist.canGoBack(valid: ["a", "b", "c", "x"], current: "a") == step["canGoBack"] as? Bool, "web vectors outfit history \(op) → \(hist.stack)")
     }
     for c in list(of, "choices") {
-        let got = OutfitChoice.list(outfits: outfits, labels: c["labels"] as? [String: String] ?? [:], seasons: seasons, current: c["current"] as? String,
-                                    pinned: c["pinned"] as? String, on: wvDate(c["ms"]), calendar: ocal)
-            .map { ["name": $0.name, "title": $0.title, "current": $0.current, "enabled": $0.enabled] as [String: Any] }
+        let got = OutfitChoice.list(outfits: outfits, labels: c["labels"] as? [String: String] ?? [:], seasons: seasons, current: c["current"] as? String)
+            .map { ["name": $0.name, "title": $0.title, "current": $0.current] as [String: Any] }
         check(wvEqual(got, c["expect"]), "web vectors outfit choices \(got)")
     }
     for c in list(of, "visitorOutfit") {

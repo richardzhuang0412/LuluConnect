@@ -52,3 +52,16 @@ test("ios: both tables have the same ids and arguments; every id asked for exist
   }
   assert.equal(/englishReleased = (true|false)/.exec(read("ios/Shared/LuluL10n.swift"))[1], String(ENGLISH_RELEASED));
 });
+
+test("ios: App Intent titles are literals with English and Chinese in every *.lproj (they follow the phone's language)", () => {
+  const src = read("ios/LuluWidget/LuluIntents.swift");
+  const keys = [...src.matchAll(/(?:title: LocalizedStringResource = |IntentDescription\()"([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(keys.length, 2 * [...src.matchAll(/: AppIntent \{/g)].length, "a title and a description each");
+  const rows = (lang) => new Map([...read(`ios/LuluWidget/${lang}.lproj/Localizable.strings`).matchAll(/^"([^"]+)" = "([^"]+)";$/gm)].map((m) => [m[1], m[2]]));
+  for (const lang of ["en", "zh-Hans", "zh-Hant"]) {
+    const t = rows(lang);
+    assert.deepEqual([...t.keys()].sort(), [...keys].sort(), lang);
+    for (const [k, v] of t) if (lang === "en") assert.doesNotMatch(v, /[\u4e00-\u9fff]/, k); else assert.equal(v, k);
+  }
+  assert.equal(read("ios/LuluPet.xcodeproj/project.pbxproj").match(/LuluWidget\.entitlements;\s*DEVELOPMENT_LANGUAGE = en;/g)?.length, 2, "other languages → English, as the app");
+});

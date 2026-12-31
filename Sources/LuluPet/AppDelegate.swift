@@ -1574,7 +1574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// outfit via presence + the next message), then moves the pin and restarts the rotation.
     private func performWardrobe(_ intent: WardrobeIntent) {
         guard let (character, input, _) = wardrobeState() else { return }
-        let e = Wardrobe.effect(of: intent, input, on: today)
+        let e = Wardrobe.effect(of: intent, input)
         NSLog("[lulu] wardrobe: %@ → wear %@, pin %@, excluded %@", String(describing: intent), e.wear ?? "-",
               e.pin.map { $0 ?? "off" } ?? "-", e.excluded.map { $0.sorted().joined(separator: ",") } ?? "-")
         if let ex = e.excluded { store.setOutfitRotationExcluded(ex, for: character) }
@@ -1886,7 +1886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             let (alert, box) = makeDeleteHostedAlert()
             NSApp.activate()
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard alert.runLuluModal() == .alertFirstButtonReturn else { return }
             wipe = box.state == .on
         }
         performPairRemoval(cur.id, wipeLocal: wipe, relay: true, interactive: confirmed == nil)
@@ -2000,7 +2000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.buttons.first?.hasDestructiveAction = true
             alert.window.appearance = NSAppearance(named: .aqua)
             NSApp.activate()
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard alert.runLuluModal() == .alertFirstButtonReturn else { return }
             wipe = wipeBox.state == .on
             relay = hosted && relayBox.state == .on
         }
@@ -2030,7 +2030,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let a = NSAlert()
                     a.messageText = L("没删成")
                     a.informativeText = L("连不上噜噜中转，中转上的数据还在。请稍后再试。")
-                    a.runModal()
+                    a.runLuluModal()
                 }
                 self?.pairs.endRemoval(id)
                 self?.pairs.runtime(id)?.channel.start()   // this pair's channel (rebuilt stopped if the list was reloaded)
@@ -2072,7 +2072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         a.messageText = title
         a.informativeText = body
         NSApp.activate()
-        a.runModal()
+        a.runLuluModal()
     }
 
     /// Starts this app (same executable, same arguments: profile, --offscreen …) again once this process has quit; with
@@ -2292,7 +2292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: L("取消"))
         alert.window.appearance = NSAppearance(named: .aqua)
         NSApp.activate()
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert.runLuluModal() == .alertFirstButtonReturn
     }
 
     /// Settings: the 模式 / 角色 picker changed and the config is usable: applied at once. False = refused.
@@ -3181,8 +3181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let character = petCharacter else { return }
         let all = sprites.outfits(for: character)
         statusMenu.setOutfitChoices(OutfitChoice.list(outfits: all, labels: sprites.labels(for: character), seasons: sprites.seasons(for: character),
-                                                      current: outfit, pinned: pinnedOutfit(for: character), on: today,
-                                                      trials: sprites.trials(for: character)),
+                                                      current: outfit, trials: sprites.trials(for: character)),
                                     canGoBack: store.outfitHistory(for: character).canGoBack(valid: all, current: outfit))
         wardrobeWindow?.model.reload()   // v0.30: the 造型衣橱 follows every change (rotation, menu, partner-independent)
     }

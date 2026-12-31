@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { groupDeviceId, isDesktopDevice } from "../js/core/group-seat.js";
-import { widgetSnapshot, weatherLine } from "../js/ui/native-snapshot.js";
+import { widgetSnapshot, weatherLine, myLookIn } from "../js/ui/native-snapshot.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -111,10 +111,10 @@ test("widget snapshot: the last line is kept per pair, so switching pairs never 
   const A = { config: { seat: "lulu" }, st: {} }, B = { config: { seat: "lulu" }, st: {} };
   let current = A;
   const make = new Function("desktopBridge", "cur", "decodeReply", "stickerById", "describe", "clearTimeout", "setTimeout", "state", "partnerBadge", "widgetSnapshot",
-    "solo", "myCharacter", "outfits", "partnerLook", "taName", "weatherLine", "snapshotFor", "feedTimer", `${src}; return feedWidget;`);
+    "solo", "myLookFor", "partnerLook", "taName", "weatherLine", "snapshotFor", "feedTimer", `${src}; return feedWidget;`);
   const feed = make({ widgetSnapshot: (s) => sent.push(s) }, () => current, () => null, () => null, (m) => ({ line: m.text }), () => {}, (fn) => fn(),
     { partnerKnown: true, partner: {}, online: true }, () => ({ dot: "", text: "" }), (a) => ({ ta: { name: a.taName }, last: a.last }),
-    false, () => "lulu", { current: () => null }, () => ({ character: "lulumei" }), () => (current === A ? "噜妹" : "噜噜"), () => null, () => null, 0);
+    false, () => ({ character: "lulu", outfit: null }), () => ({ character: "lulumei" }), () => (current === A ? "噜妹" : "噜噜"), () => null, () => null, 0);
   feed({ from: "lumei", text: "来自 A 的话", ts: 1 }, A);
   assert.equal(sent.at(-1).last.line, "来自 A 的话");
   current = B;   // switch to B, which has heard nothing yet
@@ -126,6 +126,30 @@ test("widget snapshot: the last line is kept per pair, so switching pairs never 
   assert.equal(sent.at(-1).last.line, "来自 B 的话");
   current = A; feed();
   assert.equal(sent.at(-1).last.line, "A 又说了一句");
+});
+
+test("widget snapshot: \"me\" is who I am in the pair the widget is about (the current one)", () => {
+  const own = { character: "lulu", outfit: "classic" };   // the pet in the app: the primary pair's seat
+  const mine = (character, outfit, yielding = false) => ({ yielding, identity: { character, outfit } });
+  assert.equal(myLookIn({ own, primary: true, mine: mine("lumei", "lace") }), own, "the primary pair: as in the app");
+  assert.equal(myLookIn({ own, primary: false, mine: undefined }), own, "that seat not read yet");
+  assert.equal(myLookIn({ own, primary: false, mine: mine("nobody", null) }), own);
+  // TA sees 噜妹 on my seat there: so does my widget; what I wear goes out to every pair (app.js publishLook)
+  assert.deepEqual(myLookIn({ own, primary: false, mine: mine("lumei", "lace") }), { character: "lumei", outfit: "classic" });
+  // my Mac holds that seat: TA sees the Mac's outfit
+  assert.deepEqual(myLookIn({ own, primary: false, mine: mine("lumei", "lace", true) }), { character: "lumei", outfit: "lace" });
+  assert.deepEqual(myLookIn({ own, primary: false, mine: mine("lulu", "tiger") }), own, "same character everywhere: nothing changes");
+});
+
+test("app.js: \"me\" on the widget follows the current pair's seat, and is redrawn when that seat is read", () => {
+  const app = read("web/js/app.js");
+  assert.match(app, /const myLookFor = \(pair\) => myLookIn\(\{ own: \{ character: myCharacter\(\), outfit: outfits\.current\(\) \}, primary: pair\.primary, mine: pair\.st\.mine \}\);/);
+  assert.match(app, /widgetSnapshot\(\{ solo, me: myLookFor\(cur\(\)\), ta: partnerLook\(\)/);
+  const seat = app.slice(app.indexOf('onPair("mySeat"'), app.indexOf('onPair("partner"'));
+  const guard = seat.indexOf("if (!pair.primary)");
+  const kept = seat.indexOf("pair.st.mine = {");
+  assert.ok(kept > 0 && kept < guard, "kept for every pair");
+  assert.match(seat, /if \(!pair\.primary\) \{ if \(pair === cur\(\)\) feedWidget\(\); return; \}/);
 });
 
 test("blank pet after the first-run pairing (keyboard up at reload): WebHost re-commits the layers when the keyboard leaves", () => {

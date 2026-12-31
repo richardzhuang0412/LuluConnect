@@ -29,6 +29,7 @@ const { createFullscreenProbe } = require("./fullscreen");
 const { createNotifier } = require("./notify");
 const { createStorageFlusher } = require("./storage-flush");
 const { createBoundsKeeper } = require("./pet-bounds");
+const { createDialogs } = require("./dialogs");
 const instanceGuard = require("./instance-guard");
 const linux = require("./linux");
 const IS_LINUX = process.platform === "linux";
@@ -493,22 +494,22 @@ function clampToWorkArea(bounds) {
   return { x, y, width, height };
 }
 
+// 原生对话框都从这里开（dialogs.js）：开着的时候桌宠、面板、客厅先不置顶，不然会盖住它
+const dialogs = createDialogs(dialog, () => applyAlwaysOnTop());
+const wantOnTop = () => !!desktopPrefs.alwaysOnTop && !dialogs.isOpen();
+
+// 本来就没置顶的不再发一次「不置顶」：GNOME（Mutter）收到就把窗口提到最前，又盖住开着的对话框（虚拟机实测）
+function setOnTop(win, on, level) {
+  if (!win || win.isDestroyed() || (!on && !win.isAlwaysOnTop())) return;
+  win.setAlwaysOnTop(on, on ? level : "normal");
+}
+
 // 应用置顶层级
 function applyAlwaysOnTop() {
-  const on = !!desktopPrefs.alwaysOnTop;
-  if (mainWin && !mainWin.isDestroyed()) {
-    if (currentMode === "pet") {
-      mainWin.setAlwaysOnTop(on, on ? "screen-saver" : "normal");
-    } else {
-      mainWin.setAlwaysOnTop(false);
-    }
-  }
-  if (panelWin && !panelWin.isDestroyed()) {
-    panelWin.setAlwaysOnTop(on, on ? "floating" : "normal");
-  }
-  if (loungeWin && !loungeWin.isDestroyed()) {
-    loungeWin.setAlwaysOnTop(on, on ? "floating" : "normal");
-  }
+  const on = wantOnTop();
+  setOnTop(mainWin, on && currentMode === "pet", "screen-saver");
+  setOnTop(panelWin, on, "floating");
+  setOnTop(loungeWin, on, "floating");
 }
 
 // 应用开机自启设置（静默启动当前应用；兼容开发态与打包后独立 exe）
@@ -614,7 +615,7 @@ function createMainWindow() {
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    alwaysOnTop: desktopPrefs.alwaysOnTop,
+    alwaysOnTop: wantOnTop(),
     backgroundColor: "#00000000",
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     webPreferences: {
@@ -627,7 +628,7 @@ function createMainWindow() {
     },
   });
 
-  if (desktopPrefs.alwaysOnTop) {
+  if (wantOnTop()) {
     win.setAlwaysOnTop(true, "screen-saver");
   }
   // 默认允许接收事件，待渲染进程加载完成后立即启用逐像素透明穿透
@@ -665,7 +666,7 @@ function createMainWindow() {
           transparent: false,
           frame: true,
           autoHideMenuBar: true,
-          alwaysOnTop: desktopPrefs.alwaysOnTop,
+          alwaysOnTop: wantOnTop(),
           resizable: true,
           minimizable: true,
           maximizable: false,
@@ -692,7 +693,7 @@ function createMainWindow() {
     panelWin = child;
     child.setMenuBarVisibility(false);
     child.removeMenu();
-    if (desktopPrefs.alwaysOnTop) {
+    if (wantOnTop()) {
       child.setAlwaysOnTop(true, "screen-saver");
     }
     child.show();
@@ -719,6 +720,7 @@ function createMainWindow() {
   }
   win.loadURL(startUrl);
   mainWin = win;
+  return win;
 }
 
 // ---- 噜噜客厅窗口 ----
@@ -754,7 +756,7 @@ function loungeWindowOptions(wa, saved) {
     fullscreenable: false,
     skipTaskbar: false,
     show: false,
-    alwaysOnTop: !!desktopPrefs.alwaysOnTop,
+    alwaysOnTop: wantOnTop(),
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     webPreferences: {
       sandbox: true,
@@ -776,7 +778,7 @@ function createLoungeWindow({ focus = true } = {}) {
   }
   const win = new BrowserWindow(loungeWindowOptions(screen.getPrimaryDisplay().workArea, desktopPrefs.loungeBounds));
   win.removeMenu();
-  if (desktopPrefs.alwaysOnTop) win.setAlwaysOnTop(true, "floating");
+  if (wantOnTop()) win.setAlwaysOnTop(true, "floating");
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isWebURL(url) && !isAppURL(url)) shell.openExternal(url);
     return { action: "deny" };
@@ -1318,6 +1320,18 @@ const notifier = createNotifier({
     mainWin.webContents.send("desktop:notification", { action, route });
   },
 });
+// Linux：GNOME 没有托盘时说一次（linux.js watchForMissingTray）。先记下再弹：宁可漏掉，也不重复。
+function showTrayHint() {
+  if (desktopPrefs.trayHintShown || !Notification.isSupported()) return;
+  desktopPrefs.trayHintShown = true;
+  saveDesktopPrefs(desktopPrefs);
+  notifier.show({
+    title: i18n.t("顶栏里没有 🍊？右键桌宠就行"),
+    body: i18n.t("右键桌宠能打开完整菜单。想让 🍊 回到顶栏，请安装 GNOME 扩展 AppIndicator and KStatusNotifierItem Support，再重新登录。"),
+    silent: true,
+  });
+}
+
 ipcMain.on("desktop:notify", (event, note) => {
   if (fromApp(event)) notifier.show(note);
 });
@@ -1465,7 +1479,7 @@ app.whenReady().then(async () => {
     await startStaticServer();
   } catch (err) {
     const busy = err && err.code === "EADDRINUSE";
-    dialog.showErrorBox(
+    dialogs.showErrorBox(
       i18n.t("噜噜桌宠启动失败"),
       busy
         ? i18n.t("本机端口 {port} 被别的程序占用了。噜噜桌宠必须用这个固定端口（配对信息按它保存），请关掉占用它的程序后再打开。", { port: serverPort })
@@ -1476,17 +1490,23 @@ app.whenReady().then(async () => {
   }
   if (demo.problems.length) {
     console.error("[demo] 启动参数有误，忽略演示配对：\n" + demo.problems.join("\n"));
-    dialog.showErrorBox("噜噜桌宠：演示配对参数有误", demo.problems.join("\n") + "\n\n这次不使用这些参数，请在「连接」页自己填写。");   // i18n-ignore: developer demo flags
+    dialogs.showErrorBox("噜噜桌宠：演示配对参数有误", demo.problems.join("\n") + "\n\n这次不使用这些参数，请在「连接」页自己填写。");   // i18n-ignore: developer demo flags
   }
   // Linux：自启文件里写的是程序的路径（AppImage 挪了位置、deb 升级都可能变），每次启动按现在的重写一遍
   if (IS_LINUX && desktopPrefs.autoLaunch) applyAutoLaunch(true);
   createMainWindow();
   createTray();
   setTimeout(fixOldAutostart, 5000);   // 不挡启动
+  if (IS_LINUX && !desktopPrefs.trayHintShown) {
+    linux.watchForMissingTray({
+      execFile, env: process.env, show: showTrayHint, log: (m) => { if (cli.debug) console.log(m); },
+      ready: () => currentMode === "pet" && !!mainWin && !mainWin.isDestroyed() && mainWin.isVisible(),
+    });
+  }
   registerShortcuts();
   startCursorHitPoller();
   updater = updateCheck.createUpdater({
-    net, dialog, Notification, fs, execFile, spawn: require("child_process").spawn, tmpdir: () => app.getPath("temp"),
+    net, dialog: dialogs, Notification, fs, execFile, spawn: require("child_process").spawn, tmpdir: () => app.getPath("temp"),
     platform: process.platform, processArch: process.arch, execPath: process.execPath, env: process.env, pid: process.pid,
     argv: process.argv.slice(app.isPackaged ? 1 : 2), isPackaged: app.isPackaged, currentVersion: appVersion(),
     feedOverride: cli.updateFeed, testKey: cli.updateTestKey,
@@ -1517,5 +1537,5 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
-// 测试用（web/tests/windows-solo.test.mjs、linux-desktop.test.mjs）：托盘菜单的内容、开机自启
-module.exports = { trayTemplate, cleanTrayPairs, applyAutoLaunch, feedbackMenuItem, wardrobeMenuItem };
+// 测试用（web/tests/windows-solo.test.mjs、linux-desktop.test.mjs、windows-dialogs.test.mjs）：托盘菜单的内容、开机自启、对话框和置顶
+module.exports = { trayTemplate, cleanTrayPairs, applyAutoLaunch, feedbackMenuItem, wardrobeMenuItem, showTrayHint, dialogs, createMainWindow, createLoungeWindow };

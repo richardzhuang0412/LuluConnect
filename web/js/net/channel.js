@@ -108,6 +108,7 @@ export class Channel extends EventTarget {
     this.lastSeatReadAt = 0;
     this.beaten = false;
     this.beatInFlight = false;   // v0.27.1: a heartbeat PUT is on its way
+    this.beatPut = null;         // … and that PUT, settled either way (whileSilent waits for it)
     this.lastBeatOkAt = -Infinity;   // … when the last one that went through was started
     this.reconnectBeats = 0;     // heartbeats written because the room's socket came back (tests, diagnostics)
     // A failed keep-alive is retried after beatRetryMs, doubling (jittered) up to a keep-alive (= the Mac's beatBackoff).
@@ -621,8 +622,10 @@ export class Channel extends EventTarget {
     }, this.t.heartbeatMs);
     this.beatInFlight = true;
     try {
-      await this.fb.put(`presence/${this.seat}`, heartbeatBody(this.myIdentity(), now, this.extras(now)),
+      const put = this.fb.put(`presence/${this.seat}`, heartbeatBody(this.myIdentity(), now, this.extras(now)),
         { timeoutMs: this.t.presenceTimeoutMs });
+      this.beatPut = put.catch(() => {});
+      await put;
       this.beatInFlight = false;
       this.lastBeatOkAt = now;
       this.beatBackoff.reset();
@@ -738,6 +741,22 @@ export class Channel extends EventTarget {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Runs `del` (the delete of this pair's relay data) with no heartbeat going out: one written behind the delete would
+   * put my presence back into the emptied room. The one on its way lands first. Deleted → silent until start(); failed
+   * → heartbeats go on at the next seat tick. Not stop(): that hands the pair to another waiting tab.
+   */
+  async whileSilent(del) {
+    this.signedOff = true;
+    try {
+      await this.beatPut;
+      return await del();
+    } catch (e) {
+      this.signedOff = false;
+      throw e;
     }
   }
 

@@ -47,7 +47,7 @@ done
 REPO="richardzhuang0412/LuluConnect"
 AUTHOR_NAME="Richard Zhuang"
 AUTHOR_EMAIL="richardzhuang0412@berkeley.edu"
-TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+TRAILER="Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 APP_ID="com.lulupet.app"
 INSTALLED="/Applications/LuluPet.app"
 HISTORY="$HOME/Library/Application Support/LuluPet/default/history.jsonl"
@@ -411,7 +411,17 @@ publish_github() {
   local f; for f in ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}; do cp "$f" "$TMP/asset/"; done   # the APK is not signed with the update key (Android has its own signature)
   # Versioned copies for humans (LuluPet-vX.Y.Z-Mac.zip, -Windows-Setup-*.exe, -Android.apk; no .sig) — the fixed names above stay.
   make_versioned_copies "$VER" "$TMP/asset" "$TMP/asset/LuluPet.zip" "$TMP/asset/"LuluPet-Windows-Setup-*.exe ${LIN_ASSETS[@]+"${LIN_ASSETS[@]}"} ${AND_ASSETS[@]+"${AND_ASSETS[@]}"}
-  gh release create "v$VER" --repo "$REPO" --target main --title "v$VER" --notes "$notes" "$TMP/asset/"*
+  printf '%s\n' "$notes" > "$TMP/notes.md"
+  if ! scripts/release_upload.sh --notes "$TMP/notes.md" --commit "$C" "$TMP/asset" "$VER"; then
+    # main is already pushed, so this script must not run again: keep the staged files and say how to continue.
+    local keep="dist/release-v$VER"
+    rm -rf "$keep"; mkdir -p "$keep"
+    mv "$TMP/asset" "$TMP/notes.md" "$keep/"
+    die "GitHub 发布没完成（用户还看不到 v$VER）。别重跑 release.sh，接着传 / not published; do not rerun release.sh, continue with:
+    scripts/release_upload.sh --notes $keep/notes.md --commit $C $keep/asset $VER
+    scripts/release_mirror.sh --from-dir $keep/asset $VER
+  都成功后可以删掉 / then delete: $keep"
+  fi
   ok "GitHub release v$VER（附件 $(cd "$TMP/asset" && ls | tr '\n' ' ')）"
   mirror_downloads
 }

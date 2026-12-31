@@ -34,7 +34,7 @@ const handlerBody = (type) => {
 
 test("app.js: mySeat handler acts only on the primary", () => {
   const body = handlerBody("mySeat");
-  const guard = body.search(/if \(!pair\.primary\) return;/);
+  const guard = body.search(/if \(!pair\.primary\) \{[^{}]*return; \}/);
   assert.ok(guard > 0, "returns early for any pair but the primary");
   for (const write of [/state\.mine = /, /state\.yielding = /, /state\.identity = /, /outfits\.setSeat\(/, /applyLook\(\)/, /setProfileCharacter\(/]) {
     const at = body.search(write);
@@ -42,6 +42,15 @@ test("app.js: mySeat handler acts only on the primary", () => {
   }
   assert.match(body, /blindSeatOf\(pair\)\.mySeat\(presence\);/, "the blind-seat check still hears every pair");
   assert.match(body, /!isWebDevice\(presence\.device\)/, "the profile character follows a seat a Mac wrote");
+});
+
+test("switching the current pair (🍊, the tray, a notification) re-draws 设置, whose 配对 rows mark it 「当前」", () => {
+  for (const [name, src, call] of [["app.js", app, /\bsettings\.render\(\);/], ["minimal/run.js", minimal, /\brefresh\(\);/]]) {
+    const at = src.indexOf("rt.onCurrentChange(");
+    assert.ok(at > 0, name);
+    assert.match(blockAt(src, src.indexOf("=>", at)).text, call, name);
+  }
+  assert.match(blockAt(minimal, minimal.indexOf("function refresh()")).text, /settings\.render\(\);/, "the 极简 page's refresh() includes 设置");
 });
 
 test("app.js: tools sync uses rt.primary()", () => {

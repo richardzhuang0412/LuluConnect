@@ -1,4 +1,4 @@
-// v0.30 👗 造型衣橱: the model (js/core/wardrobe.js — sections, badges, seasonal availability, pin / auto-rotation,
+// v0.30 👗 造型衣橱: the model (js/core/wardrobe.js — sections, badges, seasons, pin / auto-rotation,
 // 新 = newest `since` and 「不想自动换到它」, both the Mac's rules), the controller's rotation pool, the thumbnail sheets in web/assets (manifest `outfitThumbs`, one per character, every outfit a cell, budget),
 // that the pictures stay off the first screen (requested only when a wardrobe / 「看看样子」 grid is shown), and the
 // wiring: 🍊 menu, 设置 →「我」, 群资料 / 一个人用 pickers, the Windows / Linux tray.
@@ -33,26 +33,26 @@ const FIX = [
 const model = (o = {}) => W.wardrobeModel({ outfits: FIX, current: 'classic', now: JULY, tz: 'UTC', ...o });
 const card = (m, id) => m.sections.flatMap((s) => s.cards).find((c) => c.id === id);
 
-test('model: sections 日常 / 节日限定 / 试玩, in manifest order; empty ones left out', () => {
+test('model: sections 日常 / 节日造型 / 试玩, in manifest order; empty ones left out', () => {
   const m = model();
   assert.deepEqual(m.sections.map((s) => [s.title, s.cards.map((c) => c.id)]),
-    [['日常', ['classic', 'bear']], ['节日限定', ['xmastree', 'xingshi']], ['试玩', ['frog']]]);
+    [['日常', ['classic', 'bear']], ['节日造型', ['xmastree', 'xingshi']], ['试玩', ['frog']]]);
   const plain = W.wardrobeModel({ outfits: FIX.slice(0, 2), current: 'bear', now: JULY, tz: 'UTC' });
   assert.deepEqual(plain.sections.map((s) => s.id), ['daily']);
 });
 
-test('model: badges 当前 / 已固定 / 节日限定 / 新 and the accessible name', () => {
+test('model: badges 当前 / 已固定 / 节日造型 / 新 and the accessible name', () => {
   let m = model({ current: 'bear', pinned: 'bear' });
   assert.deepEqual(W.badges(card(m, 'bear')).map((b) => b.text), ['当前', '已固定']);
   assert.deepEqual(W.badges(card(m, 'classic')), []);
   assert.deepEqual(W.badges(card(m, 'xmastree')).map((b) => b.kind), ['seasonal', 'new']);
   assert.deepEqual(W.badges(card(m, 'frog')).map((b) => b.kind), ['trial']);
   assert.equal(W.cardName(card(m, 'bear')), '小熊，当前，已固定');
-  assert.equal(W.cardName(card(m, 'xmastree')), '圣诞树，节日限定，新，12 月可以穿，现在不能换');
+  assert.equal(W.cardName(card(m, 'xmastree')), '圣诞树，节日造型，新，12 月会默认穿');
   // 新 (Mac Wardrobe.newestSince): the newest `since` batch, by version — 0.28 = 0.28.0 > 0.10 > 0.9 (not as strings)
   assert.deepEqual(m.sections.flatMap((s) => s.cards).filter((c) => c.isNew).map((c) => c.id), ['xmastree', 'xingshi']);
   assert.equal(m.newCount, 2);
-  assert.deepEqual(W.badges(card(m, 'xingshi')).map((b) => b.text), ['节日限定', '新']);
+  assert.deepEqual(W.badges(card(m, 'xingshi')).map((b) => b.text), ['节日造型', '新']);
   assert.equal(model({ outfits: FIX.map(({ since, ...o }) => o) }).newCount, 0, 'no `since` anywhere → no 新');
   assert.deepEqual(model({ outfits: [FIX[0], { ...FIX[1], since: '0.10' }, { ...FIX[4], since: '0.9.5' }] })
     .sections.flatMap((s) => s.cards).filter((c) => c.isNew).map((c) => c.id), ['bear']);
@@ -92,23 +92,17 @@ test('rotation pool and the stored exclusions (Mac OutfitRules.rotationPool / Co
   assert.deepEqual(W.setExcluded(all, 'lulu', 'panda', false, opts), { lumei: ['lace'] }, 'empty → the character entry goes');
 });
 
-test('model: seasonal availability — in season wearable, out of season not (unless pinned); 试玩 always', () => {
-  let m = model();
-  assert.equal(card(m, 'xmastree').enabled, false);
-  assert.equal(card(m, 'xmastree').availability, '12 月可以穿');
-  assert.equal(card(m, 'xingshi').availability, '春节前后半个月可以穿');
-  assert.equal(card(m, 'frog').enabled, true);
-  m = model({ now: DEC });
-  assert.equal(card(m, 'xmastree').enabled, true);
-  assert.equal(card(m, 'xmastree').inSeason, true);
-  assert.equal(card(m, 'xmastree').availability, '圣诞期间 · 现在可以穿');
-  assert.equal(card(m, 'xingshi').enabled, false);
-  m = model({ now: NEW_YEAR });
-  assert.equal(card(m, 'xingshi').enabled, true);
-  assert.equal(card(m, 'xmastree').enabled, false);
-  m = model({ current: 'xmastree', pinned: 'xmastree' });   // pinned in July: still worn and choosable
-  assert.equal(card(m, 'xmastree').enabled, true);
-  assert.equal(card(m, 'xmastree').current, true);
+test('model: every outfit can be put on any day; inSeason and the words follow the season', () => {
+  for (const now of [JULY, DEC, NEW_YEAR]) {
+    const m = model({ now });
+    assert.ok(m.sections.flatMap((s) => s.cards).every((c) => c.enabled), new Date(now).toISOString());
+    assert.equal(card(m, 'xmastree').inSeason, now === DEC);
+    assert.equal(card(m, 'xingshi').inSeason, now === NEW_YEAR);
+    assert.equal(card(m, 'xmastree').seasonText, '12 月会默认穿');
+    assert.equal(card(m, 'xingshi').seasonText, '春节前后会默认穿');
+    assert.equal(card(m, 'bear').seasonText, null);
+  }
+  assert.ok(model({ now: DEC, yielding: true }).sections.flatMap((s) => s.cards).every((c) => !c.enabled), 'my Mac holds the seat: read-only');
 });
 
 test('model: pin / auto-rotation state; my Mac holding the seat makes it read-only', () => {
@@ -155,7 +149,7 @@ test('assets: one thumbnail sheet per character, every outfit a distinct cell, c
     }
   }
   assert.equal(manifest.characters.lulu.order.length, 29);
-  assert.equal(manifest.characters.lumei.order.length, 26);
+  assert.equal(manifest.characters.lumei.order.length, 30);
   // no stray files; totalBytes counts them (like every referenced asset)
   const names = new Set(Object.values(manifest.outfitThumbs).map((t) => t.file));
   for (const f of readdirSync(join(ASSETS, 'outfits'))) assert.ok(names.has(`outfits/${f}`), `stray outfits/${f}`);
@@ -185,10 +179,10 @@ test('English: section titles, badges, seasons and the accessible name', () => {
   setLang('en');
   try {
     const m = model({ now: JULY });
-    const words = JSON.stringify([m.sections.map((s) => s.title), m.sections.flatMap((s) => s.cards.map((c) => [W.badges(c), c.availability]))]);
+    const words = JSON.stringify([m.sections.map((s) => s.title), m.sections.flatMap((s) => s.cards.map((c) => [W.badges(c), c.seasonText]))]);
     assert.doesNotMatch(words, /\p{Script=Han}/u, words);
     assert.equal(m.sections[0].title, 'Everyday');
-    assert.match(W.cardName(card(m, 'xmastree')), /, Seasonal, New, Only in December, Can't change now$/);
+    assert.match(W.cardName(card(m, 'xmastree')), /, Seasonal, New, Default in December$/);
   } finally { setLang('zh'); setDictionary({}); }
 });
 

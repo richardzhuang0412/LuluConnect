@@ -32,3 +32,20 @@ extension NSWindow {
         }
     }
 }
+
+extension NSAlert {
+    /// `runModal()`, but never under the pet. `runModal` puts the alert at `.modalPanel` (8) whatever level it had: above
+    /// `.floating` (3), below `.statusBar` (25), where the pet is with `alwaysOnTopFullscreen`. So it is raised once the
+    /// modal loop runs. Every alert of the app is shown with this.
+    @MainActor
+    @discardableResult
+    func runLuluModal() -> NSApplication.ModalResponse {
+        let overlay = LuluWindowLevel.overlay
+        if !Offscreen.enabled, overlay > .modalPanel {
+            RunLoop.main.perform(inModes: [.modalPanel]) {
+                MainActor.assumeIsolated { self.window.level = NSWindow.Level(rawValue: overlay.rawValue + 1) }
+            }
+        }
+        return runModal()
+    }
+}

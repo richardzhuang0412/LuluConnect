@@ -83,7 +83,7 @@ function fakeRt(n, { removeFails = false, reload = false } = {}) {
   const mk = (i) => {
     const config = i % 2 ? { databaseURL: "https://demo-" + i + ".firebaseio.com", pairCode: "ABCDEFGHJKLMNPQRSTUVWXYZ", seat: "lulu" }
       : { server: "hosted", pairCode: code(i), seat: "lulu", databaseURL: "http://127.0.0.1:9" };
-    const pair = { id: "id" + i, primary: i === 0, config, item: { id: "id" + i, config, mode: i === 2 ? "friend" : undefined },
+    const pair = { id: "id" + i, primary: i === 0, channel: "ch" + i, config, item: { id: "id" + i, config, mode: i === 2 ? "friend" : undefined },
       st: { partner: null }, name: () => pair.item.alias || "噜妹" };
     return pair;
   };
@@ -267,7 +267,7 @@ function relayCase(n, { removeFails = false, ok = true, confirmed = true } = {})
   const rt = fakeRt(n, { removeFails, reload: true });
   const ev = [];
   const run = () => deleteOurRelayData({ rt, config: rt.list()[0].config,
-    deleteRelayData: async () => { ev.push("deleteRelayData"); return ok; },
+    deleteRelayData: async (_, channel) => { assert.equal(channel, "ch0"); ev.push("deleteRelayData"); return ok; },
     leaveRelay: () => ev.push("leaveRelay"),
     confirm: (text) => { ev.push(["confirm", text]); return confirmed; },
     reload: () => ev.push("reload"), say: (text) => ev.push(["say", text]),

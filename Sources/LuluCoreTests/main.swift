@@ -1275,8 +1275,8 @@ do {
     check(trialOutfits(.lulu).isEmpty && trialOutfits(.lumei).isEmpty && cat.trials(for: .lulu).isEmpty && cat.trials(for: .lumei).isEmpty,
           "no trial outfits left (\(trialOutfits(.lulu).sorted()) \(trialOutfits(.lumei).sorted()))")
     check(lumei.first == "lace" && lulu.first == "classic", "shipped preferred outfits: lace / classic")
-    check(lumei.count == 26 && lulu.count == 29 && lumei.count + lulu.count == 55 && !lumei.contains("bow"),
-          "shipped outfits: 26 噜妹 (no bow) + 29 噜噜 (\(lumei.count) + \(lulu.count))")
+    check(lumei.count == 30 && lulu.count == 29 && lumei.count + lulu.count == 59 && !lumei.contains("bow"),
+          "shipped outfits: 30 噜妹 (no bow) + 29 噜噜 (\(lumei.count) + \(lulu.count))")
     check(Array(lulu.prefix(11)) == ["classic", "bear", "panda", "bee", "cherry", "xingshi", "pajama", "caishen", "xmastree", "dog", "yellowhat"]
           && Array(lumei.prefix(11)) == ["lace", "xiaoxiang", "maid", "bluedress", "lion", "bonnet", "angel", "pinkbow", "pinkhood", "strawberry", "lilac"],
           "the new outfits come after the existing ones (\(lulu) \(lumei))")
@@ -1286,7 +1286,7 @@ do {
           && !fmDropped.fileExists(atPath: res.appendingPathComponent("lulu/stitch").path)
           && !fmDropped.fileExists(atPath: res.appendingPathComponent("lulu/cowboy").path), "stitch / cowboy are not shipped")
     check(cat.seasons(for: .lulu) == ["xingshi": "springFestival", "xmastree": "christmas", "santa": "christmas"]
-          && cat.seasons(for: .lumei).isEmpty, "shipped seasons")
+          && cat.seasons(for: .lumei) == ["newyear": "springFestival", "xmas": "christmas"], "shipped seasons")
     // New outfits batch A (were trial A): every role of each new outfit resolves inside that outfit (missing ones → its own idle), and every
     // clip it can play is drawn in that look — its own costume_<character>_<outfit>_* sources or the listed source GIFs.
     // The one accepted exception, like in every 噜噜 outfit, is the 放个屁 prank clip.
@@ -1297,7 +1297,9 @@ do {
         (.lumei, "whitesweater", []), (.lumei, "bunnyhood", []), (.lumei, "furcoat", []), (.lumei, "dino", []), (.lumei, "queen", []),
         (.lumei, "wedding", []),
         // v0.38: four more
-        (.lumei, "caveman", []), (.lumei, "ghost", []), (.lumei, "penguin", []), (.lumei, "tiger", [])]
+        (.lumei, "caveman", []), (.lumei, "ghost", []), (.lumei, "penguin", []), (.lumei, "tiger", []),
+        // v0.39: four more
+        (.lumei, "newyear", []), (.lumei, "sheep", []), (.lumei, "xmas", []), (.lumei, "sailor", [])]
     for (ch, o, sources) in trialA {
         let tag = "\(ch.rawValue)/\(o)"
         check((ch == .lumei ? lumei : lulu).contains(o), "batch A: \(tag) is shipped")
@@ -1339,8 +1341,8 @@ do {
     check(cat.regularOutfits(for: .lulu) == lulu && cat.regularOutfits(for: .lumei) == lumei,
           "SpriteCatalog.regularOutfits (the app's rotation pool) = every outfit")
     let newOutfits = Set(lumei.dropFirst(9).map { "lumei/\($0)" } + lulu.dropFirst(11).map { "lulu/\($0)" })
-    check(newOutfits == checkedNew && newOutfits.count == 7 + 6 + 4 + 18,
-          "outfits since v0.28: 17 噜妹 + 18 噜噜, each role-checked (unchecked: \(newOutfits.subtracting(checkedNew).sorted()), missing: \(checkedNew.subtracting(newOutfits).sorted()))")
+    check(newOutfits == checkedNew && newOutfits.count == 7 + 6 + 4 + 4 + 18,
+          "outfits since v0.28: 21 噜妹 + 18 噜噜, each role-checked (unchecked: \(newOutfits.subtracting(checkedNew).sorted()), missing: \(checkedNew.subtracting(newOutfits).sorted()))")
     check(Set(cat.seasons(for: .lulu).values).allSatisfy { OutfitSeason(rawValue: $0) != nil }, "shipped seasons are known")
     let fm = FileManager.default
     var missing: [String] = []
@@ -1867,9 +1869,9 @@ do {
         }
     }
     // The menu (选择造型) lists both, enabled all year.
-    let choices = OutfitChoice.list(outfits: lumei, labels: labels, seasons: cat.seasons(for: .lumei), current: "strawberry", pinned: nil, on: Date())
-    check(choices.contains { $0.name == "strawberry" && $0.title == "草莓蛋糕裙" && $0.enabled && $0.current }
-          && choices.contains { $0.name == "lilac" && $0.title == "香芋紫背带裙" && $0.enabled && !$0.current }, "选择造型 lists the new outfits")
+    let choices = OutfitChoice.list(outfits: lumei, labels: labels, seasons: cat.seasons(for: .lumei), current: "strawberry")
+    check(choices.contains { $0.name == "strawberry" && $0.title == "草莓蛋糕裙" && $0.current }
+          && choices.contains { $0.name == "lilac" && $0.title == "香芋紫背带裙" && !$0.current }, "选择造型 lists the new outfits")
     // A partner on an old version names an outfit we don't have: the visitor wears the preferred outfit (and so do we
     // when an old partner gets ours) — docs/upgrade-compat.md §31.
     check(OutfitRules.visitorOutfit(requested: "strawberry", available: lumei, fallback: "lace") == "strawberry", "visitor in 草莓蛋糕裙")
@@ -1946,16 +1948,11 @@ do {
     let labels = ["classic": "经典", "bear": "小熊", "xingshi": "醒狮新年"]
     var ocal = Calendar(identifier: .gregorian)
     ocal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
-    let sept = ocal.date(from: DateComponents(year: 2026, month: 9, day: 28, hour: 12))!
-    let rows = OutfitChoice.list(outfits: ["classic", "bear", "xingshi", "nolabel"], labels: labels, seasons: seasons, current: "bear", pinned: nil, on: sept, calendar: ocal)
-    check(rows.map(\.title) == ["经典", "小熊", "醒狮新年（节日限定）", "nolabel"], "choice titles: \(rows.map(\.title))")
+    let rows = OutfitChoice.list(outfits: ["classic", "bear", "xingshi", "nolabel"], labels: labels, seasons: seasons, current: "bear")
+    check(rows.map(\.title) == ["经典", "小熊", "醒狮新年（节日造型）", "nolabel"], "choice titles: \(rows.map(\.title))")
     check(rows.map(\.current) == [false, true, false, false], "current outfit checked")
-    check(rows.map(\.enabled) == [true, true, false, true], "out-of-season outfit disabled")
-    let pinnedRows = OutfitChoice.list(outfits: ["xingshi"], labels: labels, seasons: seasons, current: "xingshi", pinned: "xingshi", on: sept, calendar: ocal)
-    check(pinnedRows.first?.enabled == true, "pinned seasonal outfit stays enabled")
 
-    // v0.28 trial outfits: listed after the regular ones (flagged → 「试玩造型」 submenu), always choosable (even a
-    // seasonal one out of season), and never in the launch choice / rotation pool.
+    // v0.28 trial outfits: listed after the regular ones (flagged → 「试玩造型」 submenu), and never in the launch choice / rotation pool.
     let trialIdx = Data(#"{"frog":{"label":"青蛙帽","trial":true},"santa":{"label":"圣诞老人","trial":true,"season":"christmas"},"bear":{"label":"小熊"},"odd":{"trial":"yes"}}"#.utf8)
     let trials = OutfitIndex.trials(trialIdx)
     check(trials == ["frog", "santa"] && OutfitIndex.trials(nil).isEmpty && OutfitIndex.trials(Data("x".utf8)).isEmpty, "outfits.json trial parse: \(trials)")
@@ -1964,11 +1961,11 @@ do {
     let regular = OutfitIndex.regular(tAll, trials: trials)
     check(regular == ["classic", "bear", "xingshi"] && OutfitIndex.regular(["frog"], trials: trials) == ["frog"], "regular outfits: \(regular)")
     let tRows = OutfitChoice.list(outfits: tAll, labels: ["classic": "经典", "frog": "青蛙帽", "bear": "小熊", "santa": "圣诞老人", "xingshi": "醒狮新年"],
-                                  seasons: tSeasons, current: "frog", pinned: nil, on: sept, calendar: ocal, trials: trials)
+                                  seasons: tSeasons, current: "frog", trials: trials)
     check(tRows.map(\.name) == ["classic", "bear", "xingshi", "frog", "santa"] && tRows.map(\.trial) == [false, false, false, true, true],
           "trial rows last: \(tRows.map(\.name))")
-    check(tRows.map(\.title) == ["经典", "小熊", "醒狮新年（节日限定）", "青蛙帽", "圣诞老人"] && tRows.map(\.enabled) == [true, true, false, true, true]
-          && tRows.first { $0.current }?.name == "frog", "trial rows: plain titles, always enabled, current checked")
+    check(tRows.map(\.title) == ["经典", "小熊", "醒狮新年（节日造型）", "青蛙帽", "圣诞老人"]
+          && tRows.first { $0.current }?.name == "frog", "trial rows: plain titles, current checked")
     let dec = ocal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
     var trng = SystemRandomNumberGenerator()
     var picked = Set<String>()

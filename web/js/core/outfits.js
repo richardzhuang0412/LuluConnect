@@ -16,7 +16,7 @@ export const CHINESE_NEW_YEAR = Object.freeze({
   2031: "01-23", 2032: "02-11", 2033: "01-31", 2034: "02-19", 2035: "02-08",
 });
 
-/** Whether local day of `ms` is in `season`. */
+/** Whether local day of `ms` is in `season`: the days the app picks its outfits by itself (by hand they can be worn any day). */
 export function inSeason(season, ms, tz) {
   const day = dayString(ms, tz);
   const year = +day.slice(0, 4), month = +day.slice(5, 7);
@@ -97,9 +97,9 @@ export function canGoBack(stack, valid, current) {
   return stack.some((o) => o !== current && valid.includes(o));
 }
 
-/** 选择造型 rows: [{name, title, current, enabled, trial?}] — seasonal ones say 节日限定 and need their season (or the pin).
- *  v0.28: `trials` (Set or array of trial outfit ids) are flagged `trial`, always choosable, listed after the regular ones. */
-export function choices(outfits, labels, seasons, current, pinned, ms, tz, trials = []) {
+/** 选择造型 rows: [{name, title, current, trial?}] — seasonal ones say 节日造型; every one can be chosen any day.
+ *  v0.28: `trials` (Set or array of trial outfit ids) are flagged `trial`, listed after the regular ones. */
+export function choices(outfits, labels, seasons, current, trials = []) {
   const isTrial = (o) => (trials instanceof Set ? trials.has(o) : trials.includes(o));
   const rows = outfits.map((o) => {
     const trial = isTrial(o);
@@ -107,9 +107,8 @@ export function choices(outfits, labels, seasons, current, pinned, ms, tz, trial
     const label = labels?.[o] ?? o;
     return {
       name: o,
-      title: seasonal ? t("{label}（节日限定）", { label: t(label) }) : t(label),
+      title: seasonal ? t("{label}（节日造型）", { label: t(label) }) : t(label),
       current: o === current,
-      enabled: !seasonal || o === pinned || isInSeason(o, seasons, ms, tz),
       ...(trial ? { trial: true } : {}),
     };
   });
@@ -118,10 +117,10 @@ export function choices(outfits, labels, seasons, current, pinned, ms, tz, trial
 
 export const TRIAL_MENU_TITLE = tk("试玩造型");
 
-/** 选择造型 menu items (ui/menu.js shape) from rows [{id, label, enabled, trial}]: regular outfits, then (v0.28) the
+/** 选择造型 menu items (ui/menu.js shape) from rows [{id, label, trial}]: regular outfits, then (v0.28) the
  *  试玩 ones in a 「试玩造型」 submenu. */
 export function outfitMenu(rows, current, choose) {
-  const item = (o) => ({ label: o.label, checked: o.id === current, radio: true, disabled: !o.enabled, onClick: () => choose(o.id) });
+  const item = (o) => ({ label: o.label, checked: o.id === current, radio: true, onClick: () => choose(o.id) });
   const trial = rows.filter((o) => o.trial);
   return [
     ...rows.filter((o) => !o.trial).map(item),

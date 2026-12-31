@@ -8341,86 +8341,72 @@
   ],
   "choices": [
    {
-    "ms": 1782932400000,
     "labels": {
      "lion": "醒狮新年",
      "santa": "圣诞",
      "classic": "经典"
     },
     "current": "classic",
-    "pinned": "lion",
     "expect": [
      {
       "name": "classic",
       "title": "经典",
-      "current": true,
-      "enabled": true
+      "current": true
      },
      {
       "name": "lion",
-      "title": "醒狮新年（节日限定）",
-      "current": false,
-      "enabled": true
+      "title": "醒狮新年（节日造型）",
+      "current": false
      },
      {
       "name": "santa",
-      "title": "圣诞（节日限定）",
-      "current": false,
-      "enabled": false
+      "title": "圣诞（节日造型）",
+      "current": false
      },
      {
       "name": "maid",
       "title": "maid",
-      "current": false,
-      "enabled": true
+      "current": false
      },
      {
       "name": "odd",
-      "title": "odd（节日限定）",
-      "current": false,
-      "enabled": false
+      "title": "odd（节日造型）",
+      "current": false
      }
     ]
    },
    {
-    "ms": 1798142400000,
     "labels": {
      "lion": "醒狮新年",
      "santa": "圣诞",
      "classic": "经典"
     },
     "current": "classic",
-    "pinned": "lion",
     "expect": [
      {
       "name": "classic",
       "title": "经典",
-      "current": true,
-      "enabled": true
+      "current": true
      },
      {
       "name": "lion",
-      "title": "醒狮新年（节日限定）",
-      "current": false,
-      "enabled": true
+      "title": "醒狮新年（节日造型）",
+      "current": false
      },
      {
       "name": "santa",
-      "title": "圣诞（节日限定）",
-      "current": false,
-      "enabled": true
+      "title": "圣诞（节日造型）",
+      "current": false
      },
      {
       "name": "maid",
       "title": "maid",
-      "current": false,
-      "enabled": true
+      "current": false
      },
      {
       "name": "odd",
-      "title": "odd（节日限定）",
-      "current": false,
-      "enabled": false
+      "title": "odd（节日造型）",
+      "current": false
      }
     ]
    }

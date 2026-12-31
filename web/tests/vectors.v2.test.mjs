@@ -134,7 +134,7 @@ test("vectors v2: outfits", () => {
     assert.equal(outfit, step.outfit);
     assert.equal(O.canGoBack(stack, ["a", "b", "c", "x"], "a"), step.canGoBack);
   }
-  for (const c of o.choices) assert.deepEqual(O.choices(o.outfits, c.labels, o.seasons, c.current, c.pinned, c.ms, tz), c.expect);
+  for (const c of o.choices) assert.deepEqual(O.choices(o.outfits, c.labels, o.seasons, c.current), c.expect);
   for (const c of o.visitorOutfit) assert.equal(O.visitorOutfit(c.requested, c.available, c.fallback), c.expect);
 });
 

@@ -308,13 +308,15 @@ export function createSetup({ current, onSave, heading = null, seatsReader = rea
 }
 
 /**
- * 设置 → 连接, hosted pairs: 「删除我们在中转上的数据」 (DESIGN §6.3). Resolves true when deleted.
+ * 设置 → 连接, hosted pairs: 「删除我们在中转上的数据」 (DESIGN §6.3). Resolves true when deleted. `channel`: the pair's
+ * running one, silent meanwhile (net/channel.js whileSilent).
  */
-export async function deleteRelayData(config) {
+export async function deleteRelayData(config, channel) {
   if (config?.server !== "hosted") return false;
   if (!window.confirm(i18n.t("会删掉噜噜中转上你们这对的所有消息和状态，这台设备回到连接页面（要重新配对）；各自设备上的聊天记录不受影响。TA 那边如果还开着，会重新出现在线状态。\n\n确定删除？"))) return false;
   try {
-    await createPairDb(config).delPair({ timeoutMs: 15_000 });
+    const del = () => createPairDb(config).delPair({ timeoutMs: 15_000 });
+    await (channel ? channel.whileSilent(del) : del());
     toast(i18n.t("中转上的数据删掉了，这台设备要重新配对"));
     return true;
   } catch (e) {

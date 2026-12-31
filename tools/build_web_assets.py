@@ -489,7 +489,7 @@ def sticker_meta():
         fail('StickerPanel.swift: StickerGroup cases not found')
     groups = []
     for g in [s.strip() for s in cases.group(1).split(',')]:
-        t = re.search(r'case \.' + g + r': return "([^"]+)"', src)
+        t = re.search(r'case \.' + g + r': return (?:L\()?"([^"]+)"', src)
         if not t:
             fail(f'StickerPanel.swift: no title for group {g}')
         groups.append({'id': g, 'title': t.group(1)})

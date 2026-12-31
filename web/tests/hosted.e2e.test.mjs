@@ -166,7 +166,12 @@ test("history paging on sealed messages, tools sealed, relay restart, then 删�
 
   // 删除我们的数据: the whole pair goes; a still-running seat writes its presence again (as the dialog says).
   // The deleting tab leaves the pair right away (app.js leaveRelay: channel.stop(), config removed, reload).
-  await createPairDb(b.config).delPair();
+  // A slow delete (3+ heartbeats long): none of them may land behind it. A failed one lets the heartbeats go on.
+  const beatAt = async () => (await r.get("presence/lumei"))?.lastSeen ?? 0;
+  await assert.rejects(b.ch.whileSilent(async () => { throw new Error("offline"); }), /offline/);
+  const failedAt = await beatAt();
+  await waitFor(async () => (await beatAt()) > failedAt, { timeout: 5000, what: "heartbeats go on after a failed delete" });
+  await b.ch.whileSilent(async () => { await createPairDb(b.config).delPair(); await sleep(1000); });
   b.ch.stop();
   assert.equal(await r.get("messages"), null);
   assert.equal(await r.get("tools"), null);

@@ -195,7 +195,7 @@ final class GroupSettingsModel: ObservableObject {
         a.informativeText = text
         a.addButton(withTitle: ok)
         a.addButton(withTitle: L("取消"))
-        return a.runModal() == .alertFirstButtonReturn
+        return a.runLuluModal() == .alertFirstButtonReturn
     }
 
     func recode() {

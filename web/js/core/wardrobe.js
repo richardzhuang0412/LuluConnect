@@ -1,9 +1,9 @@
-// 造型衣橱 (v0.30): the model behind the outfit picker sheet (js/ui/wardrobe.js) — sections, badges, seasonal
-// availability, the pin / auto-rotation state — and the thumbnail geometry (manifest `outfitThumbs`, built by
+// 造型衣橱 (v0.30): the model behind the outfit picker sheet (js/ui/wardrobe.js) — sections, badges, seasons,
+// the pin / auto-rotation state — and the thumbnail geometry (manifest `outfitThumbs`, built by
 // tools/build_web_assets.py). Pure: no DOM, no store; the UI hands in what it read.
 //
-// Rules are the 选择造型 menu's (core/outfits.js choices()): a 节日限定 outfit can be worn in its season or while it is
-// the pinned one; 试玩 ones always. 「新」 = the Mac's rule (LuluCore Wardrobe.newestSince): the outfits whose `since`
+// Every outfit can be put on any day; a 节日造型 one is only picked by the app itself (launch, rotation) in its season.
+// 「新」 = the Mac's rule (LuluCore Wardrobe.newestSince): the outfits whose `since`
 // (manifest, copied from outfits.json) is the newest version among the character's outfits — compared as versions,
 // not strings. 「不想自动换到它」 = the Mac's `outfitRotationExclude` (badge 不自动换; never on 试玩 cards).
 
@@ -11,12 +11,10 @@ import { getLang, t, tk } from "./i18n.js";
 import { choices, inSeason, eligible, regularOutfits, rotationPool } from "./outfits.js";
 
 export const AUTO_MINUTES = 30;
-export const SECTION_TITLES = Object.freeze({ daily: tk("日常"), seasonal: tk("节日限定"), trial: tk("试玩") });
+export const SECTION_TITLES = Object.freeze({ daily: tk("日常"), seasonal: tk("节日造型"), trial: tk("试玩") });
 
-/** When a season's outfits can be worn, in words. */
-export const SEASON_WINDOWS = Object.freeze({ christmas: tk("12 月可以穿"), springFestival: tk("春节前后半个月可以穿") });
-/** …and while it is on. */
-export const SEASON_NOW = Object.freeze({ christmas: tk("圣诞期间 · 现在可以穿"), springFestival: tk("春节期间 · 现在可以穿") });
+/** When the app puts a season's outfits on by itself, in words. */
+export const SEASON_WINDOWS = Object.freeze({ christmas: tk("12 月会默认穿"), springFestival: tk("春节前后会默认穿") });
 
 /** "0.28" / "v0.28.1" → [0, 28, 0] / [0, 28, 1]; anything else → null (Mac AppVersion). */
 export function parseVersion(s) {
@@ -44,7 +42,7 @@ export function newestSince(outfits) {
  * outfits: [{id, label, season, trial, since}] in manifest order; current: id worn now; pinned: id or null; yielding:
  * my Mac holds the seat (the picker is read-only); excluded: [ids] marked 「不想自动换到它」; now (ms) + tz for the season.
  * → {sections: [{id, title, cards}], current, pinned, auto, canChoose, canRandomize, newCount}
- *   card: {id, label, current, pinned, seasonal, season, inSeason, availability, isNew, excluded, canExclude, trial, enabled}
+ *   card: {id, label, current, pinned, seasonal, season, inSeason, seasonText, isNew, excluded, canExclude, trial, enabled}
  */
 export function wardrobeModel({ outfits, current, pinned = null, yielding = false, excluded = [], now, tz }) {
   const ids = outfits.map((o) => o.id);
@@ -54,10 +52,9 @@ export function wardrobeModel({ outfits, current, pinned = null, yielding = fals
   const newest = newestSince(outfits);
   const sinceOf = Object.fromEntries(outfits.map((o) => [o.id, parseVersion(o.since)]));
   const ex = new Set(Array.isArray(excluded) ? excluded : []);
-  const rows = choices(ids, labels, seasons, current, pinned, now, tz, trials);
+  const rows = choices(ids, labels, seasons, current, trials);
   const cards = rows.map((r) => {
     const season = r.trial ? null : seasons[r.name] ?? null;
-    const now_ = season ? inSeason(season, now, tz) : true;
     return {
       id: r.name,
       label: labels[r.name],
@@ -65,13 +62,13 @@ export function wardrobeModel({ outfits, current, pinned = null, yielding = fals
       pinned: r.name === pinned,
       seasonal: !!season,
       season,
-      inSeason: !!season && now_,
-      availability: season ? t(now_ ? SEASON_NOW[season] ?? tk("节日期间 · 现在可以穿") : SEASON_WINDOWS[season] ?? tk("节日期间可以穿")) : null,
+      inSeason: !!season && inSeason(season, now, tz),
+      seasonText: season ? t(SEASON_WINDOWS[season] ?? tk("节日期间会默认穿")) : null,
       isNew: !!newest && !!sinceOf[r.name] && cmp(sinceOf[r.name], newest) === 0,
       excluded: !r.trial && ex.has(r.name),
       canExclude: !r.trial,
       trial: !!r.trial,
-      enabled: !yielding && r.enabled,
+      enabled: !yielding,
     };
   });
   const section = (id, pick) => ({ id, title: t(SECTION_TITLES[id]), cards: cards.filter(pick) });
@@ -92,21 +89,21 @@ export function wardrobeModel({ outfits, current, pinned = null, yielding = fals
   };
 }
 
-/** The badges of a card, in display order (Mac: 当前, 已固定, 节日限定, 新, 不自动换; 试玩 is the web's): [{kind, text}]. */
+/** The badges of a card, in display order (Mac: 当前, 已固定, 节日造型, 新, 不自动换; 试玩 is the web's): [{kind, text}]. */
 export function badges(card) {
   return [
     card.current ? { kind: "current", text: t("当前@@outfit") } : null,
     card.pinned ? { kind: "pinned", text: t("已固定") } : null,
-    card.seasonal ? { kind: "seasonal", text: t("节日限定") } : null,
+    card.seasonal ? { kind: "seasonal", text: t("节日造型") } : null,
     card.trial ? { kind: "trial", text: t("试玩") } : null,
     card.isNew ? { kind: "new", text: t("新@@outfit") } : null,
     card.excluded ? { kind: "excluded", text: t("不自动换") } : null,
   ].filter(Boolean);
 }
 
-/** A card's accessible name: 「小熊，当前，已固定」 / 「圣诞树，节日限定，12 月可以穿」. */
+/** A card's accessible name: 「小熊，当前，已固定」 / 「圣诞树，节日造型，12 月会默认穿」. */
 export function cardName(card) {
-  return [card.label, ...badges(card).map((b) => b.text), card.seasonal && !card.inSeason ? card.availability : null,
+  return [card.label, ...badges(card).map((b) => b.text), card.seasonText,
     !card.enabled && !card.current ? t("现在不能换") : null].filter(Boolean).join(getLang() === "en" ? ", " : "，");
 }
 

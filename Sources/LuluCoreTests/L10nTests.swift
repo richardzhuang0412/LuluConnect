@@ -111,7 +111,7 @@ private func checkEnglishDisplayOnly(resources: URL) {
     let away = AwaySummary.build([Message.sticker("hug", from: .lulu)], me: nil, stickerLabel: catalog.label(for:))
     check(away?.lines.first?.hasSuffix(" Hug") == true && away?.sincerityLines.first?.hasSuffix(" Hug ×1") == true, "i18n: away lines name the sticker in English")
     // outfit menu
-    let rows = OutfitChoice.list(outfits: ["a"], labels: ["a": "圣诞树"], seasons: ["a": "12-01..12-31"], current: nil, pinned: nil, on: Date())
+    let rows = OutfitChoice.list(outfits: ["a"], labels: ["a": "圣诞树"], seasons: ["a": "12-01..12-31"], current: nil)
     check(rows.first?.title == L("圣诞树") + " (seasonal)" && OutfitChoice.trialMenuTitle == "Trial outfits", "i18n: outfit menu in English")
     // reply quote and group nickname
     check(QuickReply.remindQuote(.water) == "💧 喝水提醒" && QuickReply.remindQuote(.stand) == "🧍 站立提醒", "i18n: a reminder's quote is sent in Chinese")

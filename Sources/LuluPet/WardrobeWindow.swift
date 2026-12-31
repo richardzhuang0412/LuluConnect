@@ -43,7 +43,7 @@ final class WardrobeModel: ObservableObject {
         character = s.character
         input = s.input
         today = s.today
-        sections = Wardrobe.sections(s.input, on: s.today)
+        sections = Wardrobe.sections(s.input)
     }
 
     var cards: [WardrobeCard] { sections.flatMap(\.1) }
@@ -53,7 +53,7 @@ final class WardrobeModel: ObservableObject {
     var canRandomize: Bool { input.map { Wardrobe.canRandomize($0, on: today) } ?? false }
     var petName: String { character?.displayName ?? "" }
 
-    /// For logs: "噜噜, 29 outfits (日常 27, 节日限定 2), current classic, pinned -, excluded -".
+    /// For logs: "噜噜, 29 outfits (日常 27, 节日造型 2), current classic, pinned -, excluded -".
     var logLine: String {
         guard let character, let input else { return "no pet" }
         return "\(character.displayName), \(input.outfits.count) outfits ("
@@ -67,11 +67,9 @@ final class WardrobeModel: ObservableObject {
     }
 
     func wear(_ card: WardrobeCard) {
-        guard card.wearable else { NSSound.beep(); return }
         perform(.wear(card.name))
     }
     func pin(_ card: WardrobeCard) {
-        guard card.wearable else { NSSound.beep(); return }
         perform(.pin(card.name))
     }
     func unpin() { perform(.unpin) }
@@ -371,7 +369,7 @@ private struct WardrobeView: View {
                 if let f { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(f) } }
             }
             .onAppear {
-                // Open on the outfit being worn (it may be down in 节日限定), or on a requested card.
+                // Open on the outfit being worn (it may be down in 节日造型), or on a requested card.
                 if let c = model.focusRequest ?? model.current?.name { DispatchQueue.main.async { proxy.scrollTo(c, anchor: .center) } }
             }
             .onChange(of: model.focusRequest) { _, f in
@@ -434,7 +432,7 @@ private struct CardView: View {
                 .font(.system(size: 12, weight: card.current ? .bold : .medium, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            badges
+            FlowBadges(card: card)
         }
         .padding(.horizontal, 6)
         .padding(.top, 8)
@@ -450,10 +448,10 @@ private struct CardView: View {
             model.hover(card.name, inside)
         }
         .contextMenu { actions }
-        .help(card.unavailableReason ?? (card.current ? L("正在穿") : L("点一下换上「{outfit}」", ["outfit": card.title])))
+        .help(card.current ? L("正在穿") : L("点一下换上「{outfit}」", ["outfit": card.title]))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.accessibilityLabel)
-        .accessibilityHint(card.wearable ? (card.current ? L("正在穿") : L("换上这套")) : "")
+        .accessibilityHint(card.current ? L("正在穿") : L("换上这套"))
         .accessibilityAddTraits(card.current ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.wear(card) }
         .accessibilityAction(named: card.pinned ? L("取消固定") : L("固定这套")) { card.pinned ? model.unpin() : model.pin(card) }
@@ -462,7 +460,7 @@ private struct CardView: View {
 
     private var background: Color {
         if card.current { return WardrobeStyle.accent.opacity(0.14) }
-        if hovering && card.wearable { return Color.primary.opacity(0.07) }
+        if hovering { return Color.primary.opacity(0.07) }
         return Color(nsColor: .controlBackgroundColor)
     }
 
@@ -481,21 +479,6 @@ private struct CardView: View {
             }
         }
         .frame(width: WardrobeStyle.cardWidth - 20, height: WardrobeStyle.imageHeight)
-        .saturation(card.wearable ? 1 : 0.15)
-        .opacity(card.wearable ? 1 : 0.55)
-    }
-
-    @ViewBuilder private var badges: some View {
-        if let reason = card.unavailableReason {
-            Text(reason)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(WardrobeStyle.festive)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            FlowBadges(card: card)
-        }
     }
 
     private var menu: some View {
@@ -511,11 +494,11 @@ private struct CardView: View {
 
     @ViewBuilder private var actions: some View {
         Button(card.current ? L("正在穿") : L("换上「{outfit}」", ["outfit": card.title])) { model.wear(card) }
-            .disabled(card.current || !card.wearable)
+            .disabled(card.current)
         if card.pinned {
             Button(L("取消固定")) { model.unpin() }
         } else {
-            Button(L("固定这套（不再自动换）")) { model.pin(card) }.disabled(!card.wearable)
+            Button(L("固定这套（不再自动换）")) { model.pin(card) }
         }
         if card.canExclude {
             Divider()
@@ -553,11 +536,11 @@ private struct FlowBadges: View {
         if card.current { b.append(Badge(text: L("当前@@outfit"), color: WardrobeStyle.accent, filled: true)) }
         if card.pinned { b.append(Badge(text: L("已固定"), color: WardrobeStyle.accent, filled: false)) }
         if card.section == .seasonal {
-            // A short season ("12 月") shares the 节日限定 badge; a long one (春节 dates) gets its own line.
+            // A short season ("12 月") shares the 节日造型 badge; a long one ("Lunar New Year") gets its own line.
             if let t = card.seasonText, t.count <= 5 {
-                b.append(Badge(text: L("节日限定 · {when}", ["when": t]), color: WardrobeStyle.festive, filled: false))
+                b.append(Badge(text: L("节日造型 · {when}", ["when": t]), color: WardrobeStyle.festive, filled: false))
             } else {
-                b.append(Badge(text: L("节日限定"), color: WardrobeStyle.festive, filled: false))
+                b.append(Badge(text: L("节日造型"), color: WardrobeStyle.festive, filled: false))
                 if let t = card.seasonText { b.append(Badge(text: t, color: WardrobeStyle.festive, filled: false)) }
             }
         }

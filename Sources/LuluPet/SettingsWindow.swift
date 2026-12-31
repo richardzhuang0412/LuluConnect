@@ -913,7 +913,7 @@ private struct LanguageRow: View {
         let canRestart = bundle.pathExtension == "app"
         if canRestart { alert.addButton(withTitle: L("现在重开")) }
         alert.addButton(withTitle: canRestart ? L("以后再说") : L("好"))
-        guard alert.runModal() == .alertFirstButtonReturn, canRestart else { return }
+        guard alert.runLuluModal() == .alertFirstButtonReturn, canRestart else { return }
         // Reopen once this instance has quit, with the same launch arguments (--profile …).
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -1076,7 +1076,7 @@ private struct StoragePage: View {
         alert.informativeText = body
         alert.addButton(withTitle: action)
         alert.addButton(withTitle: L("取消"))
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert.runLuluModal() == .alertFirstButtonReturn
     }
 
     private func clearLogs() {

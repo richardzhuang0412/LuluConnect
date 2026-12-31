@@ -23,6 +23,7 @@
 //    （keepOffTaskbar）。
 // 7. 重启自己（补 --ozone-platform、一键更新后）：先关掉继承来的文件描述符再启动（detachedCommand），不然旧 AppImage
 //    的挂载卸不掉。
+// 8. GNOME 没装 AppIndicator 扩展就没有托盘 🍊，菜单只能从右键桌宠进：说一次（watchForMissingTray）。
 "use strict";
 
 const path = require("path");
@@ -384,12 +385,58 @@ function createIdleProbe({ execFile, fallback, wayland = null, now = () => Date.
   };
 }
 
-/** gdbus 失败的原因是不是「Mutter 的 IdleMonitor 不存在」（找不到 gdbus、没有这个 D-Bus 服务 / 对象 / 方法）。超时、被杀、其他 → false。 */
+/** gdbus 失败的原因是不是「要问的东西不存在」（找不到 gdbus、没有这个 D-Bus 服务 / 对象 / 方法）。超时、被杀、其他 → false。 */
 function isMutterMissing(err, stderr) {
   if (!err) return false;
   if (err.killed || err.signal) return false;
   const text = `${err.code || ""} ${err.message || ""} ${stderr || ""}`;
   return /ENOENT|ServiceUnknown|NameHasNoOwner|UnknownMethod|UnknownObject|No such (?:file|interface|method)/i.test(text);
+}
+
+// ---- 没有托盘（GNOME 没装 AppIndicator 扩展）----
+
+const TRAY_ARGS = ["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+  "--method", "org.freedesktop.DBus.NameHasOwner", "org.kde.StatusNotifierWatcher"];
+const LOCKED_ARGS = ["call", "--session", "--dest", "org.gnome.ScreenSaver", "--object-path", "/org/gnome/ScreenSaver",
+  "--method", "org.gnome.ScreenSaver.GetActive"];
+const TRAY_CHECK = { everyMs: 60_000, misses: 3, maxQueries: 30 };
+
+/** 是不是 GNOME（XDG_CURRENT_DESKTOP 是冒号隔开的列表，Ubuntu 是 "ubuntu:GNOME"）。 */
+const isGnome = (env = {}) => String(env.XDG_CURRENT_DESKTOP || "").split(":").includes("GNOME");
+
+/**
+ * GNOME 上一直没有托盘就叫一次 show()。只有「确定没有」才算：每分钟问一次，连着 3 次都没有（启动后 3 分钟）。
+ * 登录时扩展可能比自启的桌宠晚加载；问失败 / 超时 = 不知道，重新数；锁屏时 GNOME 会关掉扩展，也不算。有托盘、说过了、
+ * 问了 30 次还说不准：这次运行不再问。ready()：现在有没有桌宠可以右键（设置卡片开着时先等着，不问）。
+ * 别的桌面自带托盘，或者没有这个扩展，不管。返回有没有开始看。记「说过了」是调用的人的事。
+ */
+function watchForMissingTray({ execFile, env = {}, ready = () => true, show, setTimer = setTimeout, log = () => {} }) {
+  if (!isGnome(env) || typeof execFile !== "function") return false;
+  // → true / false / null（不知道）；whenMissing：D-Bus 上没有这个服务时算什么
+  const ask = (args, whenMissing = null) => new Promise((resolve) => {
+    try {
+      execFile("gdbus", args, { timeout: 5000 }, (err, stdout, stderr) => {
+        if (err) { resolve(isMutterMissing(err, stderr) ? whenMissing : null); return; }
+        const m = /^\s*\((true|false),\)\s*$/.exec(String(stdout || ""));
+        resolve(m ? m[1] === "true" : null);
+      });
+    } catch { resolve(null); }
+  });
+  let misses = 0, queries = 0;
+  const later = () => { setTimer(check, TRAY_CHECK.everyMs); };
+  async function check() {
+    if (!ready()) { misses = 0; later(); return; }
+    const tray = await ask(TRAY_ARGS);
+    if (tray === true) return;
+    // 先问托盘再问锁屏：托盘要是因为锁屏没了，这时一定已经锁上
+    const missing = tray === false && (await ask(LOCKED_ARGS, false)) === false;
+    misses = missing ? misses + 1 : 0;
+    log(`[tray] missing=${missing} (${misses}/${TRAY_CHECK.misses})`);
+    if (misses >= TRAY_CHECK.misses) { show(); return; }
+    if (++queries < TRAY_CHECK.maxQueries) later();
+  }
+  later();
+  return true;
 }
 
 // ---- 全屏（X11 / XWayland：xprop）----
@@ -423,5 +470,5 @@ module.exports = {
   DESKTOP_ID, ozonePlatform, isWaylandSession, shapeRects, keepOffTaskbar, x11WindowId, X11_SKIP_TASKBAR_PY,
   quoteExecArg, autostartPath, launchCommand, relaunchCommand, detachedCommand, CLOSE_FDS_SH, ozoneArg, autostartEntry, setAutostart,
   parseIdleMs, createIdleProbe, isMutterMissing, IDLE_ARGS, wlMessage, wlString, waylandSocketPath, createWaylandIdleMonitor,
-  parseActiveWindow, isFullscreenWmState, createX11FullscreenProbe,
+  parseActiveWindow, isFullscreenWmState, createX11FullscreenProbe, isGnome, watchForMissingTray,
 };

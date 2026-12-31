@@ -1,6 +1,6 @@
 import Foundation
 
-// v0.30 👗 造型衣橱: the rules behind the Mac wardrobe window (cards, sections, badges, seasonal availability, and
+// v0.30 👗 造型衣橱: the rules behind the Mac wardrobe window (cards, sections, badges, seasons, and
 // what a click / pin / 自动换装 / 「不想自动换到它」 does). The window (LuluPet WardrobeWindow) only draws them.
 
 /// A section of the wardrobe, in display order.
@@ -10,7 +10,7 @@ public enum WardrobeSection: String, Sendable, CaseIterable {
     public var title: String {
         switch self {
         case .daily: return L("日常")
-        case .seasonal: return L("节日限定")
+        case .seasonal: return L("节日造型")
         case .trial: return L("试玩造型")
         }
     }
@@ -19,7 +19,7 @@ public enum WardrobeSection: String, Sendable, CaseIterable {
     public var caption: String? {
         switch self {
         case .daily: return nil
-        case .seasonal: return L("只在节日期间穿，那几天会更常换到它")
+        case .seasonal: return L("随时都能穿，节日期间会默认穿上")
         case .trial: return L("还在试穿的造型：不会自动换到，想穿就点一下")
         }
     }
@@ -38,31 +38,25 @@ public struct WardrobeCard: Equatable, Sendable, Identifiable {
     public var pinned: Bool
     /// Seasonal outfit: its season (nil for an everyday or trial outfit, or a season this version doesn't know).
     public var season: OutfitSeason?
-    /// When a seasonal outfit can be worn: "12 月", "春节前后（1月22日–2月21日）".
+    /// When the app puts a seasonal outfit on by itself: "12 月", "春节".
     public var seasonText: String?
     /// 「新」: added in the newest version that added outfits (outfits.json `since`).
     public var isNew: Bool
     /// 「不想自动换到它」: the rotation / 随机换一套 / launch choice skip it (choosing it here still wears it).
     public var excluded: Bool
-    /// Whether a click wears it (a seasonal outfit out of season cannot be chosen, unless it is the pinned one).
-    public var wearable: Bool
-    /// Why it cannot be worn now ("12 月才能穿"); nil when `wearable`.
-    public var unavailableReason: String?
 
     public init(name: String, title: String, section: WardrobeSection, current: Bool = false, pinned: Bool = false,
-                season: OutfitSeason? = nil, seasonText: String? = nil, isNew: Bool = false, excluded: Bool = false,
-                wearable: Bool = true, unavailableReason: String? = nil) {
+                season: OutfitSeason? = nil, seasonText: String? = nil, isNew: Bool = false, excluded: Bool = false) {
         self.name = name; self.title = title; self.section = section; self.current = current; self.pinned = pinned
         self.season = season; self.seasonText = seasonText; self.isNew = isNew; self.excluded = excluded
-        self.wearable = wearable; self.unavailableReason = unavailableReason
     }
 
-    /// Badge texts, in display order: 当前, 已固定, 节日限定 · 12 月, 新, 不自动换.
+    /// Badge texts, in display order: 当前, 已固定, 节日造型 · 12 月, 新, 不自动换.
     public var badges: [String] {
         var b: [String] = []
         if current { b.append(L("当前@@outfit")) }
         if pinned { b.append(L("已固定")) }
-        if section == .seasonal { b.append(seasonText.map { L("节日限定 · {when}", ["when": $0]) } ?? L("节日限定")) }
+        if section == .seasonal { b.append(seasonText.map { L("节日造型 · {when}", ["when": $0]) } ?? L("节日造型")) }
         if isNew { b.append(L("新@@outfit")) }
         if excluded { b.append(L("不自动换")) }
         return b
@@ -71,9 +65,9 @@ public struct WardrobeCard: Equatable, Sendable, Identifiable {
     /// Whether 「不想自动换到它」 applies (trial outfits are never picked automatically anyway).
     public var canExclude: Bool { section != .trial }
 
-    /// VoiceOver: "圣诞树，节日限定 · 12 月，当前" / "圣诞老人，不能穿：12 月才能穿".
+    /// VoiceOver: "圣诞树，节日造型 · 12 月，当前".
     public var accessibilityLabel: String {
-        ([title] + badges + (unavailableReason.map { [L("不能穿：{reason}", ["reason": $0])] } ?? [])).joined(separator: L10n.language == "zh" ? "，" : ", ")
+        ([title] + badges).joined(separator: L10n.language == "zh" ? "，" : ", ")
     }
 }
 
@@ -133,23 +127,20 @@ public enum Wardrobe {
     public static var openMenuTitle: String { L("打开造型衣橱…") }
 
     /// The cards by section (empty sections left out), each section in preference order.
-    public static func sections(_ input: WardrobeInput, on date: Date, calendar: Calendar = OutfitSeason.calendar) -> [(WardrobeSection, [WardrobeCard])] {
+    public static func sections(_ input: WardrobeInput) -> [(WardrobeSection, [WardrobeCard])] {
         let newest = newestSince(input.since, among: input.outfits)
         let cards = input.outfits.map { o -> WardrobeCard in
             let trial = input.trials.contains(o)
             let season: OutfitSeason? = trial ? nil : input.seasons[o].flatMap(OutfitSeason.init(rawValue:))
             let seasonal = !trial && input.seasons[o] != nil
-            let wearable = isWearable(o, input, on: date, calendar: calendar)
             return WardrobeCard(
                 name: o, title: input.labels[o].map { L($0) } ?? o,
                 section: trial ? .trial : seasonal ? .seasonal : .daily,
                 current: o == input.current, pinned: o == input.pinned,
                 season: season,
-                seasonText: season.map { seasonText($0, from: date, calendar: calendar) },
+                seasonText: season.map(seasonText),
                 isNew: newest != nil && input.since[o].flatMap(AppVersion.init) == newest,
-                excluded: !trial && input.excluded.contains(o),
-                wearable: wearable,
-                unavailableReason: wearable ? nil : unavailableReason(season, from: date, calendar: calendar))
+                excluded: !trial && input.excluded.contains(o))
         }
         return WardrobeSection.allCases.compactMap { s in
             let c = cards.filter { $0.section == s }
@@ -162,67 +153,22 @@ public enum Wardrobe {
         outfits.compactMap { since[$0].flatMap(AppVersion.init) }.max()
     }
 
-    /// When the season is on, for the badge: "12 月" / "春节前后（1月22日–2月21日）" (this year's window, or next year's
-    /// once this year's is over; just "春节前后" when the year is missing from `OutfitSeason.chineseNewYear`).
-    public static func seasonText(_ season: OutfitSeason, from date: Date, calendar: Calendar = OutfitSeason.calendar) -> String {
+    /// The season, for the badge: "12 月" / "春节".
+    public static func seasonText(_ season: OutfitSeason) -> String {
         switch season {
-        case .christmas:
-            return L("12 月")
-        case .springFestival:
-            guard let w = springFestivalWindow(from: date, calendar: calendar) else { return L("春节前后") }
-            return L("春节前后（{from}–{to}）", ["from": monthDay(w.start, calendar), "to": monthDay(w.end, calendar)])
+        case .christmas: return L("12 月")
+        case .springFestival: return L("春节")
         }
     }
 
-    /// Why a seasonal outfit cannot be chosen on `date`.
-    public static func unavailableReason(_ season: OutfitSeason?, from date: Date, calendar: Calendar = OutfitSeason.calendar) -> String {
-        switch season {
-        case .christmas?:
-            return L("12 月才能穿")
-        case .springFestival?:
-            guard let w = springFestivalWindow(from: date, calendar: calendar) else { return L("春节前后才能穿") }
-            return L("春节前后才能穿，{from}起", ["from": monthDay(w.start, calendar)])
-        case nil:
-            return L("现在不能穿")
-        }
-    }
-
-    /// This year's 春节 window (first and last day) if it has not ended yet on `date`, else next year's.
-    public static func springFestivalWindow(from date: Date, calendar: Calendar = OutfitSeason.calendar) -> (start: Date, end: Date)? {
-        guard let year = calendar.dateComponents([.year], from: date).year else { return nil }
-        let today = calendar.startOfDay(for: date)
-        for y in [year, year + 1] {
-            guard let ny = OutfitSeason.chineseNewYear[y],
-                  let day = calendar.date(from: DateComponents(year: y, month: ny.month, day: ny.day)),
-                  let start = calendar.date(byAdding: .day, value: -OutfitSeason.springFestivalWindow, to: day),
-                  let end = calendar.date(byAdding: .day, value: OutfitSeason.springFestivalWindow, to: day)
-            else { continue }
-            if end >= today { return (start, end) }
-        }
-        return nil
-    }
-
-    private static func monthDay(_ d: Date, _ calendar: Calendar) -> String {
-        let c = calendar.dateComponents([.month, .day], from: d)
-        return L("{m}月{d}日", ["m": c.month ?? 0, "d": c.day ?? 0])
-    }
-
-    /// Whether a card for `o` may be put on by hand on `date`: everyday and trial outfits always, a seasonal one in its
-    /// season or when it is the pinned one (same rule as 选择造型, `OutfitChoice.list`).
-    public static func isWearable(_ o: String, _ input: WardrobeInput, on date: Date, calendar: Calendar = OutfitSeason.calendar) -> Bool {
-        guard input.outfits.contains(o) else { return false }
-        if input.trials.contains(o) || input.seasons[o] == nil || o == input.pinned { return true }
-        return OutfitRules.isInSeason(o, seasons: input.seasons, on: date, calendar: calendar)
-    }
-
-    /// What `intent` does given the wardrobe's state on `date` (a seasonal outfit out of season can't be worn or pinned).
-    public static func effect(of intent: WardrobeIntent, _ input: WardrobeInput, on date: Date, calendar: Calendar = OutfitSeason.calendar) -> WardrobeEffect {
+    /// What `intent` does given the wardrobe's state (any outfit can be worn or pinned, any day).
+    public static func effect(of intent: WardrobeIntent, _ input: WardrobeInput) -> WardrobeEffect {
         switch intent {
         case .wear(let o):
-            guard isWearable(o, input, on: date, calendar: calendar), o != input.current else { return .none }
+            guard input.outfits.contains(o), o != input.current else { return .none }
             return WardrobeEffect(wear: o, pin: input.pinned == nil ? nil : .some(o))
         case .pin(let o):
-            guard isWearable(o, input, on: date, calendar: calendar) else { return .none }
+            guard input.outfits.contains(o) else { return .none }
             return WardrobeEffect(wear: o == input.current ? nil : o, pin: input.pinned == o ? nil : .some(o))
         case .unpin, .setAutoRotate(true):
             return input.pinned == nil ? .none : WardrobeEffect(pin: .some(nil))

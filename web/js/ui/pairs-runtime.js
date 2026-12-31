@@ -365,7 +365,7 @@ export function createPairsRuntime({ pairs, createChannel, createStore, deviceId
         if (spent) throw new Error("reload");
         const pair = byId.get(id);
         if (!pair) return { reload: false };
-        if (relay && pair.config.server === "hosted") await deleteRelay(pair.config);
+        if (relay && pair.config.server === "hosted") await pair.channel.whileSilent(() => deleteRelay(pair.config));
         const previous = rt.current();
         // The primary goes and another pair is promoted: this tab takes the primary's lock ahead of a tab waiting for it,
         // and keeps it until the reload, so that tab never runs the removed pair (or reads its data mid-move).

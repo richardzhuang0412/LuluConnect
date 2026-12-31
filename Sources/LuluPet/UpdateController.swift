@@ -151,7 +151,7 @@ final class UpdateController {
             alert.addButton(withTitle: L("好"))
             if let actionTitle { alert.addButton(withTitle: actionTitle) }
             NSApp.activate()
-            if alert.runModal() == .alertSecondButtonReturn { action?() }
+            if alert.runLuluModal() == .alertSecondButtonReturn { action?() }
         }
     }
 
@@ -179,7 +179,7 @@ final class UpdateController {
             alert.addButton(withTitle: L("更新"))
             alert.addButton(withTitle: L("取消"))
             NSApp.activate()
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard alert.runLuluModal() == .alertFirstButtonReturn else { return }
         }
         updating = true
         env.needsArm()

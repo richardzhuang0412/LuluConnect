@@ -1,0 +1,5 @@
+/* App Intent titles (LuluIntents.swift): the system shows these in the PHONE's language; everything else is LuluL10n. */
+"发爱心" = "Send a heart";
+"给 TA 发一颗爱心（下次打开噜噜桌宠时发出）" = "Sends your partner or friend a heart (goes out the next time you open LuluPet)";
+"叫 TA 喝水" = "Remind them to drink water";
+"提醒 TA 喝水（下次打开噜噜桌宠时发出）" = "Reminds your partner or friend to drink water (goes out the next time you open LuluPet)";

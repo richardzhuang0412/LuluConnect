@@ -344,6 +344,56 @@
         {"gif": "costume_lumei_tiger_idle_01", "scale": 0.87, "headroom": 0.15}
       ]
     },
+    "newyear": {
+      "label": "新年小羊红外套",
+      "since": "0.39",
+      "season": "springFestival",
+      "idle": {"gif": "costume_lumei_newyear_idle_01"},
+      "quiet": {"gif": "costume_lumei_newyear_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_newyear_react_01"},
+      "happy": {"gif": "costume_lumei_newyear_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_newyear_idle_01"}
+      ]
+    },
+    "sheep": {
+      "label": "小羊连体衣",
+      "since": "0.39",
+      "idle": {"gif": "costume_lumei_sheep_idle_01"},
+      "quiet": {"gif": "costume_lumei_sheep_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_sheep_react_01"},
+      "happy": {"gif": "costume_lumei_sheep_idle_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_sheep_idle_01"}
+      ]
+    },
+    "xmas": {
+      "label": "圣诞鹿角红裙",
+      "since": "0.39",
+      "season": "christmas",
+      "idle": {"gif": "costume_lumei_xmas_idle_01"},
+      "quiet": {"gif": "costume_lumei_xmas_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_xmas_react_01"},
+      "happy": {"gif": "costume_lumei_xmas_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_xmas_idle_01"}
+      ]
+    },
+    "sailor": {
+      "label": "粉色水手服",
+      "since": "0.39",
+      "idle": {"gif": "costume_lumei_sailor_idle_01"},
+      "quiet": {"gif": "costume_lumei_sailor_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_sailor_react_01"},
+      "happy": {"gif": "costume_lumei_sailor_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_sailor_idle_01"}
+      ]
+    },
     "weather": {
       "rain": [{"gif": "wx_LR02", "scale": 0.85}, {"gif": "wx_LR04", "scale": 1.15}],
       "hot": [{"gif": "lumei_icecream_01", "scale": 0.8}],

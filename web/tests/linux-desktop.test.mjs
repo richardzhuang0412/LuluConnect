@@ -302,9 +302,109 @@ test("fullscreen (X11 / XWayland via xprop): active window's _NET_WM_STATE; no x
   assert.equal(await none(), false);
 });
 
+// ---- no tray on GNOME: the one-time hint ----
+
+const GNOME = { XDG_CURRENT_DESKTOP: "GNOME" };
+const missingName = () => Object.assign(new Error("Command failed: gdbus … org.freedesktop.DBus.Error.ServiceUnknown"), { code: 1 });
+const timedOut = () => Object.assign(new Error("Command failed: gdbus"), { killed: true, signal: "SIGTERM", code: null });
+/** A fake session: `tray` / `locked` are "(true,)" / "(false,)" or an Error; step() runs the next timer. */
+function hintSession({ env = GNOME, tray = "(false,)", locked = "(false,)", ready = () => true } = {}) {
+  const s = { tray, locked, ready, shown: 0, calls: 0, timers: [] };
+  const execFile = (cmd, args, _o, cb) => {
+    s.calls++;
+    assert.equal(cmd, "gdbus");
+    const v = args.some((a) => a.includes("ScreenSaver")) ? s.locked : s.tray;
+    if (v instanceof Error) cb(v, "", ""); else cb(null, `${v}\n`, "");
+  };
+  s.started = L.watchForMissingTray({ execFile, env, ready: () => s.ready(), show: () => { s.shown++; }, setTimer: (fn, ms) => s.timers.push({ fn, ms }) });
+  s.step = async () => { const t = s.timers.shift(); if (t) await t.fn(); return !!t; };
+  s.steps = async (n) => { for (let i = 0; i < n; i++) await s.step(); };
+  return s;
+}
+
+test("no-tray hint: only on GNOME (KDE, Xfce, Sway… bring their own tray or have no such extension)", () => {
+  for (const d of ["GNOME", "ubuntu:GNOME", "GNOME-Classic:GNOME"]) assert.equal(hintSession({ env: { XDG_CURRENT_DESKTOP: d } }).started, true, d);
+  for (const d of ["KDE", "XFCE", "X-Cinnamon", "sway", "", undefined]) {
+    const s = hintSession({ env: { XDG_CURRENT_DESKTOP: d } });
+    assert.equal(s.started, false, String(d));
+    assert.equal(s.timers.length, 0, String(d));
+  }
+});
+
+test("no-tray hint: shown once, only after the tray was missing three checks in a row, minutes after the start", async () => {
+  const s = hintSession();
+  assert.equal(s.calls, 0, "nothing is asked right at the start (login)");
+  const waited = [s.timers[0].ms];
+  await s.step(); waited.push(s.timers[0].ms);
+  await s.step(); waited.push(s.timers[0].ms);
+  assert.equal(s.shown, 0);
+  await s.step();
+  assert.equal(s.shown, 1);
+  assert.ok(waited.reduce((a, b) => a + b, 0) >= 120_000, `${waited}`);
+  assert.equal(s.timers.length, 0, "and then it stops");
+});
+
+test("no-tray hint: a tray that turns up late (extension loaded after the autostarted pet) → never shown, stops asking", async () => {
+  const s = hintSession();
+  await s.steps(2);
+  s.tray = "(true,)";
+  await s.steps(3);
+  assert.equal(s.shown, 0);
+  assert.equal(s.timers.length, 0);
+});
+
+test("no-tray hint: a query that failed or timed out is 'unknown': not shown, and the count starts over", async () => {
+  const s = hintSession();
+  await s.steps(2);
+  s.tray = timedOut(); await s.step();
+  s.tray = "garbage"; await s.step();
+  s.tray = "(false,)"; await s.steps(2);
+  assert.equal(s.shown, 0);
+  await s.step();
+  assert.equal(s.shown, 1);
+  const busy = hintSession({ tray: timedOut() });
+  let n = 0; while (n < 1000 && await busy.step()) n++;
+  assert.equal(busy.shown, 0);
+  assert.ok(n < 100, "gives up until the next start");
+  const none = hintSession({ tray: Object.assign(new Error("spawn gdbus ENOENT"), { code: "ENOENT" }) });
+  await none.steps(5);
+  assert.equal(none.shown, 0);
+});
+
+test("no-tray hint: GNOME turns extensions off on the lock screen: locked (or unknown) does not count as no tray", async () => {
+  const s = hintSession({ locked: "(true,)" });
+  await s.steps(5);
+  assert.equal(s.shown, 0);
+  s.locked = timedOut(); await s.steps(3);
+  assert.equal(s.shown, 0);
+  s.locked = "(false,)"; await s.steps(3);
+  assert.equal(s.shown, 1);
+  const noLock = hintSession({ locked: missingName() });   // no lock screen at all
+  await noLock.steps(3);
+  assert.equal(noLock.shown, 1);
+});
+
+test("no-tray hint: waits (without asking D-Bus) while there is no pet to right-click, e.g. the first-run setup card", async () => {
+  let pet = false;
+  const s = hintSession({ ready: () => pet });
+  await s.steps(200);
+  assert.equal(s.calls, 0);
+  pet = true;
+  await s.steps(3);
+  assert.equal(s.shown, 1);
+});
+
+test("no-tray hint: asks the session bus who owns org.kde.StatusNotifierWatcher (does not start anything)", async () => {
+  const seen = [];
+  L.watchForMissingTray({ env: GNOME, ready: () => true, show() {}, setTimer: (fn) => seen.push(fn), execFile: (_c, a, o, cb) => { seen.push([a, o]); cb(null, "(true,)", ""); } });
+  await seen[0]();
+  assert.deepEqual(seen[1][0].slice(-3), ["--method", "org.freedesktop.DBus.NameHasOwner", "org.kde.StatusNotifierWatcher"]);
+  assert.ok(seen[1][1].timeout > 0);
+});
+
 // ---- windows/main.js on "linux" ----
 
-const rec = { switches: [], desktopName: null, paths: {}, ipcOn: new Map(), ipcHandle: new Map(), loginItems: 0 };
+const rec = { switches: [], desktopName: null, paths: {}, ipcOn: new Map(), ipcHandle: new Map(), loginItems: 0, notes: [] };
 let home, main;
 
 before(() => {
@@ -339,6 +439,7 @@ before(() => {
     shell: { openExternal() {}, readShortcutLink() {}, writeShortcutLink() { throw new Error("no .lnk on Linux"); } },
     powerMonitor: { getSystemIdleTime: () => 42 },
     dialog: { showErrorBox() {} },
+    Notification: class { static isSupported() { return true; } constructor(o) { this.opts = o; rec.notes.push(this); } on() {} show() {} },
     session: { defaultSession: {} },
     clipboard: { writeText() {} },
   };
@@ -379,6 +480,22 @@ test("tray on Linux: same menu as Windows (solo hides the pair-only items)", () 
   assert.ok(labels.includes("🚀 开机自动启动"));
   assert.ok(!labels.includes("👀 偷看 TA"));
   assert.ok(labels.includes("💬 意见反馈…"), "意见反馈 on Linux too");
+});
+
+test("main.js on Linux: the no-tray hint is one system notification, remembered before it is shown, in both languages", () => {
+  rec.notes.length = 0;
+  main.showTrayHint();
+  main.showTrayHint();
+  assert.equal(rec.notes.length, 1, "never twice");
+  const { title, body } = rec.notes[0].opts;
+  assert.match(title + body, /🍊/);
+  assert.match(body, /右键/);
+  assert.match(body, /AppIndicator/);
+  assert.equal(JSON.parse(readFileSync(join(home, ".config", "desktop-prefs.json"), "utf8")).trayHintShown, true);
+  const en = JSON.parse(readFileSync(join(ROOT, "Resources/i18n/en.json"), "utf8"));
+  assert.match(en[title], /tray/i);
+  assert.ok(en[title].length <= 80 && en[body].length <= 200, "notify.js cuts longer texts");
+  assert.match(en[body], /[Rr]ight-click[\s\S]*AppIndicator/);
 });
 
 // ---- packaging ----

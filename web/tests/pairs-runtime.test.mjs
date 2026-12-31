@@ -48,6 +48,7 @@ class FakeChannel extends EventTarget {
     this.active = true; this.fire("connection", { state: "connecting" });
   }
   stop() { this.stops++; this.active = false; this.calls.push("stop"); this.log?.push(["stop", this.opts.lockName]); }
+  async whileSilent(del) { this.calls.push("silent"); return del(); }
   send(m) { this.calls.push(["send", m]); return m; }
   markRead(m) { this.calls.push(["markRead", m]); }
   setLook(l) { this.calls.push(["setLook", l]); }
@@ -290,6 +291,7 @@ test("remove non-primary: its scoped keys and push record gone, its db kept (arc
   const r = await rt.remove(ids[1], { relay: true });
   assert.deepEqual(r, { reload: false });
   assert.deepEqual(relayDeleted, ["lulu"], "relay data deleted first");
+  assert.ok(channels[1].calls.includes("silent"), "no heartbeat goes out behind the delete");
   assert.equal(channels[1].stops, 1);
   assert.deepEqual(disabled, [ids[1]]);
   assert.equal(rt.get(ids[1]), null);
