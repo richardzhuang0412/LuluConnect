@@ -240,7 +240,7 @@ test('v0.28 new 噜妹 outfits: strawberry + lilac', async () => {
   const { choices, visitorOutfit } = await import('../js/core/outfits.js');
   const lumei = manifest.characters.lumei;
   // every outfit is a regular one (v0.28 review outfits promoted: web/tests/trial-outfits.test.mjs)
-  assert.equal(lumei.order.length, 30, '噜妹 has 30 outfits');
+  assert.equal(lumei.order.length, 32, '噜妹 has 32 outfits');
   assert.equal(manifest.characters.lulu.order.length, 29, '噜噜 has 29 outfits');
   assert.deepEqual(lumei.order.slice(8, 11), ['pinkhood', 'strawberry', 'lilac']);
   assert.equal(lumei.outfits.strawberry.label, '草莓蛋糕裙');
@@ -305,12 +305,12 @@ test('v0.38 new 噜妹 outfits', async () => {
   }
 });
 
-// v0.39 four more (design/outfits-v2/lumei-holiday): last in the wardrobe; two of them are 噜妹's first seasonal outfits.
+// v0.39 four more (design/outfits-v2/lumei-holiday): after the v0.38 ones; two of them are 噜妹's first seasonal outfits.
 test('v0.39 new 噜妹 outfits', async () => {
   const { visitorOutfit } = await import('../js/core/outfits.js');
   const lumei = manifest.characters.lumei;
   const ids = ['newyear', 'sheep', 'xmas', 'sailor'];
-  assert.deepEqual(lumei.order.slice(26), ids);
+  assert.deepEqual(lumei.order.slice(26, 30), ids);
   assert.deepEqual(ids.map((id) => lumei.outfits[id].label), ['新年小羊红外套', '小羊连体衣', '圣诞鹿角红裙', '粉色水手服']);
   assert.deepEqual(ids.map((id) => lumei.outfits[id].season ?? null), ['springFestival', null, 'christmas', null]);
   for (const id of ids) {
@@ -321,5 +321,23 @@ test('v0.39 new 噜妹 outfits', async () => {
     for (const n of Object.keys(o.named)) assert.ok(n.startsWith(`costume_lumei_${id}_`), `${id}: ${n} is drawn in its look`);
     assert.notEqual(o.actions.react, o.actions.idle, `${id} has a react clip`);
     assert.equal(visitorOutfit(id, lumei.order.slice(0, 26), 'lace'), 'lace', `an old client shows lace for ${id}`);
+  }
+});
+
+// v0.40 two more (design/outfits-v2/lumei-holiday/repair.py): last in the wardrobe, regular outfits.
+test('v0.40 new 噜妹 outfits', async () => {
+  const { visitorOutfit } = await import('../js/core/outfits.js');
+  const lumei = manifest.characters.lumei;
+  const ids = ['thief', 'swordgirl'];
+  assert.deepEqual(lumei.order.slice(30), ids);
+  assert.deepEqual(ids.map((id) => lumei.outfits[id].label), ['打劫头套', '斗笠女侠']);
+  for (const id of ids) {
+    const o = lumei.outfits[id];
+    assert.equal(o.since, '0.40', id);
+    assert.ok(!('trial' in o) && !o.season, `${id} is a regular outfit`);
+    for (const a of ['idle', 'react', 'happy', 'quiet']) assert.ok(o.actions[a], `${id} has ${a}`);
+    for (const n of Object.keys(o.named)) assert.ok(n.startsWith(`costume_lumei_${id}_`), `${id}: ${n} is drawn in its look`);
+    assert.notEqual(o.actions.react, o.actions.idle, `${id} has a react clip`);
+    assert.equal(visitorOutfit(id, lumei.order.slice(0, 30), 'lace'), 'lace', `an old client shows lace for ${id}`);
   }
 });

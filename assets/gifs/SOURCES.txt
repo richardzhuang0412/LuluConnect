@@ -981,3 +981,8 @@ costume_lumei_xmas_idle_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=1
 costume_lumei_xmas_react_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=13  (Askonly) 14.13-14.6s
 costume_lumei_sailor_idle_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=25  (Askonly) 10.0-10.6s
 costume_lumei_sailor_react_01.webp  https://www.bilibili.com/video/BV1VU2EzLESA?p=25  (Askonly) 13.87-14.4s
+# 噜妹 2 outfits (v0.40): cut by make_holiday.py as above, then design/outfits-v2/lumei-holiday/repair.py (sprout from the sailor outfit, feet from the xmas outfit, plug drawn; react = the idle frames hopping)
+costume_lumei_thief_idle_01.webp  https://www.bilibili.com/video/BV1yBU5zWEPr  (咪么么mi) 7.3-7.83s
+costume_lumei_thief_react_01.webp  https://www.bilibili.com/video/BV1yBU5zWEPr  (咪么么mi) 7.83s
+costume_lumei_swordgirl_idle_01.webp  https://www.bilibili.com/video/BV1cQHs6cEWc  (第十三亿后裔) 11.6-12.07s
+costume_lumei_swordgirl_react_01.webp  https://www.bilibili.com/video/BV1cQHs6cEWc  (第十三亿后裔) 11.6s

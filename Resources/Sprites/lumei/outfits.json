@@ -111,5 +111,13 @@
  "sailor": {
   "label": "粉色水手服",
   "since": "0.39"
+ },
+ "thief": {
+  "label": "打劫头套",
+  "since": "0.40"
+ },
+ "swordgirl": {
+  "label": "斗笠女侠",
+  "since": "0.40"
  }
 }

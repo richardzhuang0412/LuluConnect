@@ -394,6 +394,30 @@
         {"gif": "costume_lumei_sailor_idle_01"}
       ]
     },
+    "thief": {
+      "label": "打劫头套",
+      "since": "0.40",
+      "idle": {"gif": "costume_lumei_thief_idle_01"},
+      "quiet": {"gif": "costume_lumei_thief_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_thief_react_01"},
+      "happy": {"gif": "costume_lumei_thief_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_thief_idle_01"}
+      ]
+    },
+    "swordgirl": {
+      "label": "斗笠女侠",
+      "since": "0.40",
+      "idle": {"gif": "costume_lumei_swordgirl_idle_01"},
+      "quiet": {"gif": "costume_lumei_swordgirl_idle_01", "frame": 0},
+      "react": {"gif": "costume_lumei_swordgirl_react_01"},
+      "happy": {"gif": "costume_lumei_swordgirl_react_01"},
+      "fidgets": [],
+      "stay": [
+        {"gif": "costume_lumei_swordgirl_idle_01"}
+      ]
+    },
     "weather": {
       "rain": [{"gif": "wx_LR02", "scale": 0.85}, {"gif": "wx_LR04", "scale": 1.15}],
       "hot": [{"gif": "lumei_icecream_01", "scale": 0.8}],

@@ -19,14 +19,14 @@ const PROMOTED = {
 const SOURCES = { 'lumei/pinkbear': ['lumei_dance_03', 'lumei_dance_04'], 'lulu/bearwings': ['lulu_web_05'] };
 const trialsOf = (ch) => ch.order.filter((o) => ch.outfits[o].trial === true);
 
-test('promoted outfits: no trial outfit left; 噜妹 11 + 5 + 6 + 4 + 4 = 30, 噜噜 11 + 18 = 29 (45), new ones after the old', () => {
-  const counts = { lumei: 30, lulu: 29 };
+test('promoted outfits: no trial outfit left; 噜妹 11 + 5 + 6 + 4 + 4 + 2 = 32, 噜噜 11 + 18 = 29 (45), new ones after the old', () => {
+  const counts = { lumei: 32, lulu: 29 };
   for (const [name, ids] of Object.entries(PROMOTED)) {
     const ch = manifest.characters[name];
     assert.deepEqual(trialsOf(ch), [], `${name}: no trial outfits`);
     assert.ok(Object.values(ch.outfits).every((o) => !('trial' in o)), `${name}: no trial flag at all`);
     assert.equal(ch.order.length, counts[name], `${name} outfits`);
-    const v028 = ch.order.filter((o) => !['0.37', '0.38', '0.39'].includes(ch.outfits[o].since));   // later outfits follow these
+    const v028 = ch.order.filter((o) => !['0.37', '0.38', '0.39', '0.40'].includes(ch.outfits[o].since));   // later outfits follow these
     assert.deepEqual(v028.slice(-ids.length), ids, `${name}: promoted outfits last of their version, in this order`);
     assert.deepEqual(O.regularOutfits(ch.order, trialsOf(ch)), ch.order, `${name}: rotation pool = every outfit`);
   }
